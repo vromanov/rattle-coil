@@ -138,7 +138,16 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
     let above: Vec<&str> = lines[..at].iter().rev().map(|line| line.trim())
         .take_while(|line| line.starts_with("///") || line.starts_with("#[")).collect();
     let end = first_that_ends(lines, at, lines.len(), &format!("{indent}}}")).unwrap_or(lines.len() - 1);
-    let opening = first_that_ends(lines, at, end, &format!("{indent}{{")).unwrap_or(at);
+    let opening = first_that_ends(lines, at, end, &format!("{indent}{{"));
+    // A trait's method can have no body. Then its contract ends with a semicolon, and with it the paragraph or the trait.
+    let last = (at..opening.unwrap_or(end)).find(|&i| {
+        let next = lines.get(i + 1).map_or("", |line| *line);
+        lines[i].trim_end().ends_with(';') && (next.trim().is_empty() || !next.starts_with(indent))
+    });
+    let (opening, end) = match last {
+        Some(last) if !lines[at].contains('{') => (last, last),
+        _ => (opening.unwrap_or(at), end),
+    };
     let contract = lines[at..opening + 1].join("\n");
     let body: Vec<&str> = lines[(opening + 1).min(end)..end].iter().map(|line| without_comment(line)).collect();
     let body = body.join("\n");
