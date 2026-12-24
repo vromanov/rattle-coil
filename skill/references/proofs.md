@@ -73,6 +73,14 @@ Here `known.args` has the arguments, and `known.STEP.ensures.value` is what a ca
 | products do not cancel | State `a * c + b * c ≡ (a + b) * c` as a lemma, proved by `grind` |
 | the goal is about a joined list | One lemma says that an item is in the front or in the back. Use it for both |
 
+Three more, from code with threads:
+
+| Goal or message | Answer |
+|---|---|
+| a lock limit in a closure that `thread::join` runs | A child thread has a limit that is lower by one. The contract says `cuts + 2 < this-call.lock_limit` |
+| a recursive function and its closures need a size | Give the function `2 * cuts` and each closure `2 * it.less + 1` |
+| a caller of a trait's method can't say that it ends | The trait states no `total_if`. The caller does: `(call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path` |
+
 Three places where a fact hides:
 
 - After `let area = self.items.sort..` or another call that got `&mut self.items`, what each item is below stands in
@@ -82,6 +90,17 @@ Three places where a fact hides:
 
 An answer names steps after variables, so a renamed variable breaks it. Rename first, prove later.
 A change in a condition renames steps too: without its `&&`, `after-if-...` becomes `if-...`.
+
+## A loop that builds or adds up
+
+State the invariant from the end, and not from the start: "whatever the items that are left lead to, all items lead to it from the start".
+
+```antt
+loop-i = λ now. (end : Progress) → Counts (drop now.i now.nodes) now.now end → Counts now.nodes now.before end;
+```
+
+A step is then one fact about the first item of the rest, and nobody needs a lemma about a list with an item at its end.
+After the loop the rest is empty, so `end` is the result. `count` and `heard` in `rattle/scan` of the disk map are short examples.
 
 ## A buffer of the caller, `out: &mut [T]`
 

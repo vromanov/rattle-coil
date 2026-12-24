@@ -63,6 +63,12 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   end. That replaced a queue of folders and a recursion over nested tiles, and it takes no memory. Bound the loop by levels, or by the
   length before each round, so that it has a measure.
 - **Let a function return what the caller would have to subtract.** `largest` gives the sum of the small items, so nothing goes below 0.
+- **Share work between threads without a lock.** `thread::join(a, b)` gives back what both closures return, and each closure has a contract.
+  Cut a list in halves, join the answers in order, and the result is that of a single thread. Never cut a single item: a round with one
+  folder started 7 threads, and a chain of 1,000 folders took 863 ms in place of 1.6 ms.
+- **Give what Windows lends a type without `Drop`.** A handle that is not given back, an early `return` and `mem::forget` then don't compile,
+  also in a crate with `#![dialect(Rust)]`. The compiler checks this, so it needs no proof.
+- **`limited_to` can name the calls of Linux only**, such as `call_on "write" 2`. The Windows port has one call for all functions.
 - **Keep `main` thin.** `#[unconfined]` code can do IO and can promise nothing. Two of two bugs in `main` went unnoticed.
 - **Write plain loops with an index or `for`.** In the layout (5 functions) the default tactic left only 4 goals open.
 - **Index and arithmetic have no run-time check in a `.rt` file.** Each one is a goal instead.
@@ -97,6 +103,7 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
     so prove it where you can, and measure what has to take memory: `add`, `insert`, `grow`.
   - Shapes for a list: all equal, all zeros, zeros and then a 1, a 1 and then zeros, a 1 in the middle, doubling, all the largest.
     For a tree: flat, each inside the last, only the last one usable, all hidden.
+  - Work that starts threads needs 25 rounds. The allocator's reserve for them grows for about 12 rounds, and after 5 it looks like a leak.
   - Its first run on five proved libraries found two shapes that made a search 1,000 times slower. Nobody had thought of the second one.
 - **Bound the steps in the contract, and measure the seconds.** Both checks are needed.
   The slow search gives the same answer as the fast one, and only the clause `fast` refuses it.
@@ -106,5 +113,6 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
   Allocate at the start, and reuse.
 - **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `check run`.
   Pass inputs and answers through `std::hint::black_box`, and take the median of several runs.
-- **Compare fairly**: the same algorithm, the same instruction set, equal answers, the median of several runs.
+- **Compare fairly**: the same algorithm, the same instruction set, equal answers, the median of several runs, both programs in turns.
+  Look at the spread before you believe a median. Two equal programs differed by 17% while something else kept the machine busy.
 - Rust's `cargo` reads `.cargo/config.toml` from the current folder. Run it as `env -C PROJECT cargo ...`.
