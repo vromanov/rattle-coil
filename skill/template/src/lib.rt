@@ -1,0 +1,66 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Replace this crate. It shows a type with an invariant, a loop, a change in place and a counted number of steps.
+
+ghost { from native.List use get_elem? as item_at, set };
+
+/// The newest numbers. The ghost fields are true of every value, so every function here has to keep them.
+#[derive(Drop)]
+pub struct Recent {
+    items: Vec<u32>,
+    ghost bounded: { length items ≤ 64 },
+}
+
+impl Recent {
+    pub fn new() -> Recent
+        ensures { result.items ≡ [] }
+        spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+    {
+        Recent { items: Vec::new() }
+    }
+
+    /// Adds a number. When there is no room, nothing changes and the number comes back.
+    /// Memory: room for one more number.
+    pub fn add(&mut self, number: u32) -> Result<(), u32>
+        ensures added { length self.old.items < 64 → self.new.items ≡ self.old.items ++ [ number ] }
+        ensures full { 64 ≤ length self.old.items → (result ≡ Err number) × (self.new ≡ self.old) }
+    {
+        if self.items.len() >= 64 {
+            return Err(number);
+        }
+        self.items.push(number);
+        Ok(())
+    }
+
+    /// Changes one number, and nothing else.
+    pub fn change(&mut self, index: usize, number: u32)
+        requires { index < length self.old.items }
+        ensures { self.new.items ≡ set self.old.items index number }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        self.items[index] = number;
+    }
+}
+
+/// Where a number is first, and how many items the search looked at.
+pub struct Found {
+    pub index: Option<usize>,
+    pub looks: usize,
+}
+
+pub fn find(items: &[u32], number: u32) -> Found
+    ensures hit { (i : ℕ) → result.index ≡ Some i → item_at items.now i ≡ Some number }
+    ensures miss { (i : ℕ) → result.index ≡ None → item_at items.now i ≡ Some number → ⊥ }
+    ensures fast { result.looks ≤ length items.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < items.len() {
+        if items[i] == number {
+            return Found { index: Some(i), looks: i + 1 };
+        }
+        i += 1;
+    }
+    Found { index: None, looks: i }
+}

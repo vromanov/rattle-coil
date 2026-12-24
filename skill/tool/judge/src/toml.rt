@@ -1,0 +1,185 @@
+//! Reads the part of TOML that `bugs.toml` uses: `[[bug]]`, `key = "text"` and comments. All else is refused.
+//! A text can stand in `"`, `'`, `"""` or `'''`. Between the first kinds of quotes, `\n`, `\t`, `\r`, `\"` and `\\` work.
+
+ghost { from native.List use drop };
+
+use crate::text::{append, begins, skip, stands, Kind};
+
+/// What the file says, in its order.
+#[derive(Drop)]
+pub enum Item {
+    /// `[[bug]]`
+    Table,
+    /// `key = "value"`
+    Pair { key: Vec<u8>, value: Vec<u8> },
+}
+
+/// What stands at one place, and where the next thing begins.
+#[derive(Drop)]
+enum Step {
+    /// A space, the end of a line, or a comment.
+    Over { next: usize },
+    Table { next: usize },
+    Pair { key: Vec<u8>, value: Vec<u8>, next: usize },
+    Wrong,
+}
+
+/// A text without its quotes, and the place after them.
+#[derive(Drop)]
+struct Quoted {
+    value: Vec<u8>,
+    next: usize,
+}
+
+fn unescape(byte: u8) -> Option<u8>
+    ensures { result ≡ specs.unescape byte }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match byte {
+        110 => Some(10),
+        116 => Some(9),
+        114 => Some(13),
+        34 => Some(34),
+        92 => Some(92),
+        _ => None,
+    }
+}
+
+/// Whether the text ends here: at one quote, or at three if it has many lines.
+fn closes(text: &[u8], at: usize, quote: u8, many: bool) -> bool
+    requires { at ≤ length text.now }
+    ensures { result ≡ specs.closes quote many (drop at text.now) }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if many { begins(&text[at..], &[quote, quote, quote]) } else { begins(&text[at..], &[quote]) }
+}
+
+/// The text from `from` to its closing quotes.
+/// Steps: one for each byte.
+/// Memory: the text.
+fn quoted(text: &[u8], from: usize, quote: u8, many: bool) -> Option<Quoted>
+    requires { from ≤ length text.now }
+    ensures found {
+        (it : types.toml-Quoted) → result ≡ Some it
+        → (specs.quoted quote many false (drop from text.now) ≡ Some (it.value, drop it.next text.now))
+          × (from < it.next) × (it.next ≤ length text.now)
+    }
+    ensures none { result ≡ None → specs.quoted quote many false (drop from text.now) ≡ None }
+{
+    let mut value = Vec::new();
+    let mut escaped = false;
+    let mut i = from;
+    while i < text.len() {
+        let byte = text[i];
+        if escaped {
+            match unescape(byte) {
+                Some(it) => value.push(it),
+                None => return None,
+            }
+            escaped = false;
+        } else if closes(text, i, quote, many) {
+            return Some(Quoted { value, next: if many { i + 3 } else { i + 1 } });
+        } else if byte == 92 && quote == 34 {
+            escaped = true;
+        } else if byte == 10 && !many {
+            return None;
+        } else {
+            value.push(byte);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The text whose quotes begin at `at`.
+/// Memory: the text.
+fn value_at(text: &[u8], at: usize) -> Option<Quoted>
+    requires { at ≤ length text.now }
+    ensures found {
+        (it : types.toml-Quoted) → result ≡ Some it
+        → (specs.value (drop at text.now) ≡ Some (it.value, drop it.next text.now))
+          × (at < it.next) × (it.next ≤ length text.now)
+    }
+    ensures none { result ≡ None → specs.value (drop at text.now) ≡ None }
+{
+    if at >= text.len() || text[at] != 34 && text[at] != 39 {
+        return None;
+    }
+    let quote = text[at];
+    if !closes(text, at, quote, true) {
+        return quoted(text, at + 1, quote, false);
+    }
+    // The end of the line after three quotes is no part of the text.
+    let start = if begins(&text[at + 3..], b"\n") { at + 4 } else { at + 3 };
+    quoted(text, start, quote, true)
+}
+
+/// Memory: the key and the value.
+fn pair_at(text: &[u8], at: usize) -> Step
+    requires { at < length text.now }
+    ensures { specs.rest_after text.now result ≡ specs.pair (drop at text.now) }
+    ensures goes_on { specs.goes_on at (length text.now) result }
+{
+    let name = skip(text, at, Kind::Name);
+    let equals = skip(text, name, Kind::Blank);
+    if !begins(&text[equals..], b"=") {
+        return Step::Wrong;
+    }
+    match value_at(text, skip(text, equals + 1, Kind::Blank)) {
+        Some(it) => {
+            let mut key = Vec::new();
+            append(&mut key, &text[at..name]);
+            Step::Pair { key, value: it.value, next: it.next }
+        }
+        None => Step::Wrong,
+    }
+}
+
+/// Memory: the key and the value, if there are some.
+fn step(text: &[u8], at: usize) -> Step
+    requires { at < length text.now }
+    ensures { specs.rest_after text.now result ≡ specs.step (drop at text.now) }
+    ensures goes_on { specs.goes_on at (length text.now) result }
+{
+    if stands(text, at, Kind::Blank) || text[at] == 10 {
+        return Step::Over { next: at + 1 };
+    }
+    if text[at] == 35 {
+        return Step::Over { next: skip(text, at + 1, Kind::InLine) };
+    }
+    if begins(&text[at..], b"[[bug]]") {
+        return Step::Table { next: at + 7 };
+    }
+    if stands(text, at, Kind::Name) {
+        return pair_at(text, at);
+    }
+    Step::Wrong
+}
+
+/// All that the file says, or the place that is wrong.
+/// Steps: one for each byte.
+/// Memory: the keys and the values.
+pub fn read(text: &[u8]) -> Result<Vec<Item>, usize>
+    ensures read { (items : List types.toml-Item) → result ≡ Ok items → specs.Reads text.now items }
+    ensures refused {
+        (at : ℕ) (items : List types.toml-Item) → result ≡ Err at → specs.Reads text.now items → ⊥
+    }
+{
+    let mut items = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        match step(text, i) {
+            Step::Over { next } => i = next,
+            Step::Table { next } => {
+                items.push(Item::Table);
+                i = next;
+            }
+            Step::Pair { key, value, next } => {
+                items.push(Item::Pair { key, value });
+                i = next;
+            }
+            Step::Wrong => return Err(i),
+        }
+    }
+    Ok(items)
+}

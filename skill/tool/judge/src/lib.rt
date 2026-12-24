@@ -1,0 +1,10 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! All that the tool decides: which lines it shows, which bugs are refused, what grows too fast, what `bugs.toml` says.
+//! It reads no file and prints nothing.
+
+pub mod growth;
+pub mod report;
+pub mod text;
+pub mod toml;

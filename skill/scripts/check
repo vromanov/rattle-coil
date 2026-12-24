@@ -1,0 +1,150 @@
+#!/bin/sh
+# Checks a Rattle crate on this machine. `check help` shows the commands.
+# This part only starts programs. The Rattle program in ../tool decides and prints, and it is built here when it changed.
+set -u
+skill=$(cd "$(dirname "$0")/.." && pwd)
+export RATTLE_LAB="${RATTLE_LAB:-~/lab/official}"
+
+if [ "$(uname -s)" != Linux ]; then
+  # Git Bash would turn /home/... into C:/Program Files/Git/home/... for a Windows program.
+  export MSYS_NO_PATHCONV=1
+  case $skill in /[a-zA-Z]/*) skill=/mnt$skill ;; esac
+  # After `-e` the words arrive as they are. After `--` a shell in WSL would read `|` and `$` in them again.
+  exec wsl.exe -d Ubuntu-24.04 -u root -e env RATTLE_LAB="$RATTLE_LAB" sh "$skill/scripts/check" "$@" </dev/null
+fi
+
+export RATTLE_SKILL="$skill" LC_ALL=C.UTF-8
+lab=$RATTLE_LAB
+program=$lab/bin/check
+
+fail() {
+  echo "error: $*" >&2
+  exit 2
+}
+
+# The folder that a path of Windows, of Git Bash or of Linux names.
+folder() {
+  case $1 in
+    [a-zA-Z]:*) set -- "$(wslpath -u "$1")" ;;
+    /[a-zA-Z]/*) set -- "/mnt$1" ;;
+  esac
+  readlink -m -- "$1"
+}
+
+# Takes the first free workspace. Two checks in one would share a Bazel server, and the end of one would kill the other's.
+# A whole verdict can have to prove the standard library, which takes 8 GB, so only one `build` runs at a time.
+# The locks end with this script: the programs below don't get the files 8 and 9.
+take_place() {
+  if [ "$1" = build ]; then
+    exec 9>"$lab/whole.lock"
+    flock -n 9 || { echo "another build is running, this one waits for its end" >&2; flock 9; }
+  fi
+  waits=
+  while :; do
+    for place in main slot1 slot2; do
+      if [ $place = main ]; then exec 8>"$lab/check.lock"; else exec 8>"$lab/$place.lock"; fi
+      flock -n 8 || continue
+      work=$lab/work/$place
+      if ! [ -d "$work" ]; then
+        mkdir "$work" && cp "$lab/work/main/MODULE.bazel" "$lab/work/main/.bazelversion" "$work" && chown -R user:user "$work"
+      fi
+      return
+    done
+    [ "$waits" ] || echo "3 checks are running, this one waits for a free place" >&2
+    waits=1
+    sleep 1
+  done
+}
+
+# Runs the script $1, where `b` is Bazel, for at most $2 seconds with $3 GB.
+sandbox() {
+  unit=rattle-check-$(basename "$lab")-$place
+  # A check that was killed from outside leaves its sandbox running, and it would hold this workspace.
+  systemctl stop "$unit.service" >/dev/null 2>&1
+  bazel='b() { local verb=$1; shift; /draft/bazel --output_user_root=/draft/bazel-root --host_jvm_args=-Xmx1000m "$verb" \
+    --jobs=4 --color=no --curses=no --show_progress_rate_limit=20 --disk_cache=/draft/disk-cache --noremote_cache_async \
+    "$@" 2>&1; }'
+  systemd-run --unit="$unit" --wait --pipe --collect --quiet \
+    -p User=user -p Group=user -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p PrivateTmp=yes -p PrivateDevices=yes \
+    -p ProtectSystem=strict -p ProtectHome=tmpfs -p TemporaryFileSystem=/mnt:ro -p InaccessiblePaths=/run/WSL \
+    -p BindReadOnlyPaths=/mnt/wsl/resolv.conf -p "BindPaths=$lab:/draft" -p "WorkingDirectory=/draft/work/$place" \
+    -p Environment=HOME=/draft/home -p Environment=USER=user \
+    -p "MemoryHigh=$3G" -p "MemoryMax=$(($3 + 1))G" -p MemorySwapMax=12G \
+    -p CPUAffinity=16-31 -p Nice=10 -p "RuntimeMaxSec=$2" \
+    /bin/bash -c "$bazel
+$1" </dev/null 2>&1 8>&- 9>&-
+}
+
+# Builds and proves the program in ../tool, if that isn't done for its present source.
+prepare() {
+  source=$(cd "$skill/tool" && find judge check -type f | sort | xargs -d '\n' sha256sum | sha256sum)
+  is_ready() { [ -x "$program" ] && [ "$(cat "$program.source" 2>/dev/null)" = "$source" ]; }
+  is_ready && return
+  (
+    take_place build
+    is_ready && exit
+    echo "the tool's source changed, so the tool is proved and built first" >&2
+    rm -rf "$work/crates/judge" "$work/crates/check"
+    mkdir -p "$work/crates" "$lab/bin"
+    cp -r "$skill/tool/judge" "$skill/tool/check" "$work/crates/"
+    chown -R user:user "$work/crates"
+    out=$(sandbox 'b build //crates/check:check && cp -fL bazel-bin/crates/check/check crates/check/built' 3600 9) || {
+      echo "$out" >&2
+      fail "the tool in $skill/tool doesn't pass its own check"
+    }
+    # First beside it and then in its place, since another check can be running the old one.
+    cp "$work/crates/check/built" "$program.new" && chmod 755 "$program.new" && mv "$program.new" "$program" &&
+      echo "$source" >"$program.source"
+  ) || exit
+}
+
+full=
+for word do
+  shift
+  case $word in
+    --full) full=--full ;;
+    -h | --help) set -- help ;;
+    *) set -- "$@" "$word" ;;
+  esac
+done
+action=${1:-nothing}
+[ $# = 0 ] || shift
+case $action in new | promises | trial | build | run | extremes | bugs)
+  [ $# = 1 ] || fail "$action needs the folder of one crate"
+  crate=$(folder "$1")
+  # While the tool itself is being changed, the last one that passed checks it.
+  case $crate in "$skill"/tool/*) [ -x "$program" ] || prepare ;; *) prepare ;; esac ;;
+*) prepare ;;
+esac
+
+case $action in
+new | promises) exec "$program" "$action" "$crate" ;;
+examples)
+  for pattern do
+    echo | grep -qP -e "$pattern"
+    [ $? -lt 2 ] || fail "this is no regular expression: $pattern"
+    "$program" sources | xargs -d '\n' grep -anHP -e "$pattern" | "$program" examples "$pattern"
+  done ;;
+trial | build | run | extremes | bugs)
+  [ -d "$lab/work/main" ] || fail "no Bazel workspace at $lab/work/main: set RATTLE_LAB"
+  notes=$(mktemp -d)
+  trap 'rm -rf "$notes"' EXIT
+  take_place "$action"
+  # A shell that waits for a program in front hears a signal only when that program ends. `wait` hears it at once.
+  trap 'systemctl stop "rattle-check-$(basename "$lab")-$place.service" >/dev/null 2>&1; exit 1' HUP INT TERM
+  "$program" plan "$action" "$crate" "$work" >"$notes/script" || exit
+  chown -R user:user "$work/crates" "$work"/bugs-* 2>/dev/null
+  case $action in
+    build) limits='3600 9' ;;
+    trial | extremes) limits='600 3' ;;
+    bugs) limits='900 6' ;;
+    *) limits='900 3' ;;
+  esac
+  sandbox "$(cat "$notes/script")" $limits >"$notes/output" &
+  wait $!
+  "$program" judge "$action" "$crate" "$notes/output" $full
+  status=$?
+  [ "$action" != bugs ] || rm -rf "$work/bugs-$(basename "$crate")"
+  exit $status ;;
+*) exec "$program" "$action" "$@" ;;
+esac

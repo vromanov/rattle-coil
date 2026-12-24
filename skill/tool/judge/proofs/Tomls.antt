@@ -1,0 +1,90 @@
+-- What a text of a bug file says when it is read from the middle. Only lists and numbers are here.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.judge.specs use after_quotes, begins, belongs, closes, front, over, pair, pair_of, pair_with, quoted, skip, step, table, value, wrong,
+  Next, Reads
+from Rattle.judge.types use text-Kind, toml-Item
+from native.List use drop, drop-drop, get_elem?, length, length-drop, take
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The bytes that were read before, at the front of the rest that was read.
+abbrev pub with_front : List ℕ → Option (List ℕ × List ℕ) → Option (List ℕ × List ℕ)
+with_front before none = none
+with_front before (some it) = some (before ++ it.0, it.1)
+
+pub skip_is_shorter : (kind : text-Kind) (text : List ℕ) → length (skip kind text) ≤ length text
+skip_is_shorter kind [] = omega
+skip_is_shorter kind (x ∷ rest) = grind (skip_is_shorter kind rest)
+
+-- What `skip` passes is what `front` has.
+pub front_is_taken : (kind : text-Kind) (text : List ℕ) (n : ℕ) → n + length (skip kind text) ≡ length text
+  → take n text ≡ front kind text
+front_is_taken kind [] n count = grind auto
+front_is_taken kind (x ∷ rest) zero count = grind (auto, skip_is_shorter kind rest)
+front_is_taken kind (x ∷ rest) (suc n) count = grind (auto, skip_is_shorter kind rest, front_is_taken kind rest n)
+
+-- Where the text between three quotes begins.
+pub many_lines : (text : List ℕ) (at quote : ℕ) → get_elem? text at ≡ some quote → (quote ≡ 34) ⊎ (quote ≡ 39)
+  → closes quote true (drop at text) ≡ true
+  → value (drop at text)
+    ≡ quoted quote true false (cond (begins [ 10 ] (drop (at + 3) text)) (drop (at + 4) text) (drop (at + 3) text))
+many_lines text at quote at_quote is_quote three =
+  grind (auto, drop_next text at at_quote, drop-drop 3 at text, drop-drop 4 at text)
+
+-- If a text says something, so does its rest.
+pub after_over : (text rest : List ℕ) (items : List toml-Item) → step text ≡ over rest → Reads text items
+  → (more : List toml-Item) × Reads rest more
+after_over text rest items is_over Reads.ended = absurd (grind only is_over)
+after_over text rest items is_over (Reads.passes _ other more is_it reads) =
+  let same : other ≡ rest = grind only (is_over, is_it) in (more, subst (λ it. Reads it more) same reads)
+after_over text rest items is_over (Reads.begins_bug _ other more is_it reads) = absurd (grind only (is_over, is_it))
+after_over text rest items is_over (Reads.has_pair _ key value other more is_it reads) =
+  absurd (grind only (is_over, is_it))
+
+pub after_table : (text rest : List ℕ) (items : List toml-Item) → step text ≡ table rest → Reads text items
+  → (more : List toml-Item) × Reads rest more
+after_table text rest items is_table Reads.ended = absurd (grind only is_table)
+after_table text rest items is_table (Reads.passes _ other more is_it reads) = absurd (grind only (is_table, is_it))
+after_table text rest items is_table (Reads.begins_bug _ other more is_it reads) =
+  let same : other ≡ rest = grind only (is_table, is_it) in (more, subst (λ it. Reads it more) same reads)
+after_table text rest items is_table (Reads.has_pair _ key value other more is_it reads) =
+  absurd (grind only (is_table, is_it))
+
+pub after_pair : (text key value rest : List ℕ) (items : List toml-Item) → step text ≡ pair_of key value rest
+  → Reads text items → (more : List toml-Item) × Reads rest more
+after_pair text key value rest items is_pair Reads.ended = absurd (grind only is_pair)
+after_pair text key value rest items is_pair (Reads.passes _ other more is_it reads) = absurd (grind only (is_pair, is_it))
+after_pair text key value rest items is_pair (Reads.begins_bug _ other more is_it reads) =
+  absurd (grind only (is_pair, is_it))
+after_pair text key value rest items is_pair (Reads.has_pair _ _ _ other more is_it reads) =
+  let same : other ≡ rest = grind only (is_pair, is_it) in (more, subst (λ it. Reads it more) same reads)
+
+-- The places that `pair_at` finds give what `pair` says.
+pub pair_is : (text : List ℕ) (at name equals start : ℕ) (it : List ℕ × List ℕ) → at ≤ name → name ≤ length text
+  → drop name text ≡ skip text-Kind.Name (drop at text)
+  → drop equals text ≡ skip text-Kind.Blank (drop name text)
+  → begins [ 61 ] (drop equals text) ≡ true
+  → drop start text ≡ skip text-Kind.Blank (drop (equals + 1) text)
+  → value (drop start text) ≡ some it
+  → pair (drop at text) ≡ pair_of (take (name - at) (drop at text)) it.0 it.1
+pair_is text at name equals start it after inside at_name at_equals has_equals at_start has_value =
+  let key : take (name - at) (drop at text) ≡ front text-Kind.Name (drop at text) =
+    front_is_taken text-Kind.Name (drop at text) (name - at)
+      (omega (ap length at_name, length-drop name text, length-drop at text, after, inside)) in
+  let equals_is : drop equals text ≡ skip text-Kind.Blank (skip text-Kind.Name (drop at text)) =
+    at_equals ∙ ap (skip text-Kind.Blank) at_name in
+  let start_is : drop start text ≡ skip text-Kind.Blank (drop 1 (skip text-Kind.Blank (skip text-Kind.Name (drop at text)))) =
+    at_start ∙ ap (skip text-Kind.Blank) (sym (drop-drop 1 equals text) ∙ ap (drop 1) equals_is) in
+  let yes : begins [ 61 ] (skip text-Kind.Blank (skip text-Kind.Name (drop at text))) ≡ true =
+    sym (ap (begins [ 61 ]) equals_is) ∙ has_equals in
+  let found : value (skip text-Kind.Blank (drop 1 (skip text-Kind.Blank (skip text-Kind.Name (drop at text))))) ≡ some it =
+    sym (ap value start_is) ∙ has_value in
+  ap (λ on. cond on (pair_with (front text-Kind.Name (drop at text))
+    (value (skip text-Kind.Blank (drop 1 (skip text-Kind.Blank (skip text-Kind.Name (drop at text))))))) wrong) yes
+  ∙ ap (pair_with (front text-Kind.Name (drop at text))) found
+  ∙ ap (λ it_key. pair_of it_key it.0 it.1) (sym key)

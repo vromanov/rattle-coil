@@ -1,0 +1,99 @@
+-- The words that the compiler and Bazel print, as bytes. The code has them as text, and the proofs compare the two.
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+
+-- 'error'
+abbrev pub ERROR : List ℕ
+ERROR = [ 101, 114, 114, 111, 114 ]
+
+-- 'found'
+abbrev pub FOUND : List ℕ
+FOUND = [ 102, 111, 117, 110, 100 ]
+
+-- 'warning'
+abbrev pub WARNING : List ℕ
+WARNING = [ 119, 97, 114, 110, 105, 110, 103 ]
+
+-- 'error: `'
+abbrev pub ERROR_IN : List ℕ
+ERROR_IN = [ 101, 114, 114, 111, 114, 58, 32, 96 ]
+
+-- '` has goals'
+abbrev pub HAS_GOALS : List ℕ
+HAS_GOALS = [ 96, 32, 104, 97, 115, 32, 103, 111, 97, 108, 115 ]
+
+-- 'goal '
+abbrev pub GOAL : List ℕ
+GOAL = [ 103, 111, 97, 108, 32 ]
+
+-- ', line '
+abbrev pub AT_LINE : List ℕ
+AT_LINE = [ 44, 32, 108, 105, 110, 101, 32 ]
+
+-- ' : '
+abbrev pub COLON : List ℕ
+COLON = [ 32, 58, 32 ]
+
+-- '-->'
+abbrev pub ARROW : List ℕ
+ARROW = [ 45, 45, 62 ]
+
+-- 'passes its trial'
+abbrev pub PASSES : List ℕ
+PASSES = [ 112, 97, 115, 115, 101, 115, 32, 105, 116, 115, 32, 116, 114, 105, 97, 108 ]
+
+-- 'which may do any IO'
+abbrev pub ANY_IO : List ℕ
+ANY_IO = [ 119, 104, 105, 99, 104, 32, 109, 97, 121, 32, 100, 111, 32, 97, 110, 121, 32, 73, 79 ]
+
+-- '['
+abbrev pub BRACKET : List ℕ
+BRACKET = [ 91 ]
+
+-- 'INFO'
+abbrev pub INFO : List ℕ
+INFO = [ 73, 78, 70, 79 ]
+
+-- 'DEBUG'
+abbrev pub DEBUG : List ℕ
+DEBUG = [ 68, 69, 66, 85, 71 ]
+
+-- 'Loading'
+abbrev pub LOADING : List ℕ
+LOADING = [ 76, 111, 97, 100, 105, 110, 103 ]
+
+-- 'Analyzing'
+abbrev pub ANALYZING : List ℕ
+ANALYZING = [ 65, 110, 97, 108, 121, 122, 105, 110, 103 ]
+
+-- 'Computing'
+abbrev pub COMPUTING : List ℕ
+COMPUTING = [ 67, 111, 109, 112, 117, 116, 105, 110, 103 ]
+
+-- 'Fetching'
+abbrev pub FETCHING : List ℕ
+FETCHING = [ 70, 101, 116, 99, 104, 105, 110, 103 ]
+
+-- 'Starting'
+abbrev pub STARTING : List ℕ
+STARTING = [ 83, 116, 97, 114, 116, 105, 110, 103 ]
+
+-- 'Extracting'
+abbrev pub EXTRACTING : List ℕ
+EXTRACTING = [ 69, 120, 116, 114, 97, 99, 116, 105, 110, 103 ]
+
+-- 'Target '
+abbrev pub TARGET : List ℕ
+TARGET = [ 84, 97, 114, 103, 101, 116, 32 ]
+
+-- '  bazel-bin'
+abbrev pub BAZEL_BIN : List ℕ
+BAZEL_BIN = [ 32, 32, 98, 97, 122, 101, 108, 45, 98, 105, 110 ]
+
+-- 'antt: memory is short'
+abbrev pub MEMORY_IS_SHORT : List ℕ
+MEMORY_IS_SHORT = [ 97, 110, 116, 116, 58, 32, 109, 101, 109, 111, 114, 121, 32, 105, 115, 32, 115, 104, 111, 114, 116 ]
+
+-- 'Unable to run'
+abbrev pub UNABLE : List ℕ
+UNABLE = [ 85, 110, 97, 98, 108, 101, 32, 116, 111, 32, 114, 117, 110 ]

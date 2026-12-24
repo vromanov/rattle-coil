@@ -1,0 +1,226 @@
+//! Which lines of the compiler's output are shown, and what they say about a deliberate bug.
+
+use crate::text::{begins, has, skip, stands, Kind};
+
+ghost { from native.List use get_elem? as item_at };
+
+/// So many lines are shown without `--full`. Lines that begin with `error` are shown after them too.
+pub const MOST_LINES: usize = 80;
+
+pub fn is_blank(line: &[u8]) -> bool
+    ensures { result ≡ specs.blank line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    skip(line, 0, Kind::Blank) == line.len()
+}
+
+/// Whether a line is empty or tells only of Bazel's own work.
+pub fn is_noise(line: &[u8]) -> bool
+    ensures { result ≡ specs.noise line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if is_blank(line) {
+        return true;
+    }
+    if begins(line, b"[") {
+        return true;
+    }
+    if begins(line, b"INFO") {
+        return true;
+    }
+    if begins(line, b"DEBUG") {
+        return true;
+    }
+    if begins(line, b"Loading") {
+        return true;
+    }
+    if begins(line, b"Analyzing") {
+        return true;
+    }
+    if begins(line, b"Computing") {
+        return true;
+    }
+    if begins(line, b"Fetching") {
+        return true;
+    }
+    if begins(line, b"Starting") {
+        return true;
+    }
+    if begins(line, b"Extracting") {
+        return true;
+    }
+    if begins(line, b"Target ") {
+        return true;
+    }
+    if begins(line, b"  bazel-bin") {
+        return true;
+    }
+    if begins(line, b"antt: memory is short") {
+        return true;
+    }
+    begins(line, b"Unable to run")
+}
+
+/// Whether a line is the head of a function's open goals.
+pub fn opens_goals(line: &[u8]) -> bool
+    ensures { result ≡ specs.opens_goals line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if !begins(line, b"error: `") || !stands(line, 8, Kind::Name) {
+        return false;
+    }
+    let end = skip(line, 8, Kind::Name);
+    begins(&line[end..], b"` has goals")
+}
+
+/// Whether a line names an open goal.
+pub fn is_goal(line: &[u8]) -> bool
+    ensures { result ≡ specs.is_goal line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let start = skip(line, 0, Kind::Blank);
+    if !stands(line, 0, Kind::Blank) || !begins(&line[start..], b"goal ") || !stands(line, start + 5, Kind::Name) {
+        return false;
+    }
+    let name = skip(line, start + 5, Kind::Name);
+    if !begins(&line[name..], b", line ") || !stands(line, name + 7, Kind::Digit) {
+        return false;
+    }
+    let number = skip(line, name + 7, Kind::Digit);
+    begins(&line[number..], b" : ")
+}
+
+/// Whether the lines after this one are among a function's open goals.
+pub fn inside_after(inside: bool, line: &[u8]) -> bool
+    ensures { result ≡ specs.inside_after inside line.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    opens_goals(line) || inside && !begins(line, b"error") && !begins(line, b"found") && !begins(line, b"warning")
+}
+
+/// Whether a line says something. Among open goals, only the goals and their places do, and not what is known there.
+pub fn is_wanted(full: bool, inside: bool, line: &[u8]) -> bool
+    ensures { result ≡ specs.is_wanted full inside line.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if is_noise(line) {
+        return false;
+    }
+    if full || !inside || begins(line, b"error") || is_goal(line) {
+        return true;
+    }
+    begins(&line[skip(line, 0, Kind::Blank)..], b"-->")
+}
+
+/// Says of each line whether it is shown.
+/// Steps: one look at each line.
+/// Memory: a `bool` for each line.
+pub fn choose(lines: &[Vec<u8>], full: bool) -> Vec<bool>
+    ensures each { result ≡ specs.choose full false 0 lines.now }
+    ensures no_error_lost {
+        (i : ℕ) (line : List ℕ) → item_at lines.now i ≡ Some line → specs.is_error line ≡ true
+        → item_at result i ≡ Some true
+    }
+{
+    let mut out = Vec::new();
+    let mut inside = false;
+    let mut shown = 0;
+    let mut i = 0;
+    while i < lines.len() {
+        inside = inside_after(inside, &lines[i]);
+        let is_shown = is_wanted(full, inside, &lines[i]) && (full || shown < MOST_LINES || begins(&lines[i], b"error"));
+        out.push(is_shown);
+        if is_shown {
+            shown += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// What the check of a crate with a deliberate bug says about the bug.
+#[derive(Clone, Copy)]
+pub enum Verdict {
+    /// The crate still passes, so no promise forbids the bug.
+    Missed,
+    /// The bug breaks a goal, which the line with this number names.
+    Goal(usize),
+    /// The bug does IO, and the contract forbids that.
+    DoesIo,
+    /// The proof doesn't fit the changed code. That says little about the promise.
+    OtherCode,
+}
+
+/// Steps: one look at each line.
+fn any_has(lines: &[Vec<u8>], word: &[u8]) -> bool
+    ensures { result ≡ specs.any_has word.now lines.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < lines.len() {
+        if has(&lines[i], word) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Steps: one look at each line.
+fn first_goal(lines: &[Vec<u8>]) -> Option<usize>
+    ensures { result ≡ specs.first_goal 0 lines.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < lines.len() {
+        if is_goal(&lines[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn verdict(lines: &[Vec<u8>]) -> Verdict
+    ensures { result ≡ specs.verdict lines.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if any_has(lines, b"passes its trial") {
+        return Verdict::Missed;
+    }
+    match first_goal(lines) {
+        Some(i) => Verdict::Goal(i),
+        None => if any_has(lines, b"which may do any IO") { Verdict::DoesIo } else { Verdict::OtherCode },
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Tally {
+    pub refused: usize,
+    /// Of those that are refused.
+    pub by_other_code: usize,
+}
+
+/// Steps: one for each verdict.
+pub fn tally(verdicts: &[Verdict]) -> Tally
+    ensures refused { result.refused + specs.missed verdicts.now ≡ length verdicts.now }
+    ensures by_other_code { result.by_other_code ≡ specs.by_other_code verdicts.now }
+    ensures of_them { result.by_other_code ≤ result.refused }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut refused = 0;
+    let mut by_other_code = 0;
+    let mut i = 0;
+    while i < verdicts.len() {
+        match verdicts[i] {
+            Verdict::Missed => {}
+            Verdict::OtherCode => {
+                refused += 1;
+                by_other_code += 1;
+            }
+            _ => refused += 1,
+        }
+        i += 1;
+    }
+    Tally { refused, by_other_code }
+}

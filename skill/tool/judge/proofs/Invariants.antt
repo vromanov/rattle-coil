@@ -1,0 +1,111 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-first_goal-given,
+  report-tally-given, text-append-given, text-begins-given, text-has-given, text-replace_once-given, text-skip-given,
+  toml-quoted-given, toml-read-given
+from Rattle.judge.crate.proofs.Tomls use with_front
+from Rattle.judge.specs use any_has, begins, by_other_code, choose, first_goal, has, largest, missed, places, quoted, skip, Reads
+from Rattle.judge.types use toml-Item
+from native.List use drop, length
+from native.Bool use ltb
+from std.Bool use cond, false, true
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- Each loop keeps this: what the notion says of the rest of the text gives what it says of the whole text.
+abbrev pub text-begins {𝓁} : text-begins-given {𝓁, _}
+text-begins = record {
+  loop-i = λ now.
+    (now.i ≤ length now.start.now)
+    × (begins (drop now.i now.start.now) (drop now.i now.text.now) ≡ begins now.start.now now.text.now);
+  loop-i-measure = λ now. length now.start - now.i;
+}
+
+abbrev pub text-skip {𝓁} : text-skip-given {𝓁, _}
+text-skip = record {
+  loop-i = λ now.
+    (now.args.from ≤ now.i) × (now.i ≤ length now.text.now)
+    × (skip now.kind (drop now.i now.text.now) ≡ skip now.kind (drop now.args.from now.text.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub text-append {𝓁} : text-append-given {𝓁, _}
+text-append = record {
+  loop-byte = λ now. now.out.old ++ now.byte-iterator ≡ now.args.out.old ++ now.args.more.now;
+}
+
+abbrev pub text-has {𝓁} : text-has-given {𝓁, _}
+text-has = record {
+  loop-i = λ now. (now.i ≤ length now.text.now) × (has now.word.now (drop now.i now.text.now) ≡ has now.word.now now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub text-replace_once {𝓁} : text-replace_once-given {𝓁, _}
+text-replace_once = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now) × (now.count ≤ now.i) × (now.at ≤ now.i)
+    × (now.count + places now.old.now (drop now.i now.text.now) ≡ places now.old.now now.text.now)
+    × (0 < now.count → begins now.old.now (drop now.at now.text.now) ≡ true);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub report-choose {𝓁} : report-choose-given {𝓁, _}
+report-choose = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (now.shown ≤ now.i)
+    × (now.out ++ choose now.full now.inside now.shown (drop now.i now.lines.now) ≡ choose now.full false 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-any_has {𝓁} : report-any_has-given {𝓁, _}
+report-any_has = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (any_has now.word.now (drop now.i now.lines.now) ≡ any_has now.word.now now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-first_goal {𝓁} : report-first_goal-given {𝓁, _}
+report-first_goal = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (first_goal now.i (drop now.i now.lines.now) ≡ first_goal 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-tally {𝓁} : report-tally-given {𝓁, _}
+report-tally = record {
+  loop-i = λ now.
+    (now.i ≤ length now.verdicts.now) × (now.by_other_code ≤ now.refused) × (now.refused ≤ now.i)
+    × (now.refused + missed now.verdicts.now ≡ now.i + missed (drop now.i now.verdicts.now))
+    × (now.by_other_code + by_other_code (drop now.i now.verdicts.now) ≡ by_other_code now.verdicts.now);
+  loop-i-measure = λ now. length now.verdicts - now.i;
+}
+
+abbrev pub growth-largest {𝓁} : growth-largest-given {𝓁, _}
+growth-largest = record {
+  loop-i = λ now.
+    (now.i ≤ length now.values.now)
+    × (cond (ltb now.best (largest (drop now.i now.values.now))) (largest (drop now.i now.values.now)) now.best
+      ≡ largest now.values.now);
+  loop-i-measure = λ now. length now.values - now.i;
+}
+
+abbrev pub toml-quoted {𝓁} : toml-quoted-given {𝓁, _}
+toml-quoted = record {
+  loop-i = λ now.
+    (now.args.from ≤ now.i) × (now.i ≤ length now.text.now)
+    × (with_front now.value (quoted now.quote now.many now.escaped (drop now.i now.text.now))
+      ≡ quoted now.quote now.many false (drop now.args.from now.text.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+-- What the rest says, goes behind what was read. And if the text says something, so does the rest.
+abbrev pub toml-read {𝓁} : toml-read-given {𝓁, _}
+toml-read = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now)
+    × ((more : List toml-Item) → Reads (drop now.i now.text.now) more → Reads now.text.now (now.items ++ more))
+    × ((all : List toml-Item) → Reads now.text.now all → (more : List toml-Item) × Reads (drop now.i now.text.now) more);
+  loop-i-measure = λ now. length now.text - now.i;
+}

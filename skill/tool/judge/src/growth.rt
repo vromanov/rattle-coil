@@ -1,0 +1,125 @@
+//! Whether time or memory grows faster than a case may. Each case ran with 1,000, 10,000, 100,000 and 1,000,000 items.
+
+ghost { from native.List use get_elem? as item_at };
+
+/// How something may grow with the number of items.
+#[derive(Clone, Copy)]
+pub enum Growth {
+    /// Not at all: it has to stay near zero.
+    Zero,
+    Constant,
+    Log,
+    Linear,
+    NLogN,
+}
+
+/// How many times more it may be for 1,000,000 items than for 10,000.
+pub fn allowed(growth: Growth) -> u64
+    ensures { result ≡ specs.allowed growth }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match growth {
+        Growth::Zero => 0,
+        Growth::Constant => 1,
+        Growth::Log => 2,
+        Growth::Linear => 100,
+        Growth::NLogN => 150,
+    }
+}
+
+/// Slow memory alone makes 4 times of it, and a step up, from n to n * n, makes 100. So 10 times too much is wrong.
+/// Less than `noise` counts as `noise`.
+pub fn grew(before: u64, after: u64, noise: u64, growth: Growth) -> bool
+    ensures { result ≡ specs.grew before after noise growth }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let from = if before < noise { noise } else { before };
+    let most = from as u128 * (10 * allowed(growth)) as u128;
+    most < (after as u128)
+}
+
+/// Steps: one for each value.
+pub fn largest(values: &[u64]) -> u64
+    ensures { result ≡ specs.largest values.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut best = 0;
+    let mut i = 0;
+    while i < values.len() {
+        if best < values[i] {
+            best = values[i];
+        }
+        i += 1;
+    }
+    best
+}
+
+/// 200 ns are noise. A case that didn't end has fewer than four times, and is wrong for that already.
+pub fn too_slow(times: &[u64], growth: Growth) -> bool
+    ensures finished {
+        (before after : ℕ) → length times.now ≡ 4 → item_at times.now 1 ≡ Some before → item_at times.now 3 ≡ Some after
+        → result ≡ ltb 200 after && specs.grew before after 50 growth
+    }
+    ensures unfinished { (length times.now ≡ 4 → ⊥) → result ≡ false }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    times.len() == 4 && 200 < times[3] && grew(times[1], times[3], 50, growth)
+}
+
+/// What is wrong with the memory that a case takes.
+#[derive(Clone, Copy)]
+pub enum Taken {
+    Fine,
+    /// It takes some, and it may not.
+    Forbidden,
+    Grew,
+}
+
+/// Linux counts memory in steps, so 1,024 KB are noise.
+pub fn taken(kilobytes: &[u64], growth: Growth) -> Taken
+    ensures little { specs.largest kilobytes.now ≤ 1024 → result ≡ types.growth-Taken.Fine }
+    ensures forbidden {
+        1024 < specs.largest kilobytes.now → growth ≡ types.growth-Growth.Zero → result ≡ types.growth-Taken.Forbidden
+    }
+    ensures grew {
+        (before after : ℕ) → 1024 < specs.largest kilobytes.now → (growth ≡ types.growth-Growth.Zero → ⊥)
+        → length kilobytes.now ≡ 4 → item_at kilobytes.now 1 ≡ Some before → item_at kilobytes.now 3 ≡ Some after
+        → result ≡ cond (specs.grew before after 100 growth) types.growth-Taken.Grew types.growth-Taken.Fine
+    }
+    ensures unfinished {
+        (growth ≡ types.growth-Growth.Zero → ⊥) → (length kilobytes.now ≡ 4 → ⊥) → result ≡ types.growth-Taken.Fine
+    }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if largest(kilobytes) <= 1024 {
+        return Taken::Fine;
+    }
+    if let Growth::Zero = growth {
+        return Taken::Forbidden;
+    }
+    if kilobytes.len() == 4 && grew(kilobytes[1], kilobytes[3], 100, growth) { Taken::Grew } else { Taken::Fine }
+}
+
+/// Whether each round leaves more memory behind.
+pub fn keeps_memory(kilobytes: &[u64]) -> bool
+    ensures { result ≡ ltb 1024 (specs.largest kilobytes.now) }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    1024 < largest(kilobytes)
+}
+
+/// How many times more `after` is than `before`, rounded to a whole number. Less than `noise` counts as `noise`.
+pub fn times_more(before: u64, after: u64, noise: u64) -> u128
+    requires { 0 < noise }
+    ensures nearest {
+        (from : ℕ) → from ≡ cond (ltb before noise) noise before
+        → (2 * (result * from) ≤ 2 * after + from) × (2 * after ≤ 2 * (result * from) + from)
+    }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let from = if before < noise { noise as u128 } else { before as u128 };
+    let whole = after as u128 / from;
+    let rest = after as u128 - whole * from;
+    // Halfway between two numbers it takes the even one.
+    if rest > from - rest || rest == from - rest && whole % 2 == 1 { whole + 1 } else { whole }
+}

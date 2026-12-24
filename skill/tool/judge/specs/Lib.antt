@@ -1,0 +1,231 @@
+pub mod Words
+
+from Prim.Native.Nat use ◌*◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use
+  Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌||◌, ◌∷◌
+from Rattle.judge.specs.Words use
+  ANALYZING, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
+  FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING
+from Rattle.judge.types use growth-Growth, report-MOST_LINES, report-Verdict, text-Kind, toml-Item, toml-Quoted, toml-Step
+from native.List use drop
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- What a byte can be.
+abbrev pub belongs : text-Kind → ℕ → Bool
+belongs text-Kind.Name x =
+  (leb 97 x && leb x 122) || ((leb 65 x && leb x 90) || ((leb 48 x && leb x 57) || (eqb x 95 || eqb x 45)))
+belongs text-Kind.Digit x = leb 48 x && leb x 57
+belongs text-Kind.Blank x = eqb x 32 || eqb x 9
+belongs text-Kind.InLine x = not (eqb x 10)
+
+-- The second text begins with the first.
+abbrev pub begins : List ℕ → List ℕ → Bool
+begins [] text = true
+begins (x ∷ start) [] = false
+begins (x ∷ start) (y ∷ text) = eqb x y && begins start text
+
+-- The text without the bytes of this kind at its start.
+abbrev pub skip : text-Kind → List ℕ → List ℕ
+skip kind [] = []
+skip kind (x ∷ rest) = cond (belongs kind x) (skip kind rest) (x ∷ rest)
+
+-- The word is somewhere in the text.
+abbrev pub has : List ℕ → List ℕ → Bool
+has word [] = false
+has word (x ∷ rest) = begins word (x ∷ rest) || has word rest
+
+-- At how many places the word is, also where two of them overlap.
+abbrev pub places : List ℕ → List ℕ → ℕ
+places word [] = 0
+places word (x ∷ rest) = cond (begins word (x ∷ rest)) 1 0 + places word rest
+
+-- The text begins with a byte of this kind.
+abbrev pub starts : text-Kind → List ℕ → Bool
+starts kind [] = false
+starts kind (x ∷ rest) = belongs kind x
+
+abbrev pub empty : List ℕ → Bool
+empty [] = true
+empty (x ∷ rest) = false
+
+abbrev pub blank : List ℕ → Bool
+blank line = empty (skip text-Kind.Blank line)
+
+-- A line that is empty or tells only of Bazel's own work.
+abbrev pub noise : List ℕ → Bool
+noise line =
+  blank line || (begins BRACKET line || (begins INFO line || (begins DEBUG line
+  || (begins LOADING line || (begins ANALYZING line || (begins COMPUTING line
+  || (begins FETCHING line || (begins STARTING line || (begins EXTRACTING line
+  || (begins TARGET line || (begins BAZEL_BIN line || (begins MEMORY_IS_SHORT line
+  || begins UNABLE line))))))))))))
+
+-- The compiler begins the message about an error so.
+abbrev pub is_error : List ℕ → Bool
+is_error line = begins ERROR line
+
+-- error: `NAME` has goals
+abbrev pub opens_goals : List ℕ → Bool
+opens_goals line = begins ERROR_IN line
+  && (starts text-Kind.Name (drop 8 line) && begins HAS_GOALS (skip text-Kind.Name (drop 8 line)))
+
+-- NAME, line NUMBER :
+abbrev pub names_goal : List ℕ → Bool
+names_goal text = starts text-Kind.Name text
+  && (begins AT_LINE (skip text-Kind.Name text)
+    && (starts text-Kind.Digit (drop 7 (skip text-Kind.Name text))
+      && begins COLON (skip text-Kind.Digit (drop 7 (skip text-Kind.Name text)))))
+
+-- The same after spaces and the word `goal`.
+abbrev pub is_goal : List ℕ → Bool
+is_goal line = starts text-Kind.Blank line
+  && (begins GOAL (skip text-Kind.Blank line) && names_goal (drop 5 (skip text-Kind.Blank line)))
+
+abbrev pub inside_after : Bool → List ℕ → Bool
+inside_after inside line = opens_goals line
+  || (inside && (not (begins ERROR line) && (not (begins FOUND line) && not (begins WARNING line))))
+
+abbrev pub is_wanted : Bool → Bool → List ℕ → Bool
+is_wanted full inside line = not (noise line)
+  && (full || (not inside || (begins ERROR line || (is_goal line
+    || begins ARROW (skip text-Kind.Blank line)))))
+
+abbrev pub is_shown : Bool → Bool → ℕ → List ℕ → Bool
+is_shown full inside shown line = is_wanted full inside line && (full || (ltb shown report-MOST_LINES || begins ERROR line))
+
+-- For each line whether it is shown, after `shown` other lines that are.
+abbrev pub choose : Bool → Bool → ℕ → List (List ℕ) → List Bool
+choose full inside shown [] = []
+choose full inside shown (line ∷ rest) =
+  is_shown full (inside_after inside line) shown line
+  ∷ choose full (inside_after inside line) (cond (is_shown full (inside_after inside line) shown line) (shown + 1) shown) rest
+
+abbrev pub any_has : List ℕ → List (List ℕ) → Bool
+any_has word [] = false
+any_has word (line ∷ rest) = has word line || any_has word rest
+
+-- The number of the first line that names a goal, if the first of these lines has the number `i`.
+abbrev pub first_goal : ℕ → List (List ℕ) → Option ℕ
+first_goal i [] = None
+first_goal i (line ∷ rest) = cond (is_goal line) (Some i) (first_goal (i + 1) rest)
+
+abbrev pub verdict_of : Bool → Option ℕ → Bool → report-Verdict
+verdict_of true goal does_io = report-Verdict.Missed
+verdict_of false (some i) does_io = report-Verdict.Goal i
+verdict_of false none does_io = cond does_io report-Verdict.DoesIo report-Verdict.OtherCode
+
+abbrev pub verdict : List (List ℕ) → report-Verdict
+verdict lines = verdict_of (any_has PASSES lines) (first_goal 0 lines) (any_has ANY_IO lines)
+
+abbrev pub missed : List report-Verdict → ℕ
+missed [] = 0
+missed (report-Verdict.Missed ∷ rest) = 1 + missed rest
+missed (_ ∷ rest) = missed rest
+
+abbrev pub by_other_code : List report-Verdict → ℕ
+by_other_code [] = 0
+by_other_code (report-Verdict.OtherCode ∷ rest) = 1 + by_other_code rest
+by_other_code (_ ∷ rest) = by_other_code rest
+
+abbrev pub allowed : growth-Growth → ℕ
+allowed growth-Growth.Zero = 0
+allowed growth-Growth.Constant = 1
+allowed growth-Growth.Log = 2
+allowed growth-Growth.Linear = 100
+allowed growth-Growth.NLogN = 150
+
+-- Ten times more than allowed. What is below the noise counts as the noise.
+abbrev pub grew : ℕ → ℕ → ℕ → growth-Growth → Bool
+grew before after noise growth = ltb (cond (ltb before noise) noise before * (10 * allowed growth)) after
+
+abbrev pub largest : List ℕ → ℕ
+largest [] = 0
+largest (x ∷ rest) = cond (ltb x (largest rest)) (largest rest) x
+
+-- ---- bugs.toml
+
+abbrev pub unescape : ℕ → Option ℕ
+unescape x =
+  cond (eqb x 110) (Some 10) (cond (eqb x 116) (Some 9) (cond (eqb x 114) (Some 13) (cond (eqb x 34) (Some 34)
+    (cond (eqb x 92) (Some 92) None))))
+
+abbrev pub closes : ℕ → Bool → List ℕ → Bool
+closes quote many text = cond many (begins [ quote, quote, quote ] text) (begins [ quote ] text)
+
+-- One more byte at the front of a text that was read, if there is one.
+abbrev pub with_byte : Option ℕ → Option (List ℕ × List ℕ) → Option (List ℕ × List ℕ)
+with_byte none it = None
+with_byte (some x) none = None
+with_byte (some x) (some it) = Some (x ∷ it.0, it.1)
+
+-- A text up to its closing quotes, and what comes after them. `escaped`: the byte before was a `\`.
+abbrev pub quoted : ℕ → Bool → Bool → List ℕ → Option (List ℕ × List ℕ)
+quoted quote many escaped [] = None
+quoted quote many true (x ∷ rest) = with_byte (unescape x) (quoted quote many false rest)
+quoted quote many false (x ∷ rest) =
+  cond (closes quote many (x ∷ rest)) (Some ([], drop (cond many 3 1) (x ∷ rest)))
+    (cond (eqb x 92 && eqb quote 34) (quoted quote many true rest)
+      (cond (eqb x 10 && not many) None (with_byte (Some x) (quoted quote many false rest))))
+
+abbrev pub after_quotes : ℕ → List ℕ → Option (List ℕ × List ℕ)
+after_quotes quote text = cond (closes quote true text)
+  (quoted quote true false (cond (begins [ 10 ] (drop 3 text)) (drop 4 text) (drop 3 text)))
+  (quoted quote false false (drop 1 text))
+
+abbrev pub value : List ℕ → Option (List ℕ × List ℕ)
+value [] = None
+value (x ∷ rest) = cond (eqb x 34 || eqb x 39) (after_quotes x (x ∷ rest)) None
+
+-- What stands at the start of a text, and the rest.
+pub data Next : Type 0 where
+  over : List ℕ → Next
+  table : List ℕ → Next
+  pair_of : List ℕ → List ℕ → List ℕ → Next
+  wrong : Next
+
+-- The bytes of this kind at the start of a text.
+abbrev pub front : text-Kind → List ℕ → List ℕ
+front kind [] = []
+front kind (x ∷ rest) = cond (belongs kind x) (x ∷ front kind rest) []
+
+abbrev pub pair_with : List ℕ → Option (List ℕ × List ℕ) → Next
+pair_with key none = wrong
+pair_with key (some it) = pair_of key it.0 it.1
+
+-- KEY = "VALUE"
+abbrev pub pair : List ℕ → Next
+pair text = cond (begins [ 61 ] (skip text-Kind.Blank (skip text-Kind.Name text)))
+  (pair_with (front text-Kind.Name text)
+    (value (skip text-Kind.Blank (drop 1 (skip text-Kind.Blank (skip text-Kind.Name text))))))
+  wrong
+
+-- The first byte decides: a space, a line's end, `#`, `[` or a letter.
+abbrev pub step : List ℕ → Next
+step [] = wrong
+step (x ∷ rest) = cond (belongs text-Kind.Blank x || eqb x 10) (over rest)
+  (cond (eqb x 35) (over (skip text-Kind.InLine rest))
+    (cond (begins [ 91, 91, 98, 117, 103, 93, 93 ] (x ∷ rest)) (table (drop 7 (x ∷ rest)))
+      (cond (belongs text-Kind.Name x) (pair (x ∷ rest)) wrong)))
+
+abbrev pub rest_after : List ℕ → toml-Step → Next
+rest_after text (toml-Step.Over next) = over (drop next text)
+rest_after text (toml-Step.Table next) = table (drop next text)
+rest_after text (toml-Step.Pair key value next) = pair_of key value (drop next text)
+rest_after text toml-Step.Wrong = wrong
+
+-- The next place is further on, and inside the text.
+abbrev pub goes_on : ℕ → ℕ → toml-Step → Type 0
+goes_on at end (toml-Step.Over next) = (at < next) × (next ≤ end)
+goes_on at end (toml-Step.Table next) = (at < next) × (next ≤ end)
+goes_on at end (toml-Step.Pair key value next) = (at < next) × (next ≤ end)
+goes_on at end toml-Step.Wrong = ⊤
+
+-- The whole text says these things, in this order, and nothing else.
+pub data Reads : List ℕ → List toml-Item → Type 0 where
+  ended : Reads [] []
+  passes : (text rest : List ℕ) (items : List toml-Item) → step text ≡ over rest → Reads rest items → Reads text items
+  begins_bug : (text rest : List ℕ) (items : List toml-Item) → step text ≡ table rest → Reads rest items
+    → Reads text (toml-Item.Table ∷ items)
+  has_pair : (text key value rest : List ℕ) (items : List toml-Item) → step text ≡ pair_of key value rest
+    → Reads rest items → Reads text (toml-Item.Pair key value ∷ items)

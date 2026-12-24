@@ -1,0 +1,92 @@
+# Deliberate bugs. In each, `old` occurs exactly once in `file` and is replaced by `new`.
+
+[[bug]]
+name = "late_errors_lost"
+meaning = "after 80 lines an error is no longer shown"
+file = "src/report.rt"
+old = " || begins(&lines[i], b\"error\"));"
+new = ");"
+
+[[bug]]
+name = "error_is_noise"
+meaning = "a line that begins with error is dropped as noise"
+file = "src/report.rt"
+old = "    if begins(line, b\"INFO\") {"
+new = "    if begins(line, b\"error\") {"
+
+[[bug]]
+name = "missed_bug_is_silent"
+meaning = "a crate that still passes with the bug counts as refused"
+file = "src/report.rt"
+old = "        return Verdict::Missed;"
+new = "        return Verdict::OtherCode;"
+
+[[bug]]
+name = "missed_counts_as_refused"
+meaning = "the number of refused bugs is too high"
+file = "src/report.rt"
+old = "            Verdict::Missed => {}"
+new = "            Verdict::Missed => refused += 1,"
+
+[[bug]]
+name = "replaces_one_of_many"
+meaning = "a text that occurs twice is replaced at one place, without a word"
+file = "src/text.rt"
+old = "    if count != 1 {"
+new = "    if count == 0 {"
+
+[[bug]]
+name = "replaces_too_much"
+meaning = "the byte after the replaced text is lost too"
+file = "src/text.rt"
+old = "    append(&mut out, &text[at + old.len()..]);"
+new = "    if at + old.len() < text.len() {\n        append(&mut out, &text[at + old.len() + 1..]);\n    }"
+
+[[bug]]
+name = "ten_times_too_kind"
+meaning = "time may grow 100 times too much before the tool says so"
+file = "src/growth.rt"
+old = "(10 * allowed(growth))"
+new = "(100 * allowed(growth))"
+
+[[bug]]
+name = "kept_memory_unseen"
+meaning = "each round may leave 1 GB behind"
+file = "src/growth.rt"
+old = "    1024 < largest(kilobytes)"
+new = "    1024 * 1024 < largest(kilobytes)"
+
+[[bug]]
+name = "refuses_every_file"
+meaning = "the lazy parser: each file is wrong"
+file = "src/toml.rt"
+old = "            Step::Over { next } => i = next,"
+new = "            Step::Over { .. } => return Err(i),"
+
+[[bug]]
+name = "stops_at_the_first_mistake"
+meaning = "what comes after a mistake in bugs.toml is ignored without a word"
+file = "src/toml.rt"
+old = "            Step::Wrong => return Err(i),"
+new = "            Step::Wrong => return Ok(items),"
+
+[[bug]]
+name = "two_bugs_become_one"
+meaning = "the line [[bug]] is passed over"
+file = "src/toml.rt"
+old = "                items.push(Item::Table);\n"
+new = ""
+
+[[bug]]
+name = "newline_stays_a_letter"
+meaning = "a \\n in a text becomes the letter n"
+file = "src/toml.rt"
+old = "        110 => Some(10),"
+new = "        110 => Some(110),"
+
+[[bug]]
+name = "comparing_copies"
+meaning = "each comparison of two texts copies one of them"
+file = "src/text.rt"
+old = "    if text.len() < start.len() {"
+new = "    let copy = text.to_vec();\n    if copy.len() < start.len() {"

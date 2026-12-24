@@ -1,0 +1,19 @@
+# Deliberate bugs. In each, `old` occurs exactly once in src/lib.rt and is replaced by `new`. Another file: `file = "src/x.rt"`.
+
+[[bug]]
+name = "lazy_answer"
+meaning = "the search always says that the number is absent"
+old = "return Found { index: Some(i), looks: i + 1 };"
+new = "return Found { index: None, looks: i + 1 };"
+
+[[bug]]
+name = "no_limit"
+meaning = "the list grows without end"
+old = "if self.items.len() >= 64 {"
+new = "if self.items.len() >= 64_000 {"
+
+[[bug]]
+name = "copies"
+meaning = "the right answer, but by copying the whole list"
+old = "    let mut i = 0;"
+new = "    let _copy = items.to_vec();\n    let mut i = 0;"

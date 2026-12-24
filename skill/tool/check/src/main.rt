@@ -1,0 +1,60 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+//! The part of the tool that reads files and prints. What it decides about a crate is in the proved library `judge`.
+//! `scripts/check` calls it, and starts the programs that Rattle can't start. The words are:
+//!
+//! new|promises CRATE, docs|look|show WORD..., help    the commands of the same name
+//! sources                                             each file that `examples` looks at
+//! examples PATTERN                                    prints the places that `grep` found, which come in at the input
+//! plan ACTION CRATE WORKSPACE                         copies the crate there and prints what to run in the sandbox
+//! judge ACTION CRATE OUTPUT [--full]                  says what the sandbox's output means
+
+mod audit;
+mod crates;
+mod files;
+mod library;
+mod outcome;
+
+use files::{fail, say};
+
+const HELP: &str = "Checks a Rattle crate on this machine.
+
+~/.claude/skills/rattle/scripts/check new CRATE_FOLDER      a new crate that passes, as a sample to change
+~/.claude/skills/rattle/scripts/check look WORD...          what a library function promises, and lemmas with that word. Vec::remove shows only Vec's
+~/.claude/skills/rattle/scripts/check examples PATTERN...   where the authors' own code and proofs have a pattern, a regular expression
+~/.claude/skills/rattle/scripts/check show FILE:FROM-TO...  lines of a file that look, examples or docs named
+~/.claude/skills/rattle/scripts/check docs [NAME]           the language's own documents: rattle, errors, lemmas, large, antt, guide, reference
+~/.claude/skills/rattle/scripts/check promises CRATE_FOLDER which functions lack a promise that all code keeps
+~/.claude/skills/rattle/scripts/check trial CRATE_FOLDER    open goals, about 10 s
+~/.claude/skills/rattle/scripts/check build CRATE_FOLDER    the verdict
+~/.claude/skills/rattle/scripts/check run   CRATE_FOLDER    builds a rattle_binary and runs it, for tests and timing
+~/.claude/skills/rattle/scripts/check extremes CRATE_FOLDER runs a rattle_binary on its worst inputs, up to a million items, each on a stack of 1 MB
+~/.claude/skills/rattle/scripts/check bugs  CRATE_FOLDER    breaks the crate as its bugs.toml says, and shows which bugs are refused
+
+--full prints all that is known at each open goal. Exit code: 0 as wanted, 1 not, 2 the command is wrong.
+It runs in WSL and sees only the lab folder: no Windows drive, no home.
+RATTLE_LAB names another lab, with another compiler.
+";
+
+#[unconfined]
+fn main() -> u8 {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = words.iter().map(|word| word.as_str()).collect();
+    match words.as_slice() {
+        ["help"] => say(HELP),
+        ["new", folder] => crates::new(folder),
+        ["promises", folder] => return !audit::promises(folder) as u8,
+        ["docs", names @ ..] => library::docs(names),
+        ["look", asked @ ..] => library::look(asked),
+        ["show", places @ ..] => library::show(places),
+        ["sources"] => library::sources(),
+        ["examples", pattern] => library::examples(pattern),
+        ["plan", action, folder, workspace] => outcome::plan(action, folder, workspace),
+        ["judge", action, folder, output] => return !outcome::judge(action, folder, output, false) as u8,
+        ["judge", action, folder, output, "--full"] => return !outcome::judge(action, folder, output, true) as u8,
+        [action @ ("new" | "promises"), ..] => fail(&format!("{action} needs the folder of one crate")),
+        _ => fail("no such command. `check help` shows all of them"),
+    }
+    0
+}

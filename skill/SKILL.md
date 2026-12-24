@@ -1,0 +1,86 @@
+---
+name: rattle
+description: "'напиши на раттл', Rattle, AnTT, .rt files, обещания, контракты, доказательства: how to write, prove, break and measure Rattle code on this machine."
+---
+
+# Rattle
+
+Rattle is a Rust-like language whose contracts are proved. A contract is a promise in `requires` and `ensures`.
+A proof covers every input, and it covers only what the promise says.
+
+## Commands
+
+Before you write code, read `docs rattle` once: the authors' own guide to syntax, imports, invariants and goals (4,000 tokens).
+This skill adds what to promise, how to check it on this machine, and what you can honestly say.
+
+| Command | Shows | Time |
+|---|---|---|
+| `~/.claude/skills/rattle/scripts/check docs rattle` | the language. Also `errors` for a message, `lemmas`, `large` for fast code, `antt` | 1 s |
+| `... new CRATE` | makes a new crate that passes: a type, a loop, a change in place, `bugs.toml` | 1 s |
+| `... look WORD...` | what a library function promises, such as `Vec::remove`, and lemmas with a word, such as `append` | 1 s |
+| `... examples PATTERN...` | how the authors' own tests and proofs write something, such as `is_parametric` | 5 s |
+| `... show FILE:FROM-TO` | lines of a file that the two before named | 1 s |
+| `... promises CRATE` | which functions lack a promise that all code keeps | 1 s |
+| `... trial CRATE` | the open goals | 10 s |
+| `... trial CRATE --full` | what is known at each open goal | 10 s |
+| `... build CRATE` | the verdict. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
+| `... bugs CRATE` | which of the bugs in `CRATE/bugs.toml` are refused. Four at a time: 26 bugs took 28 s | 30 s |
+| `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
+| `... run CRATE` | the output of a `rattle_binary`, for tests and timing | 10 s |
+
+`CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`. A path like `C:/...` works.
+A crate can use the one beside it as `deps = ["//crates/NAME"]`.
+Three checks run at a time, and one `build`. More of them wait, so run a long one in the background, not under `timeout`.
+
+## What all code promises
+
+The whole list, with how to write each and who checks it: [promises.md](references/promises.md). The short form:
+
+1. **Pure.** What decides reads its arguments and returns a result. It changes nothing else,
+   and it is as fast as a change in place. A copy made only to look pure is an error.
+2. **Right.** The contract describes the whole answer. The function ends and never panics. An error changes nothing.
+3. **Fast.** Each loop has a proved bound on its steps, for the worst input. No recursion over data: a loop with a fixed array,
+   because Rattle checks an index and never the stack. The seconds are measured.
+4. **Small.** It takes no memory, or says for what. Every list has a limit.
+5. **Convenient.** Each action answers within 100 ms, can be undone, and never loses input.
+
+## The order of work
+
+1. Split the program into `update(state, event) -> state`, `view(state) -> picture` and a thin `main` with the IO.
+2. Write the promises before the proofs. [practices.md](references/practices.md) says how to state them.
+   Run `promises` until it finds no gap.
+3. Run `trial`. The default tactic answers most goals. For the rest read [proofs.md](references/proofs.md).
+4. Run `build`. Only its verdict counts, `trial` checks less.
+5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
+   A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
+   For "the proof doesn't fit", show that the promise itself forbids the bug.
+   Model the function and its bugs in a few lines of Python, and test them against the contract on all small inputs.
+6. Run the real code on all small inputs, count its steps, and look at the worst. Then add that shape to the crate's
+   extremes and run `extremes`: a proof covers neither the stack, nor the time, nor how much memory `add` takes.
+   Test `main` and everything else that has no promise in the usual way.
+7. Commit the code, `specs/`, `proofs/` and `bugs.toml` together.
+
+## Say it honestly
+
+| Say | Only when |
+|---|---|
+| "proved" | `build` passed, and you name the promise |
+| "has no bugs", "can't crash" | never: a promise can be wrong or missing, `main` has none, and nothing covers the stack |
+| "fast" | you measured it. A promise can bound the steps, never the seconds |
+| "the fastest" | never: no proof here says that other code can't be faster |
+| "pure" | the audit agrees. Rattle accepts a hidden change of a `static` or a `Cell` |
+| "refused" | the bug broke a goal. "The proof doesn't fit" only shows that the proof is for other code |
+
+## The lab
+
+- The lab is in WSL `Ubuntu-24.04`, `~/lab`. `scripts/check` runs and finds everything there, so you need no `wsl` command.
+- The tool is written in Rattle too: `tool/judge` decides and is proved, `tool/check` reads and prints, and `scripts/check` starts
+  the programs. After a change in `tool/`, the next call proves and builds it first, in about 30 s.
+- `official/` has the workspace that `scripts/check` uses, with the official compiler, built here from the official sources.
+- The official compiler makes Linux programs only. For a Windows `.exe` see `rattle/build.sh` in `../diskmap`:
+  it uses the compiler of an unofficial port, built here from its sources, `port/kit`.
+- A `.rt` that is built without its proofs checks nothing at run time, not even an index. If a part gets no proofs, start it with
+  `#![dialect(Rust)]`, which checks each index and each sum while it runs.
+- The proof covers the Linux executable. No theorem covers the `.exe`, though it comes from the same source.
+- Run the port's binaries only in the sandbox.
+- Never run `wsl --shutdown`: another distribution of the user is running.

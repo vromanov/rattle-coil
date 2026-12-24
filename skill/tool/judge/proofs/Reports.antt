@@ -1,0 +1,29 @@
+-- What the notions of a report say. Only lists and numbers are here.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.judge.specs use begins, choose, inside_after, is_shown, noise
+from Rattle.judge.specs.Words use ERROR
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+-- A line that begins with `error` is never noise.
+pub error_speaks : (line : List ℕ) → begins ERROR line ≡ true → noise line ≡ false
+error_speaks [] found = absurd (grind only found)
+error_speaks (x ∷ rest) found = grind auto
+
+pub error_is_shown : (full inside : Bool) (shown : ℕ) (line : List ℕ) → begins ERROR line ≡ true
+  → is_shown full inside shown line ≡ true
+error_is_shown full inside shown line found = grind (auto, error_speaks line found)
+
+pub no_error_lost : (full inside : Bool) (shown : ℕ) (lines : List (List ℕ)) (i : ℕ) (line : List ℕ)
+  → get_elem? lines i ≡ some line → begins ERROR line ≡ true
+  → get_elem? (choose full inside shown lines) i ≡ some true
+no_error_lost full inside shown [] i line at_i found = absurd (grind only at_i)
+no_error_lost full inside shown (first ∷ rest) zero line at_i found =
+  grind (auto, error_is_shown full (inside_after inside line) shown line found)
+no_error_lost full inside shown (first ∷ rest) (suc i) line at_i found =
+  no_error_lost full (inside_after inside first)
+    (cond (is_shown full (inside_after inside first) shown first) (shown + 1) shown) rest i line at_i found

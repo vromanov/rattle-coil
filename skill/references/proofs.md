@@ -1,0 +1,107 @@
+# Answering open goals
+
+`check docs rattle` has the syntax, the block of imports and the naming of goals. `docs errors` explains messages.
+This page has only what cost time here.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `specs/Lib.antt` | the notions that contracts use |
+| `proofs/Invariants.antt` | for each function: `loop-x`, `loop-x-measure`, and `f-size` of a recursion |
+| `proofs/Lib.antt` | the default tactic, and one answer for each goal that it leaves |
+| `proofs/NAME.antt` | lemmas about lists and numbers only, with `pub mod NAME` in `Lib.antt` |
+
+Always have this line in `proofs/Lib.antt`:
+
+```antt
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+```
+
+A lemma file is imported as `Rattle.CRATE.crate.proofs.NAME`, and `specs` as `Rattle.CRATE.specs`.
+A contract in another crate names them with `ghost { from Rattle.scene.specs use Active };` and
+`ghost { from Rattle.scene.types use Node as Item };`. A type needs another name there if the code has a `use` for it too.
+
+## The steps
+
+1. Read the goal's name: `place-returns`, `tile-loop-size-preserved`. It says which function and which step.
+2. If the goal can be false, change the code, the invariant or the contract. `omega` prints numbers for which it fails.
+3. If the invariant is too weak, add a conjunct at its end. The numbers `.0`, `.1` of the others stay.
+4. Otherwise write a lemma about plain lists and numbers, and call it with facts from `known`.
+
+```antt
+pub place-returns-then-high-eq1 {𝓁} : place-returns-then-high-eq1-goal {𝓁}
+place-returns-then-high-eq1 known =
+  alone (at known.args.sums.now) known.args.area known.args.low known.args.high _ _
+    (omega (known.if-high-eq1.is, known.requires)) known.push.ensures.value
+```
+
+Here `known.args` has the arguments, and `known.STEP.ensures.value` is what a call promised.
+`known.if-....is` is a condition, and `known.LOOP.invariant` holds the invariant.
+
+## Tactics
+
+| Tactic | For |
+|---|---|
+| `omega (fact, fact)` | linear arithmetic, with facts from outside. A power with a literal exponent is a number |
+| `grind` | equalities, `some x ≡ some y`, products of variables |
+| `grind auto` | also unfolds the library's notions. Import `auto`. With facts: `grind (auto, fact, fact)` |
+| `absurd omega`, `absurd (grind only found)` | a case that cannot happen |
+| `subst P equation fact`, `ap f equation` | moving a fact along an equation |
+
+## Traps
+
+| Message or effect | Cause and answer |
+|---|---|
+| `omega`: "the goal is not yet determined" | Put the fact into a typed `let`: `let last : a ≡ b = omega x in` |
+| "`auto` is not in scope" in `Lib.antt` | There it is called `default_tactic`: `grind default_tactic` |
+| a helper such as `left` "does not unfold here" | Define it as `abbrev left : ...` |
+| "this tuple pattern has 3 components, but ... has 4" | `×` is flat. Name every part |
+| "can't infer `_`" | An argument that nothing uses. Drop it from the lemma |
+| "`+` is not in scope" | Operators are imported by name: `◌+◌`, `◌<◌`, `◌^◌` from `Prim.Native.Nat` |
+| "record ... has no field `len-high`" | The code changed, and the answer names an old step. This says nothing about the code |
+| "`refl` is bound twice" or a wrong type after `refl` | Do not match on `refl`. Take the equation and use `subst` |
+| "text of several lines must start below its `{`" | Put a long clause on its own lines between the braces |
+| `0 + n` and `n` differ | Add `ap f omega ∙` before the fact |
+| "`yes` is a constructor", "`no` is a constructor" | Name the variable otherwise |
+| `with` in a lemma | There is none. Match in a `where` function, or `elim value [ | inl a ↦ .. | inr b ↦ .. ]` |
+| "`lemma` is not in scope inside its own `where` block" | Make the recursive call outside, and pass its result in |
+| "`Levels` is already a name of this module" | A lemma file can't have the name of an imported notion |
+| `elim f x [` | Parentheses: `elim (f x) [` |
+| `eqb (suc i) 0` doesn't compute | `ap (λ yes. cond yes ..) ((eqb-eq-false_iff i 0).1 proof)` |
+| "`bit_and` is not in scope", a numeral has no type | From `Prim.Native.Nat`. Add `{A = ℕ}` |
+| products do not cancel | State `a * c + b * c ≡ (a + b) * c` as a lemma, proved by `grind` |
+| the goal is about a joined list | One lemma says that an item is in the front or in the back. Use it for both |
+
+Three places where a fact hides:
+
+- After `let area = self.items.sort..` or another call that got `&mut self.items`, what each item is below stands in
+  `known.ranges-returned-items.items-facts.1`, not in the `range-...` of the step before.
+- What a function promises that was passed as a key, such as `sort_unstable_by_key(place_of)`, is `made.lower.1`.
+- The names of facts: write `known.zzz`, and the error lists them.
+
+An answer names steps after variables, so a renamed variable breaks it. Rename first, prove later.
+A change in a condition renames steps too: without its `&&`, `after-if-...` becomes `if-...`.
+
+## A buffer of the caller, `out: &mut [T]`
+
+The contract says two things: what the first `n` items are, and that the rest stays as it was.
+
+```antt
+abbrev pub Kept : {A : Type 0} → ℕ → List A → List A → Type 0
+Kept n old new = (length new ≡ length old) × (drop n new ≡ drop n old)
+```
+
+| Goal | Lemma |
+|---|---|
+| after `out[i] = x`, the first `i + 1` items are the first `i` and `x` | `take_written` in `Rattle.core.specs.Lemmas.Unsafe.Elements` |
+| after `out[i] = x` with `i < n`, the rest is as before | `drop-set_of_lt` in `native.List` |
+| an item of a part `out[..n]` | `at_take`, beside `take_written` |
+| the rest after `m` items, when the rest after `n ≤ m` is known | `drop-drop` in `native.List` |
+
+In a loop, the invariant has both statements with the counter in place of `n`. After the loop, `known.end-out` is the new value.
+
+## A type with a parameter and an invariant
+
+`struct Queue<T>` with a `ghost` field asks for `Queue-is_parametric` in `proofs/Invariants.antt`: the invariant must not look at
+the values of `T`. Copy the form from `check examples is_parametric`.

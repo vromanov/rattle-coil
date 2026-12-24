@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.sample.crate.given use find-given
+from native.List use get_elem?, length
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- `loop-i` is true before each round: the number isn't among the items before `i`. The measure goes down each round.
+-- An invariant sees a `&` argument as `.now`. A measure sees it directly.
+abbrev pub find {𝓁} : find-given {𝓁, _}
+find = record {
+  loop-i = λ now.
+    (now.i ≤ length now.items.now) × ((j : ℕ) → j < now.i → get_elem? now.items.now j ≡ some now.number → ⊥);
+  loop-i-measure = λ now. length now.items - now.i;
+}

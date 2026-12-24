@@ -1,0 +1,234 @@
+//! Which functions say their answer, their steps, and what they take and touch. It reads the text and proves nothing.
+
+use crate::crates::rule_name;
+use crate::files::{first_word, has_word, in_word, is_file, pad, read, sorted};
+
+const MISSING: &str = "MISSING";
+
+#[unconfined]
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|letter| !in_word(letter)).filter(|word| !word.is_empty())
+}
+
+/// What can change behind a plain `&`. No contract shows such a change, and `no_effects` allows it.
+#[unconfined]
+fn is_shared(word: &str) -> bool {
+    word.starts_with("Atomic") || word.starts_with("Once") || word.ends_with("Cell")
+        || ["Mutex", "RwLock", "Condvar", "Rc", "Arc"].contains(&word)
+}
+
+#[unconfined]
+fn shared_in(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = words(text).filter(|word| is_shared(word)).map(String::from).collect();
+    if text.match_indices("*mut").any(|(at, it)| !text[at + it.len()..].chars().next().is_some_and(in_word)) {
+        found.push(String::from("*mut"));
+    }
+    found
+}
+
+#[unconfined]
+fn without_comment(line: &str) -> &str {
+    line.split_once("//").map_or(line, |(code, _)| code)
+}
+
+#[unconfined]
+fn after<'a>(text: &'a str, start: &str) -> &'a str {
+    text.strip_prefix(start).unwrap_or(text)
+}
+
+/// The spaces before a function's head, and its name.
+#[unconfined]
+fn head(line: &str) -> Option<(&str, &str)> {
+    let start = line.trim_start();
+    let mut rest = start;
+    if let Some(open) = rest.strip_prefix("pub(") {
+        let inside = first_word(open);
+        if !inside.is_empty() {
+            rest = open[inside.len()..].strip_prefix(") ").unwrap_or(rest);
+        }
+    } else {
+        rest = after(rest, "pub ");
+    }
+    let name = first_word(after(after(after(rest, "const "), "unsafe "), "async ").strip_prefix("fn ")?);
+    if name.is_empty() { None } else { Some((&line[..line.len() - start.len()], name)) }
+}
+
+/// The names of the statics, and of the structs with a field that can change in secret.
+#[unconfined]
+fn secret_names(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = after(line.trim_start(), "pub ").strip_prefix("static ") {
+            names.push(String::from(first_word(rest)));
+        }
+    }
+    for (at, it) in text.match_indices("struct ") {
+        let rest = &text[at + it.len()..];
+        let name = first_word(rest);
+        let Some(open) = rest.find(['{', ';']) else {
+            continue;
+        };
+        if name.is_empty() || rest[open..].starts_with(';') {
+            continue;
+        }
+        let fields: Vec<&str> = rest[open + 1..].lines().collect();
+        let end = fields.iter().skip(1).position(|line| line.trim_start().starts_with('}'));
+        if let Some(end) = end {
+            if !shared_in(&fields[..end + 1].join("\n")).is_empty() {
+                names.push(String::from(name));
+            }
+        }
+    }
+    names.retain(|name| !name.is_empty());
+    names
+}
+
+/// Whether the function calls itself by its name, by `Self::` or by `self.`.
+#[unconfined]
+fn calls_itself(name: &str, body: &str) -> bool {
+    body.match_indices(&format!("{name}(")).any(|(at, _)| {
+        let before = &body[..at];
+        match before.chars().next_back() {
+            None => true,
+            Some(letter) if !in_word(letter) && letter != ':' && letter != '.' => true,
+            _ => ["self::", "Self::", "self.", "Self."].iter().any(|owner| {
+                before.strip_suffix(*owner).is_some_and(|rest| !rest.chars().next_back().is_some_and(in_word))
+            }),
+        }
+    })
+}
+
+/// What stands after `&mut` or `&'a mut`.
+#[unconfined]
+fn after_mut(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix('&')?;
+    let rest = match rest.strip_prefix('\'') {
+        Some(named) => named[first_word(named).len()..].strip_prefix(' ')?,
+        None => rest,
+    };
+    rest.strip_prefix("mut").filter(|rest| !rest.chars().next().is_some_and(in_word))
+}
+
+/// The arguments that the function can change.
+#[unconfined]
+fn changed(taken: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for (at, _) in taken.match_indices(": &") {
+        let start = taken[..at].rfind(|letter| !in_word(letter)).map_or(0, |last| {
+            last + taken[last..].chars().next().map_or(0, |letter| letter.len_utf8())
+        });
+        if start < at && after_mut(&taken[at + 2..]).is_some() {
+            names.push(String::from(&taken[start..at]));
+        }
+    }
+    if taken.match_indices('&').any(|(at, _)| after_mut(&taken[at..]).is_some_and(|rest| rest.starts_with(" self"))) {
+        names.push(String::from("self"));
+    }
+    names
+}
+
+#[unconfined]
+fn first_that_ends(lines: &[&str], from: usize, to: usize, wanted: &str) -> Option<usize> {
+    (from..to).find(|&i| lines[i].trim_end() == wanted)
+}
+
+/// Prints a row for the function whose head is at `at`, and gives the number of its gaps.
+#[unconfined]
+fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, secrets: &[String]) -> usize {
+    let above: Vec<&str> = lines[..at].iter().rev().map(|line| line.trim())
+        .take_while(|line| line.starts_with("///") || line.starts_with("#[")).collect();
+    let end = first_that_ends(lines, at, lines.len(), &format!("{indent}}}")).unwrap_or(lines.len() - 1);
+    let opening = first_that_ends(lines, at, end, &format!("{indent}{{")).unwrap_or(at);
+    let contract = lines[at..opening + 1].join("\n");
+    let body: Vec<&str> = lines[(opening + 1).min(end)..end].iter().map(|line| without_comment(line)).collect();
+    let body = body.join("\n");
+    if above.contains(&"#[unconfined]") {
+        println!("  {}the edge: it does IO and promises nothing, so test it", pad(name, 20));
+        return 0;
+    }
+    let said = |word: &str| above.iter().any(|line| line.starts_with(&format!("/// {word}:")));
+    let recurses = calls_itself(name, &body);
+    let repeats = recurses || words(&body).any(|word| word == "while" || word == "loop" || word == "for");
+    let row = [
+        if contract.contains("ensures") { "yes" } else { MISSING },
+        if is_total || above.contains(&"#[total]") { "yes" } else { MISSING },
+        if !repeats {
+            "once"
+        } else if contract.contains("ensures fast") {
+            "bounded"
+        } else if said("Steps") {
+            "in words"
+        } else {
+            MISSING
+        },
+        if contract.contains("no_effects") {
+            "none"
+        } else if contract.contains("limited_to") {
+            "limited"
+        } else if said("Memory") {
+            "in words"
+        } else {
+            MISSING
+        },
+    ];
+    let mut gaps = row.iter().filter(|&&cell| cell == MISSING).count();
+
+    let taken = lines[at..opening + 1].concat();
+    let taken = taken.split_once("ensures").map_or(taken.as_str(), |(before, _)| before);
+    let names = changed(taken);
+    let mut kind = if !names.is_empty() {
+        format!("only {}", names.join(", "))
+    } else if row[3] == "none" {
+        String::from("nothing: pure")
+    } else {
+        String::from("nothing it was given")
+    };
+    let all = format!("{taken}{body}");
+    let mut secret = shared_in(&all);
+    secret.extend(secrets.iter().filter(|name| has_word(&all, name)).cloned());
+    secret.sort();
+    secret.dedup();
+    if !secret.is_empty() {
+        kind = format!("{MISSING}: can change {} in secret", secret.join(", "));
+        gaps += 1;
+    }
+    let cells: Vec<String> = row.iter().map(|cell| pad(cell, 10)).collect();
+    println!("  {}{}{kind}", pad(name, 20), cells.concat());
+    if recurses && !contract.contains("ensures depth") && !said("Depth") {
+        println!("  {}calls itself, and Rattle never asks how deep. Use a loop with a fixed array of what waits, or say it: `ensures depth`, `/// Depth:`", pad("", 20));
+        gaps += 1;
+    }
+    gaps
+}
+
+/// Says whether every function has all its promises.
+#[unconfined]
+pub fn promises(folder: &str) -> bool {
+    let _ = rule_name(folder);
+    let mut gaps = 0;
+    // A crate's root says it for all its modules.
+    let is_total = ["lib.rt", "main.rt"].iter().map(|root| format!("{folder}/src/{root}"))
+        .any(|root| is_file(&root) && read(&root).lines().any(|line| line == "#![total]"));
+    for file in sorted(&format!("{folder}/src")).iter().filter(|file| file.ends_with(".rt")) {
+        let text = read(file);
+        let lines: Vec<&str> = text.lines().collect();
+        let code: Vec<&str> = lines.iter().map(|line| without_comment(line)).collect();
+        let secrets = secret_names(&code.join("\n"));
+        println!("{}answer    ends      steps     memory    changes", pad(&file[folder.len() + 1..], 22));
+        for at in 0..lines.len() {
+            if after(lines[at].trim_start(), "pub ").starts_with("static ") {
+                println!("  line {}: a static lets functions touch each other in secret, and no promise shows it", at + 1);
+                gaps += 1;
+            }
+            if let Some((indent, name)) = head(lines[at]) {
+                gaps += audit(&lines, at, indent, name, is_total, &secrets);
+            }
+        }
+    }
+    if gaps > 0 {
+        println!("{gaps} gaps");
+    } else {
+        println!("every function says what it has to");
+    }
+    gaps == 0
+}

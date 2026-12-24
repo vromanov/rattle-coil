@@ -1,0 +1,126 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Reports
+pub mod Texts
+pub mod Tomls
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.judge.crate.proofs.Texts use begins_fits, has_next, nothing_left, places_next, something_left, too_long
+from Rattle.judge.crate.proofs.Reports use no_error_lost
+from Rattle.judge.crate.needs use report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal,
+  text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal, toml-read-loop-i-preserved-goal,
+  toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal
+from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, many_lines, pair_is
+from std.Bool use false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.judge.specs use begins, choose, over, pair_of, rest_after, step, table, Reads
+from Rattle.judge.types use text-Kind, toml-Item
+from native.List use drop, drop-drop, drop-length, drop-take, get_elem?, length, take, elements, lengths
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, drop-drop, lengths, drop_next, too_long, begins_fits, nothing_left, something_left)
+
+pub text-has-loop-i-preserved {𝓁} : text-has-loop-i-preserved-goal {𝓁}
+text-has-loop-i-preserved known =
+  grind (default_tactic, has_next known.args.word.now known.args.text.now known.loop-i.i)
+
+pub text-replace_once-loop-i-preserved {𝓁} : text-replace_once-loop-i-preserved-goal {𝓁}
+text-replace_once-loop-i-preserved known = elim known.if-begins.branch [
+    | inl way ↦ grind (default_tactic, places_next known.args.old.now known.args.text.now known.loop-i.i)
+    | inr way ↦ grind (default_tactic, places_next known.args.old.now known.args.text.now known.loop-i.i)
+  ]
+
+pub report-choose-returns-clause-no_error_lost {𝓁} : report-choose-returns-clause-no_error_lost-goal {𝓁}
+report-choose-returns-clause-no_error_lost known =
+  let all : known.loop-i.out ≡ choose known.args.full false 0 known.args.lines.now = grind default_tactic in
+  λ i line at_i found. ap (λ out. get_elem? out i) all ∙ no_error_lost known.args.full false 0 known.args.lines.now i line at_i found
+
+-- ---- bugs.toml
+
+pub toml-value_at-returns-clause-found {𝓁} : toml-value_at-returns-clause-found-goal {𝓁}
+toml-value_at-returns-clause-found known =
+  let text = known.args.text.now in
+  let quote = known.element-text.value in
+  let is_quote : (quote ≡ 34) ⊎ (quote ≡ 39) = elim known.not-then-text-ne34.branch [
+      | inl way ↦ inl way.if-text-ne34.is
+      | inr way ↦ inr way.if-text-ne39.is
+    ] in
+  let whole = many_lines text known.args.at quote known.element-text.is is_quote (grind default_tactic) in
+  λ it is_some.
+    let (reads, on, inside) = known.quoted-2.ensures.found it is_some in
+    elim known.if-begins.branch [
+      | inl way ↦ grind (default_tactic, whole, reads, on, inside)
+      | inr way ↦ grind (default_tactic, whole, reads, on, inside)
+    ]
+
+pub toml-pair_at-returns {𝓁} : toml-pair_at-returns-goal {𝓁}
+toml-pair_at-returns known =
+  let text = known.args.text.now in
+  let at = known.args.at in
+  let name = known.skip-name.result in
+  let has_equals : begins [ 61 ] (drop known.skip-equals.result text) ≡ true =
+    grind only (known.index.ensures.value, known.begins.ensures.value, known.if-not-begins.is) in
+  elim known.match-value_at.branch [
+    | inl way ↦
+      let it = way.in-Some.field-0 in
+      let whole = pair_is text at name known.skip-equals.result known.skip.result (it.value, drop it.next text)
+        known.skip-name.ensures.inside.0 known.skip-name.ensures.inside.1 known.skip-name.ensures.passed
+        known.skip-equals.ensures.passed has_equals known.skip.ensures.passed
+        (known.value_at.ensures.found it way.in-Some.is).0 in
+      let piece : way.index-in-Some.result.now ≡ take (name - at) (drop at text) = 
+        way.index-in-Some.ensures.value ∙ drop-take at name text in
+      let key : way.borrow-append.new ≡ take (name - at) (drop at text) =
+        way.append.ensures.value ∙ ap (λ it. it ++ way.index-in-Some.result.now) way.new-key.ensures.value ∙ piece in
+      ap (rest_after text) way.value-is ∙ ap (λ key. pair_of key it.value (drop it.next text)) key ∙ sym whole
+    | inr way ↦ grind default_tactic
+  ]
+
+pub toml-read-loop-i-preserved {𝓁} : toml-read-loop-i-preserved-goal {𝓁}
+toml-read-loop-i-preserved known =
+  let text = known.args.text.now in
+  let holds = known.loop-i.invariant in
+  let here = drop known.loop-i.i text in
+  elim known.match-step.branch [
+    | inl way ↦
+      let rest = drop known.match-step.i text in
+      let is_over : step here ≡ over rest = grind default_tactic in
+      ( grind default_tactic
+      , λ more reads. subst (λ it. Reads text (it ++ more)) (sym way.items-is)
+          (holds.1 more (Reads.passes here rest more is_over reads))
+      , λ all reads. let (more, after) = holds.2 all reads in after_over here rest more is_over after
+      )
+    | inr (inl way) ↦
+      let rest = drop known.match-step.i text in
+      let is_table : step here ≡ table rest = grind default_tactic in
+      ( grind default_tactic
+      , λ more reads.
+          let same : known.loop-i.items ++ (toml-Item.Table ∷ more) ≡ known.match-step.items ++ more = grind default_tactic in
+          subst (Reads text) same (holds.1 (toml-Item.Table ∷ more) (Reads.begins_bug here rest more is_table reads))
+      , λ all reads. let (more, after) = holds.2 all reads in after_table here rest more is_table after
+      )
+    | inr (inr way) ↦
+      let rest = drop known.match-step.i text in
+      let key = way.in-Pair.key in
+      let value = way.in-Pair.value in
+      let is_pair : step here ≡ pair_of key value rest = grind default_tactic in
+      ( grind default_tactic
+      , λ more reads.
+          let same : known.loop-i.items ++ (toml-Item.Pair key value ∷ more) ≡ known.match-step.items ++ more =
+            grind default_tactic in
+          subst (Reads text) same
+            (holds.1 (toml-Item.Pair key value ∷ more) (Reads.has_pair here key value rest more is_pair reads))
+      , λ all reads. let (more, after) = holds.2 all reads in after_pair here key value rest more is_pair after
+      )
+  ]
+
+pub toml-read-returns-clause-read {𝓁} : toml-read-returns-clause-read-goal {𝓁}
+toml-read-returns-clause-read known items is_ok =
+  let text = known.args.text.now in
+  let holds = known.loop-i.invariant in
+  let at_end : [] ≡ drop known.loop-i.i text = grind default_tactic in
+  let same : known.loop-i.items ++ [] ≡ items = grind default_tactic in
+  subst (Reads text) same (holds.1 [] (subst (λ it. Reads it []) at_end Reads.ended))

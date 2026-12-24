@@ -1,0 +1,132 @@
+//! Finding, passing over and replacing parts of a text. A text is its bytes.
+
+ghost { from native.List use drop, take };
+
+/// What a byte can be.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    /// A letter, a digit, `_` or `-`.
+    Name,
+    Digit,
+    /// A space or a tab.
+    Blank,
+    /// All but the end of a line.
+    InLine,
+}
+
+pub fn belongs(byte: u8, kind: Kind) -> bool
+    ensures { result ≡ specs.belongs kind byte }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match kind {
+        Kind::Name => {
+            97 <= byte && byte <= 122 || 65 <= byte && byte <= 90 || 48 <= byte && byte <= 57 || byte == 95 || byte == 45
+        }
+        Kind::Digit => 48 <= byte && byte <= 57,
+        Kind::Blank => byte == 32 || byte == 9,
+        Kind::InLine => byte != 10,
+    }
+}
+
+/// Whether `text` begins with `start`.
+/// Steps: at most one for each byte of `start`.
+pub fn begins(text: &[u8], start: &[u8]) -> bool
+    ensures { result ≡ specs.begins start.now text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if text.len() < start.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < start.len() {
+        if text[i] != start[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The first place from `from` on that isn't of this kind.
+/// Steps: one for each byte that it passes.
+pub fn skip(text: &[u8], from: usize, kind: Kind) -> usize
+    requires { from ≤ length text.now }
+    ensures inside { (from ≤ result) × (result ≤ length text.now) }
+    ensures passed { drop result text.now ≡ specs.skip kind (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = from;
+    while i < text.len() {
+        if !belongs(text[i], kind) {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// Puts `more` behind `out`.
+/// Steps: one for each byte of `more`.
+/// Memory: room for `more`.
+pub fn append(out: &mut Vec<u8>, more: &[u8])
+    ensures { out.new ≡ out.old ++ more.now }
+{
+    for &byte in more {
+        out.push(byte);
+    }
+}
+
+/// Whether `word` is somewhere in `text`.
+/// Steps: at most one for each byte of `word` at each place.
+pub fn has(text: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.has word.now text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < text.len() {
+        if begins(&text[i..], word) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The text with `new` in the place of `old`, if `old` is there at exactly one place. Otherwise the number of places.
+/// Steps: at most one for each byte of `old` at each place.
+/// Memory: the new text.
+pub fn replace_once(text: &[u8], old: &[u8], new: &[u8]) -> Result<Vec<u8>, usize>
+    ensures once {
+        (out : List ℕ) → result ≡ Ok out → (specs.places old.now text.now ≡ 1)
+        × ((at : ℕ) × (specs.begins old.now (drop at text.now) ≡ true)
+          × (out ≡ take at text.now ++ (new.now ++ drop (at + length old.now) text.now)))
+    }
+    ensures not_once { (count : ℕ) → result ≡ Err count → (count ≡ specs.places old.now text.now) × (count ≡ 1 → ⊥) }
+{
+    let mut count = 0;
+    let mut at = 0;
+    let mut i = 0;
+    while i < text.len() {
+        if begins(&text[i..], old) {
+            count += 1;
+            at = i;
+        }
+        i += 1;
+    }
+    if count != 1 {
+        return Err(count);
+    }
+    let mut out = Vec::new();
+    append(&mut out, &text[..at]);
+    append(&mut out, new);
+    append(&mut out, &text[at + old.len()..]);
+    Ok(out)
+}
+
+/// Whether a byte of this kind stands at `at`.
+pub fn stands(text: &[u8], at: usize, kind: Kind) -> bool
+    ensures { result ≡ specs.starts kind (drop at text.now) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    at < text.len() && belongs(text[at], kind)
+}
