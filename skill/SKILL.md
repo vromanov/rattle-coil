@@ -74,6 +74,8 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 ## The lab
 
 - The lab is in WSL `Ubuntu-24.04`, `~/lab`. `scripts/check` runs and finds everything there, so you need no `wsl` command.
+- Never search from `/` or `C:/`: `find /` in Git Bash walks the whole disk for minutes. The authors' examples are not in your project.
+  `examples PATTERN` prints a path and a line, and `show` takes that path as it is printed: `show rattle/tests/programs/allowing/proofs/Lib.antt:1-60`.
 - The tool is written in Rattle too: `tool/judge` decides and is proved, `tool/check` reads and prints, and `scripts/check` starts
   the programs. After a change in `tool/`, the next call proves and builds it first, in about 30 s.
 - `official/` has the workspace that `scripts/check` uses, with the official compiler, built here from the official sources.
