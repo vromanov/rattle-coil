@@ -41,7 +41,7 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   Call the function from a proved caller, and break it with `bugs`. `ensures { ⊤ }` says nothing.
 - **Write an equation, or both directions.** `result ≡ specs.f input` has no hole. `result ≡ true → ...` alone accepts a function that
   always says `false`. A refusal needs a clause too: it happens only if the input is malformed, or there is no room.
-- **Try a lazy body without its proofs**: `check lazy CRATE` does it for each function, and says `HOLE` where one is proved.
+- **Try a lazy body without its proofs**: `check lazy CRATE` does it for each function, and says `HOLE` where one is proved. If it doesn't try a function, look for a lemma in `proofs/` with the function's name and rename that.
 - **A name in a pattern binds a variable.** `Some LIMIT`, `Some 1u8`, `Some -1` and `Some 'a'` match any `Some`. Write
   `result ≡ Some types.LIMIT`. The authors list all such traps: `show rattle/docs/THREAT_MODEL_DETAILS.md:110-203`.
 - **Give each clause a name**: `ensures inside { ... }`. The open goal then says which one fails.
@@ -161,6 +161,8 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
   The slow search gives the same answer as the fast one, and only the clause `fast` refuses it.
 - **To show that something costs nothing, compare the machine code.** Put both forms into one program with `#[inline(never)]`, build it with `-O3`, and
   compare `objdump -d --no-show-raw-insn --no-addresses --disassemble="CRATE::NAME"` of the two. It says more than a timing within the noise.
+- **A capacity is not in the contract of `Vec`.** `Vec::with_capacity(n)` promises only an empty list, so a function that makes room for a number that a
+  file or a pipe claims passes `build`. Fill a list only with what has arrived, and run a claimed length of `u32::MAX` through `extremes`.
 - **Let the caller own the buffers.** A function that takes `&mut [T]` and has `no_effects` cannot allocate.
   Allocate at the start, and reuse.
 - **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `check run`.

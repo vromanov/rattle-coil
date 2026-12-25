@@ -65,7 +65,7 @@ Here `known.args` has the arguments, and `known.STEP.ensures.value` is what a ca
 | Message or effect | Cause and answer |
 |---|---|
 | `omega`: "the goal is not yet determined" | Put the fact into a typed `let`: `let last : a ≡ b = omega x in` |
-| "this pattern's constructor `no` is no constructor of `ℕ`" | `no`, `yes`, `some`, `none` and other constructors can't name a variable, and `record` is a keyword |
+| "this pattern's constructor `no` is no constructor of `ℕ`" | `no`, `yes`, `some`, `none` and other constructors can't name a variable, and `record` and `open` are keywords. With `open` the message is "neither a signature nor a definition" |
 | "`unfolding` takes only names" | It stands on a line of its own, between a definition's signature and its first equation, with no `where` |
 | the facts of a goal that has an answer aren't printed | Take a field that doesn't exist, `known.zzz`: the error lists all fields |
 | one goal for a condition with `\|\|` | The branches are joined into one. Split on the fact with `grind`, or write two `if` in the code |

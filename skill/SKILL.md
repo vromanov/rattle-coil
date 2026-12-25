@@ -28,7 +28,7 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... bugs CRATE` | which of the bugs in `CRATE/bugs.toml` are refused, which don't compile (`broken`), and which ended in an unknown way. Four at a time: 26 bugs took 28 s | 30 s |
 | `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false` or no change, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 10 answers took 30 s | 30 s |
 | `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
-| `... run CRATE` | the output of a `rattle_binary`, for tests and timing, and its status when that isn't 0 | 10 s |
+| `... run CRATE` | the output of a `rattle_binary`, for tests and timing, and its status when that isn't 0. It has 3 GB: a program that needs more swaps, and its times mean nothing | 10 s |
 
 `CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`. A path like `C:/...` works.
 A crate can use the one beside it as `deps = ["//crates/NAME"]`.
