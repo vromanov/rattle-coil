@@ -84,6 +84,7 @@ Here `known.args` has the arguments, and `known.STEP.ensures.value` is what a ca
 | "`x` is not in scope", and `x` is defined lower in the same `where` block | A definition in a `where` block must stand before its use |
 | "`Levels` is already a name of this module" | A lemma file can't have the name of an imported notion |
 | `elim f x [` | Parentheses: `elim (f x) [` |
+| `take (i + 1) (x ∷ xs)` doesn't compute | State the lemma with `suc i`. `with_suc x xs i = refl` passes, the same with `i + 1` doesn't |
 | `eqb (suc i) 0` doesn't compute | `ap (λ yes. cond yes ..) ((eqb-eq-false_iff i 0).1 proof)` |
 | "`bit_and` is not in scope", a numeral has no type | From `Prim.Native.Nat`. Add `{A = ℕ}` |
 | products do not cancel | State `a * c + b * c ≡ (a + b) * c` as a lemma, proved by `grind` |

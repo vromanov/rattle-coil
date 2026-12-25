@@ -92,6 +92,8 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 - **Write plain loops with an index or `for`.** In the layout (5 functions) the default tactic left only 4 goals open.
 - **Index and arithmetic have no run-time check in a `.rt` file.** Each one is a goal instead.
   A `.rs` file is in the Rust dialect: it checks at run time and panics.
+- **A panic ends the program, and nothing catches it.** `std::panic::catch_unwind` compiles and never gives an `Err`: a division by zero in it
+  ended the run with SIGILL. Prove that no panic happens, or run the risky part as a process of its own, and read how it ended.
 - **Compute in a wider type.** `length as u128 * part` needs a bound on `part`, or a shift for huge values.
 - **If a bound depends on an open problem, check at run time.** Example: nobody can prove that `3 * n + 1` stays small.
 - **Give a handle a generation.** An index into a pool proves nothing about a removed item.
