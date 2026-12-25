@@ -123,6 +123,8 @@ for &item in items {
 - **Give the smallest bound that is true.** The loop's measure gives one for nothing, and it can be useless: a search had `high - low`, which is a million
   rounds for a million items, and a scan had `2 ^ 32`. A slow search with the right answer passes until `fast` says log2.
 - **A function without a loop can be slow too.** If it calls one that has a loop, it passes the steps on: until then `promises` shows a gap.
+- **Each function that returns `Steps` bounds them.** With no `ensures fast` the number can be anything, also in a function that only hands
+  them on. `promises` shows a gap for it.
 - **It is free.** `lower_bound` had the same 20 instructions with the count and without. A function with a call in its loop got 16 bytes more of stack.
 - **A call of `std` or of Windows counts as nothing.** `Vec::push` can copy the whole list. Say so, and measure.
 

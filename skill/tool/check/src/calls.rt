@@ -22,6 +22,8 @@ pub struct Callable {
     is_method: bool,
     /// It hands `Steps` to its caller.
     pub passes: bool,
+    /// It is a function of `Steps` itself, which only the crate that declares them can write.
+    pub is_counter: bool,
     /// It has a loop, calls itself, or calls one that takes steps.
     takes: bool,
     body: String,
@@ -97,6 +99,7 @@ fn read_file(folder: &str, file: &str, found: &mut Vec<Callable>) {
             module: String::from(if is_mod { inline } else { last }),
             is_method: !kind.is_empty(),
             passes: source::passes(signature.as_bytes()),
+            is_counter: kind == "Steps" && of_trait.is_empty(),
             takes,
             body,
         });

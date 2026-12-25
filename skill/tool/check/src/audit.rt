@@ -251,11 +251,13 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
     let called = own.map_or(Vec::new(), |own| calls::calls(own, &known.functions));
     let passes = own.is_some_and(|own| own.passes);
     let why = if passes { left_out(&body, &rounds, recurses, &called) } else { Vec::new() };
+    let fast = source::says_of(clauses.as_bytes(), b"fast");
     let state = steps::steps(Facts {
         loops: rounds.has_loops || recurses,
         calls: !called.is_empty(),
-        fast: contract.contains("ensures fast"),
+        fast,
         passes,
+        counter: own.is_some_and(|own| own.is_counter),
         uncounted: !why.is_empty(),
         said: said("Steps"),
     });
@@ -269,7 +271,6 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
         match state {
             State::Once => "once",
             State::Bounded => "bounded",
-            State::Passed => "passed",
             State::Unproved => "unproved",
             State::Missing => MISSING,
         },
@@ -316,8 +317,11 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
             for (name, _) in &called {
                 println!("{below}calls `{name}(`, which takes steps: return its `Steps`, or bound them");
             }
-        } else if why.is_empty() {
-            println!("{below}it hands `Steps` on, and no `ensures fast` says how many there can be");
+        }
+        if passes && !fast {
+            println!("{below}it hands `Steps` on, and no `ensures fast` bounds them, so they can be any number. `{{ ⊤ }}` is none");
+        } else if !fast && clauses.contains("ensures fast") {
+            println!("{below}its `ensures fast` says nothing");
         }
         let words = steps_words(&above);
         if !words.is_empty() {
@@ -329,7 +333,7 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
         measures = rounds.measures.len();
     }
     let sized = rounds.measures.iter().any(|line| line.starts_with(&format!("{full}-size")));
-    match steps::deep(recurses, contract.contains("ensures depth"), sized, is_total, place.is_proved, said("Depth")) {
+    match steps::deep(recurses, source::says_of(clauses.as_bytes(), b"depth"), sized, is_total, place.is_proved, said("Depth")) {
         Deep::Fine => {}
         Deep::Words => {
             println!("  {}calls itself, and how deep is only said in words. Bound it: `ensures depth`, or a size in `proofs/`", pad("", 20));

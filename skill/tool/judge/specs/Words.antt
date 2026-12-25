@@ -349,3 +349,7 @@ FN_HEAD = [ 102, 110, 32 ]
 -- 'let mut '
 abbrev pub LET_MUT : List ℕ
 LET_MUT = [ 108, 101, 116, 32, 109, 117, 116, 32 ]
+
+-- 'ensures '
+abbrev pub ENSURES_BLANK : List ℕ
+ENSURES_BLANK = [ 101, 110, 115, 117, 114, 101, 115, 32 ]

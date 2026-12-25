@@ -1,7 +1,7 @@
 -- What the notions of a signature, a contract and a proof file say of their rest. Only lists and numbers are here.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.judge.specs use after, begins, belongs, empty_clause, front, owns, says, skip, unimport
+from Rattle.judge.specs use after, begins, belongs, empty_clause, front, owns, says, says_here, says_of, skip, unimport
 from Rattle.judge.specs.Words use COMMA, ENSURES
 from Rattle.judge.types use text-Kind
 from Rattle.judge.crate.proofs.Tomls use skip_is_shorter
@@ -16,6 +16,12 @@ pub says_next : (text : List ℕ) (i : ℕ) → i < length text
 says_next [] i inside = absurd omega
 says_next (x ∷ rest) zero inside = refl
 says_next (x ∷ rest) (suc i) inside = says_next rest i omega
+
+pub says_of_next : (name text : List ℕ) (i : ℕ) → i < length text
+  → says_of name (drop i text) ≡ says_here name (drop i text) || says_of name (drop (suc i) text)
+says_of_next name [] i inside = absurd omega
+says_of_next name (x ∷ rest) zero inside = refl
+says_of_next name (x ∷ rest) (suc i) inside = says_of_next name rest i omega
 
 -- The bytes that are still to be left out can be dropped at once.
 pub unimport_skips : (name : List ℕ) (k : ℕ) (text : List ℕ) → unimport name k text ≡ unimport name 0 (drop k text)

@@ -6,7 +6,7 @@ from RattleGenerated.Prelude use
 from Rattle.judge.specs.Words use
   ANALYZING, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
   FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
-  ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
+  ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
   CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
   CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
   STEPS_BEHIND, UNDROPPED, LET_MUT, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
@@ -341,6 +341,15 @@ abbrev pub says : List ℕ → Bool
 says [] = false
 says (x ∷ rest) = (begins ENSURES (x ∷ rest) && not (empty_clause (drop 7 (x ∷ rest)))) || says rest
 
+-- The text begins with `ensures `, the name, and a clause that says something.
+abbrev pub says_here : List ℕ → List ℕ → Bool
+says_here name text = begins ENSURES_BLANK text && (begins name (skip text-Kind.Blank (drop 8 text))
+  && (not (starts text-Kind.Name (drop (length name) (skip text-Kind.Blank (drop 8 text)))) && not (empty_clause (drop 7 text))))
+
+abbrev pub says_of : List ℕ → List ℕ → Bool
+says_of name [] = false
+says_of name (x ∷ rest) = says_here name (x ∷ rest) || says_of name rest
+
 abbrev pub gives_nothing : source-Returns → Bool
 gives_nothing source-Returns.Nothing = true
 gives_nothing source-Returns.Truth = false
@@ -556,11 +565,10 @@ calls steps-Call.Dot is_method own named = is_method
 calls steps-Call.Path is_method own named = named
 
 abbrev pub steps : steps-Facts → steps-State
-steps facts = cond (not facts.loops && not facts.calls) steps-State.Once
+steps facts = cond (not facts.loops && (not facts.calls && (not facts.passes || facts.counter))) steps-State.Once
   (cond (facts.passes && facts.uncounted) steps-State.Missing
     (cond facts.fast steps-State.Bounded
-      (cond (not facts.loops && facts.passes) steps-State.Passed
-        (cond facts.said steps-State.Unproved steps-State.Missing))))
+      (cond facts.said steps-State.Unproved steps-State.Missing)))
 
 abbrev pub deep : Bool → Bool → Bool → steps-Deep
 deep recurses bounded said = cond (not recurses || bounded) steps-Deep.Fine (cond said steps-Deep.Words steps-Deep.Missing)

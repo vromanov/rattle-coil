@@ -11,18 +11,18 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.judge.crate.proofs.Texts use begins_fits, has_next, nothing_left, places_next, something_left, too_long
 from Rattle.judge.crate.proofs.Reports use no_error_lost
-from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal,
+from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal, source-says_of-loop-i-preserved-goal,
   report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal,
   text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal, toml-read-loop-i-preserved-goal,
   toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal
 from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, front_is_taken, many_lines, pair_is
 from Rattle.judge.crate.proofs.Steps use part_grows
-from Rattle.judge.crate.proofs.Lazy use says_next, unimport_other, unimport_word
-from std.Bool use false, true
+from Rattle.judge.crate.proofs.Lazy use says_next, says_of_next, unimport_other, unimport_word
+from std.Bool use false, true, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
-from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.judge.specs use begins, choose, front, over, pair_of, measures, rest_after, skip, step, table, Reads
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.judge.specs use says_here, says_of, begins, choose, front, over, pair_of, measures, rest_after, skip, step, table, Reads
 from Rattle.judge.types use text-Kind, toml-Item
 from native.List use drop, drop-drop, drop-length, drop-take, get_elem?, length, length-drop, take, elements, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -137,6 +137,18 @@ source-says-loop-i-preserved known =
   let text = known.args.contract.now in
   let i = known.loop-i.i in
   grind (default_tactic, says_next text i, drop-drop 7 i text)
+
+pub source-says_of-loop-i-preserved {𝓁} : source-says_of-loop-i-preserved-goal {𝓁}
+source-says_of-loop-i-preserved known =
+  let text = known.args.contract.now in
+  let name = known.args.name.now in
+  let i = known.loop-i.i in
+  let step = says_of_next name text i (grind only (known.len.ensures.value, known.loop-i-test.is)) in
+  let not_here : says_here name (drop i text) ≡ false =
+    grind only (known.says_here.ensures.value, known.index.ensures.value, known.if-says_here.is) in
+  let next : says_of name (drop (suc i) text) ≡ says_of name text =
+    sym (step ∙ ap (λ here. here || says_of name (drop (suc i) text)) not_here) ∙ known.loop-i.invariant.1 in
+  (grind default_tactic, grind only (next, known.i.is, known.loop-i-test.is, known.len.ensures.value))
 
 pub cut-declares-returns {𝓁} : cut-declares-returns-goal {𝓁}
 cut-declares-returns known =

@@ -21,12 +21,14 @@ A `-` under `answer` means that the function gives no result and can change noth
 
 | Cell | Means |
 |---|---|
-| `once` | no loop of its own, and no call of its crate that takes steps |
+| `once` | no loop of its own, no call of its crate that takes steps, and no `Steps` that it hands on |
 | `bounded` | an `ensures fast` says how many |
-| `passed` | no loop of its own, and it hands the `Steps` of its callees on |
 | `unproved` | only a `/// Steps:` line says it |
 | `MISSING` | nothing says it, or the `Steps` that it hands on leave work out |
 
+- Each function that hands `Steps` on bounds them in `ensures fast`, also one without a loop, and one that takes a `&mut Steps`. With no
+  bound they can be any number, so its caller learns nothing. `ensures fast { ⊤ }` is no bound. The functions of `Steps` itself are the
+  counting, and need none.
 - A function with a loop returns its [`Steps`](practices.md#count-steps), and bounds them in `ensures fast`. A counter of your own, such
   as `looks`, is `bounded` too, and nothing checks that it counts.
 - Where a function hands `Steps` on, each loop starts with `NAME.one();`, nested ones too, and so does a function that calls itself (a

@@ -357,6 +357,34 @@ pub fn says(contract: &[u8]) -> bool
     false
 }
 
+/// Whether the text begins with an `ensures` of this name that says something.
+fn says_here(text: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.says_here name.now text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if !begins(text, b"ensures ") {
+        return false;
+    }
+    let at = skip(text, 8, Kind::Blank);
+    begins(&text[at..], name) && !stands(text, at + name.len(), Kind::Name) && !empty_clause(text, 7)
+}
+
+/// Whether the contract has an `ensures` of this name that says something.
+/// Steps: at most the length of one clause at each place.
+pub fn says_of(contract: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.says_of name.now contract.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < contract.len() {
+        if says_here(&contract[i..], name) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// What a function says of its answer.
 #[derive(Clone, Copy)]
 pub enum Answer {

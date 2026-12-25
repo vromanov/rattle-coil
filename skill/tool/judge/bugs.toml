@@ -293,3 +293,38 @@ meaning = "the lazy answer beside `Steps` doesn't give them"
 old = "append(&mut out, b\", Steps::none())\");"
 new = "append(&mut out, b\")\");"
 file = "src/source.rt"
+
+[[bug]]
+name = "forwarded_steps_need_no_bound"
+meaning = "a function that hands on the `Steps` of another crate takes no time"
+old = "(!facts.passes || facts.counter)"
+new = "true"
+file = "src/steps.rt"
+
+[[bug]]
+name = "handed_on_without_a_bound"
+meaning = "`Steps` that no clause bounds are enough"
+old = "    if facts.fast {\n        return State::Bounded;"
+new = "    if facts.fast || facts.passes {\n        return State::Bounded;"
+file = "src/steps.rt"
+
+[[bug]]
+name = "the_counting_needs_a_bound"
+meaning = "the functions of `Steps` itself lack a promise"
+old = "(!facts.passes || facts.counter)"
+new = "!facts.passes"
+file = "src/steps.rt"
+
+[[bug]]
+name = "empty_fast_is_a_bound"
+meaning = "`ensures fast { ⊤ }` bounds the steps"
+old = " && !empty_clause(text, 7)"
+new = ""
+file = "src/source.rt"
+
+[[bug]]
+name = "another_name_is_fast"
+meaning = "a clause whose name only begins with `fast` bounds the steps"
+old = " && !stands(text, at + name.len(), Kind::Name)"
+new = ""
+file = "src/source.rt"

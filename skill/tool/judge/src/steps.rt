@@ -258,10 +258,12 @@ pub struct Facts {
     pub loops: bool,
     /// It calls a function of its crate that takes steps.
     pub calls: bool,
-    /// It has an `ensures fast`.
+    /// It has an `ensures fast` that says something.
     pub fast: bool,
     /// It hands `Steps` to its caller.
     pub passes: bool,
+    /// It is a function of `Steps` itself, which is the counting.
+    pub counter: bool,
     /// Some of its work isn't in those `Steps`: a loop doesn't count, a callee gives none, or some are let go.
     pub uncounted: bool,
     /// A line `/// Steps:`.
@@ -271,12 +273,10 @@ pub struct Facts {
 /// What the column of the steps says. The last two are gaps.
 #[derive(Clone, Copy)]
 pub enum State {
-    /// No loop, and no call of the crate that takes long.
+    /// No loop, no call of the crate that takes long, and no `Steps` that it hands on.
     Once,
     /// A clause bounds them.
     Bounded,
-    /// It has no loop of its own, and hands the callee's `Steps` on.
-    Passed,
     /// Only a comment bounds them.
     Unproved,
     Missing,
@@ -286,7 +286,8 @@ pub fn steps(facts: Facts) -> State
     ensures { result ≡ specs.steps facts }
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
-    if !facts.loops && !facts.calls {
+    // `Steps` that no clause bounds can be any number, so to hand them on is to say nothing.
+    if !facts.loops && !facts.calls && (!facts.passes || facts.counter) {
         return State::Once;
     }
     if facts.passes && facts.uncounted {
@@ -294,9 +295,6 @@ pub fn steps(facts: Facts) -> State
     }
     if facts.fast {
         return State::Bounded;
-    }
-    if !facts.loops && facts.passes {
-        return State::Passed;
     }
     if facts.said { State::Unproved } else { State::Missing }
 }
