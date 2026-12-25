@@ -76,10 +76,15 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   promise there is: no clause and no proof. It works for a next step, for a count that the caller has to add, and for what Windows lends: a handle that is not given back, an early `return` and `mem::forget` then don't compile,
   also in a crate with `#![dialect(Rust)]`. The compiler checks this, so it needs no proof.
 - **`limited_to` can name the calls of Linux only**, such as `call_on "write" 2`. The Windows port has one call for all functions.
-- **Prove how the program uses the system.** Tried here: a trait with contracts, as `Folders` in `rattle/scan` of the disk map. The proof
-  then holds for every answer of the disk. Not tried here: declare the system's function in an `unsafe extern` block with a contract. The verdict
-  takes it as an axiom and prints it, as in `rattle/tests/programs/assuming`. One false axiom makes the whole verdict worthless, so test each
-  one on the real system. A raw pointer without a starred clause is taken as "touches nothing there": take a `&mut`.
+- **Prove how the program uses the system.** A trait with contracts, as `Folders` in `rattle/scan` of the disk map: the proof then holds for
+  every answer of the disk. Or declare the system's function in an `unsafe extern "C"` block with a contract, as `rattle/listing` does on the branch
+  `windows-contracts` (`../diskmap-winapi`). The verdict takes it as an axiom and prints it. One false axiom makes the whole verdict worthless,
+  so test each one on the real system: a probe made 195,207 calls. Claim only what the vendor's documents promise.
+  A raw pointer without a starred clause is taken as "touches nothing there": take a `&mut`.
+- **Forbid a made-up answer of the system with a sealed relation.** A function that passes a call on could return `None` and never ask: its contract
+  had nothing to say "Windows gave this". Define `pub Opened : (name : List ℕ) → (handle : ℕ) → Type 0` as `⊤` in a module of its own, neither `abbrev` nor
+  `unfoldable`. The axiom ensures it, and the function's contract asks for it. Only the call can give one: `tt` and `unfolding` were both refused.
+  An answer that can come twice also names the state before and after the call, so that asking again and dropping the first answer is refused.
 - **Take `as u32` of a `BOOL`, `int` or `DWORD` that Windows returns.** The upper half of the register can hold anything.
 - **Give a parser real input besides its proof.** A function that refuses everything ends and never panics. A reader of NTFS passed a small image and
   refused a real disk, whose table was in 118 pieces. Make inputs with each rare shape: in pieces, spread over records, empty, cut off.
