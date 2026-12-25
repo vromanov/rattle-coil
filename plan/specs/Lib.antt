@@ -1,0 +1,61 @@
+from Prim.Native.Nat use suc, zero, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use
+  Bool, List, [], eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
+from native.List use get_or
+
+-- The number is in the list.
+abbrev pub has : List ℕ → ℕ → Bool
+has [] x = false
+has (y ∷ rest) x = eqb x y || has rest x
+
+-- Each number is below the limit.
+abbrev pub all_below : ℕ → List ℕ → Bool
+all_below limit [] = true
+all_below limit (x ∷ rest) = ltb x limit && all_below limit rest
+
+-- Each dependency of each library is the number of a library.
+abbrev pub in_range : ℕ → List (List ℕ) → Bool
+in_range limit [] = true
+in_range limit (list ∷ rest) = all_below limit list && in_range limit rest
+
+abbrev pub all_true : List Bool → Bool
+all_true [] = true
+all_true (x ∷ rest) = x && all_true rest
+
+-- How many are not yet marked.
+abbrev pub unmarked : List Bool → ℕ
+unmarked [] = 0
+unmarked (true ∷ rest) = unmarked rest
+unmarked (false ∷ rest) = suc (unmarked rest)
+
+-- Each library of the list is placed.
+abbrev pub all_placed : List ℕ → List Bool → Bool
+all_placed [] placed = true
+all_placed (x ∷ rest) placed = get_or placed x false && all_placed rest placed
+
+-- No library of the list is placed.
+abbrev pub all_open : List ℕ → List Bool → Bool
+all_open [] placed = true
+all_open (x ∷ rest) placed = not (get_or placed x false) && all_open rest placed
+
+-- Each of the list is among the others.
+abbrev pub all_in : List ℕ → List ℕ → Bool
+all_in [] among = true
+all_in (x ∷ rest) among = has among x && all_in rest among
+
+-- Each library comes after all that it depends on, and only once. `done` are the ones before.
+abbrev pub ordered : List (List ℕ) → List ℕ → List ℕ → Bool
+ordered deps done [] = true
+ordered deps done (l ∷ rest) =
+  all_in (get_or deps l []) done && not (has done l) && ordered deps (done ++ [ l ]) rest
+
+-- Each library depends on the next one.
+abbrev pub linked : List (List ℕ) → List ℕ → Bool
+linked deps [] = true
+linked deps (x ∷ []) = true
+linked deps (x ∷ y ∷ rest) = has (get_or deps x []) y && linked deps (y ∷ rest)
+
+-- A circle: each depends on the next one, and the last one on the first.
+abbrev pub circle : List (List ℕ) → List ℕ → Bool
+circle deps [] = false
+circle deps (x ∷ rest) = linked deps (x ∷ rest ++ [ x ])

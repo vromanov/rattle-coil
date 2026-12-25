@@ -1,0 +1,160 @@
+//! The order of the libraries: each after those that it depends on. A library is the number of its place in the list,
+//! and `deps` has for each one the numbers of those that it depends on.
+
+ghost { from native.List use drop, get_elem?, get_or };
+
+/// Whether each number that is named is a library.
+/// Steps: one for each dependency.
+pub fn in_range(deps: &[Vec<usize>]) -> bool
+    ensures { result ≡ specs.in_range (length deps.now) deps.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < deps.len() {
+        if !all_below(&deps[i], deps.len()) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Steps: one for each number.
+fn all_below(list: &[usize], limit: usize) -> bool
+    ensures { result ≡ specs.all_below limit list.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < list.len() {
+        if list[i] >= limit {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The first library that isn't placed yet.
+/// Steps: one for each library.
+fn first_open(placed: &[bool]) -> Option<usize>
+    ensures some { (x : ℕ) → result ≡ Some x → get_elem? placed.now x ≡ Some false }
+    ensures none { result ≡ None → specs.all_true placed.now ≡ true }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < placed.len() {
+        if !placed[i] {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The first of the dependencies that isn't placed yet.
+/// Steps: one for each dependency.
+fn open_dependency(list: &[usize], placed: &[bool]) -> Option<usize>
+    requires { specs.all_below (length placed.now) list.now ≡ true }
+    ensures some { (d : ℕ) → result ≡ Some d → (specs.has list.now d ≡ true) × (get_elem? placed.now d ≡ Some false) }
+    ensures none { result ≡ None → specs.all_placed list.now placed.now ≡ true }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < list.len() {
+        let dependency = list[i];
+        if !placed[dependency] {
+            return Some(dependency);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The end of a list from one of its places on.
+/// Steps: one for each number of the end.
+/// Memory: a list of the end's length.
+fn end_from(list: &[usize], from: usize) -> Vec<usize>
+    requires { from ≤ length list.now }
+    ensures { result ≡ drop from list.now }
+{
+    let mut end = Vec::new();
+    let mut i = from;
+    while i < list.len() {
+        end.push(list[i]);
+        i += 1;
+    }
+    end
+}
+
+/// Walks from a library that isn't placed to one of its dependencies that isn't, and on, until a library has none left,
+/// or one comes a second time: then the way from there on is a circle.
+/// Steps: at most one for each library, and one look at each dependency and each place of the way.
+/// Memory: a mark for each library, and the way.
+fn walk(deps: &[Vec<usize>], placed: &[bool], start: usize) -> Result<usize, Vec<usize>>
+    requires lengths { length placed.now ≡ length deps.now }
+    requires ranges { specs.in_range (length deps.now) deps.now ≡ true }
+    requires free { get_elem? placed.now start ≡ Some false }
+    ensures ready {
+        (l : ℕ) → result ≡ Ok l
+        → (get_elem? placed.now l ≡ Some false) × (specs.all_placed (get_or deps.now l []) placed.now ≡ true)
+    }
+    ensures circle { (c : List ℕ) → result ≡ Err c → specs.circle deps.now c ≡ true }
+{
+    let mut visited = vec![false; deps.len()];
+    visited[start] = true;
+    let mut path = Vec::new();
+    path.push(start);
+    'way: loop {
+        let top = path[path.len() - 1];
+        let Some(next) = open_dependency(&deps[top], placed) else {
+            return Ok(top);
+        };
+        if visited[next] {
+            let at = place_of(&path, next);
+            return Err(end_from(&path, at));
+        }
+        visited[next] = true;
+        path.push(next);
+    }
+}
+
+/// Where the number is in the list.
+/// Steps: one for each number before it.
+fn place_of(list: &[usize], x: usize) -> usize
+    requires { specs.has list.now x ≡ true }
+    ensures inside { result < length list.now }
+    ensures found { get_elem? list.now result ≡ Some x }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while list[i] != x {
+        i += 1;
+    }
+    i
+}
+
+/// The libraries, each after all that it depends on, or the numbers of a circle: each depends on the next one,
+/// and the last one on the first.
+/// Steps: at most a walk for each library.
+/// Memory: the order, a mark for each library, and what a walk takes.
+pub fn order(deps: &[Vec<usize>]) -> Result<Vec<usize>, Vec<usize>>
+    requires { specs.in_range (length deps.now) deps.now ≡ true }
+    ensures sorted { (o : List ℕ) → result ≡ Ok o → specs.ordered deps.now [] o ≡ true }
+    ensures all { (o : List ℕ) → result ≡ Ok o → (x : ℕ) → x < length deps.now → specs.has o x ≡ true }
+    ensures circle { (c : List ℕ) → result ≡ Err c → specs.circle deps.now c ≡ true }
+{
+    let mut placed = vec![false; deps.len()];
+    let mut order = Vec::new();
+    'placing: loop {
+        let Some(start) = first_open(&placed) else {
+            return Ok(order);
+        };
+        match walk(deps, &placed, start) {
+            Ok(library) => {
+                placed[library] = true;
+                order.push(library);
+            }
+            Err(circle) => return Err(circle),
+        }
+    }
+}

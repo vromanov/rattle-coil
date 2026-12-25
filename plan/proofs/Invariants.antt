@@ -1,0 +1,81 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.plan.crate.given use
+  order-in_range-given, order-all_below-given, order-first_open-given, order-open_dependency-given, order-end_from-given,
+  order-walk-given, order-place_of-given, order-order-given
+from Rattle.plan.specs use
+  has, all_below, in_range, all_true, unmarked, all_placed, all_open, all_in, ordered, linked, circle
+from RattleGenerated.Prelude use Bool, List, [], false, true, ◌≡◌, ◌++◌
+from native.List use drop, get_or, length
+
+abbrev pub order-in_range {𝓁} : order-in_range-given {𝓁, _}
+order-in_range = record {
+  loop-i = λ now.
+    (now.i ≤ length now.deps.now)
+    × (in_range (length now.deps.now) (drop now.i now.deps.now) ≡ in_range (length now.deps.now) now.deps.now);
+  loop-i-measure = λ now. length now.deps - now.i;
+}
+
+abbrev pub order-all_below {𝓁} : order-all_below-given {𝓁, _}
+order-all_below = record {
+  loop-i = λ now.
+    (now.i ≤ length now.list.now)
+    × (all_below now.limit (drop now.i now.list.now) ≡ all_below now.limit now.list.now);
+  loop-i-measure = λ now. length now.list - now.i;
+}
+
+abbrev pub order-first_open {𝓁} : order-first_open-given {𝓁, _}
+order-first_open = record {
+  loop-i = λ now.
+    (now.i ≤ length now.placed.now) × (all_true (drop now.i now.placed.now) ≡ all_true now.placed.now);
+  loop-i-measure = λ now. length now.placed - now.i;
+}
+
+abbrev pub order-open_dependency {𝓁} : order-open_dependency-given {𝓁, _}
+order-open_dependency = record {
+  loop-i = λ now.
+    (now.i ≤ length now.list.now)
+    × (all_placed (drop now.i now.list.now) now.placed.now ≡ all_placed now.list.now now.placed.now);
+  loop-i-measure = λ now. length now.list - now.i;
+}
+
+abbrev pub order-end_from {𝓁} : order-end_from-given {𝓁, _}
+order-end_from = record {
+  loop-i = λ now.
+    (now.args.from ≤ now.i) × (now.i ≤ length now.list.now)
+    × (now.end ++ drop now.i now.list.now ≡ drop now.args.from now.list.now);
+  loop-i-measure = λ now. length now.list - now.i;
+}
+
+abbrev pub order-place_of {𝓁} : order-place_of-given {𝓁, _}
+order-place_of = record {
+  loop-list = λ now.
+    (now.i ≤ length now.list.now) × (has (drop now.i now.list.now) now.x ≡ true);
+  loop-list-measure = λ now. length now.list - now.i;
+}
+
+-- The way is a chain of dependencies from the start, its places aren't placed, and each marked library is on it.
+abbrev pub order-walk {𝓁} : order-walk-given {𝓁, _}
+order-walk = record {
+  way = λ now.
+    (length now.visited ≡ length now.deps.now)
+    × (linked now.deps.now now.path ≡ true)
+    × (1 ≤ length now.path)
+    × (all_below (length now.deps.now) now.path ≡ true)
+    × (all_open now.path now.placed.now ≡ true)
+    × ((x : ℕ) → get_or now.visited x false ≡ true → has now.path x ≡ true);
+  way-measure = λ now. unmarked now.visited;
+}
+
+-- The order is sorted, and it has exactly the placed libraries.
+abbrev pub order-order {𝓁} : order-order-given {𝓁, _}
+order-order = record {
+  placing = λ now.
+    (length now.placed ≡ length now.deps.now)
+    × (ordered now.deps.now [] now.order ≡ true)
+    × ((x : ℕ) → get_or now.placed x false ≡ true → has now.order x ≡ true)
+    × ((x : ℕ) → has now.order x ≡ true → get_or now.placed x false ≡ true);
+  placing-measure = λ now. unmarked now.placed;
+}
