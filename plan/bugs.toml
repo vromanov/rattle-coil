@@ -1,0 +1,85 @@
+# Deliberate bugs. In each, `old` occurs exactly once in the file and is replaced by `new`.
+
+[[bug]]
+name = "lazy_order"
+meaning = "no library is put in order, and that is called success"
+file = "src/order.rt"
+old = "let Some(start) = first_open(&placed) else {"
+new = "let Some(start) = None::<usize> else {"
+
+[[bug]]
+name = "ignores_dependencies"
+meaning = "a library is placed before those that it depends on"
+file = "src/order.rt"
+old = "        if !placed[dependency] {"
+new = "        if !placed[dependency] && dependency < i {"
+
+[[bug]]
+name = "circle_with_its_tail"
+meaning = "the circle's names also have the libraries that only lead to it"
+file = "src/order.rt"
+old = "return Err(end_from(&path, at));"
+new = "return Err(end_from(&path, 0));"
+
+[[bug]]
+name = "no_names"
+meaning = "a circle is reported without names"
+file = "src/make.rt"
+old = "            named.push(copy(&libraries[number].name));"
+new = "            let _ = &libraries[number];"
+
+[[bug]]
+name = "forgets_logic_sources"
+meaning = "the logic's files aren't among the sources"
+file = "src/make.rt"
+old = "    append(&mut all, &tools.logic_files);\n"
+new = ""
+
+[[bug]]
+name = "shared_prefix"
+meaning = "two paths are the same if one begins with the other"
+file = "src/check.rt"
+old = "    if one.len() != other.len() {\n        return false;"
+new = "    if one.len() > other.len() {\n        return false;"
+
+[[bug]]
+name = "last_step_unread"
+meaning = "what the step just before writes isn't counted as made"
+file = "src/check.rt"
+old = "    while i < count {"
+new = "    while i + 1 < count {"
+
+[[bug]]
+name = "twice_in_one_step"
+meaning = "a step writes one file twice"
+file = "src/check.rt"
+old = "            if same(&outputs[j], &outputs[i]) {"
+new = "            if false && same(&outputs[j], &outputs[i]) {"
+
+[[bug]]
+name = "unsound_passes"
+meaning = "a step that reads a file that nothing made is accepted"
+file = "src/check.rt"
+old = "            return Some(i);\n        }\n        i += 1;\n    }\n    None\n}\n\n/// The first step that isn't"
+new = "            return None;\n        }\n        i += 1;\n    }\n    None\n}\n\n/// The first step that isn't"
+
+[[bug]]
+name = "astray_passes"
+meaning = "a step out of the order of the libraries is accepted"
+file = "src/check.rt"
+old = "            if place >= order.len() {\n                return Some(i);"
+new = "            if place >= order.len() {\n                return None;"
+
+[[bug]]
+name = "too_many_steps"
+meaning = "more steps than libraries can have are accepted"
+file = "src/lib.rt"
+old = "(steps.len() - 4).div_ceil(6) > libraries.len()"
+new = "(steps.len() - 4).div_ceil(12) > libraries.len()"
+
+[[bug]]
+name = "copies"
+meaning = "the right answer, but by copying the path on each look"
+file = "src/check.rt"
+old = "    let mut i = 0;\n    while i < paths.len() {"
+new = "    let _copy = path.to_vec();\n    let mut i = 0;\n    while i < paths.len() {"

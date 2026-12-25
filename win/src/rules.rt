@@ -1,0 +1,189 @@
+//! Reads what a `BUILD.bazel` says of its library, and which files its folder has. Nothing here is promised.
+//! An attribute that it doesn't know is an error, so that no rule is read as less than it says.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+/// A rule of `rattle_library` or `rattle_binary`.
+pub struct Rule {
+    pub program: bool,
+    pub name: String,
+    pub deps: Vec<String>,
+    pub depth: String,
+    pub unproved: Vec<String>,
+    pub const_eval: bool,
+    pub sliced: bool,
+    pub uses_core: bool,
+}
+
+/// A value of an attribute.
+enum Value {
+    Text(String),
+    List(Vec<String>),
+    Flag(bool),
+    Number(u64),
+}
+
+#[derive(Clone, PartialEq)]
+enum Token {
+    Name(String),
+    Text(String),
+    Mark(char),
+}
+
+#[unconfined]
+fn tokens(text: &str) -> Vec<Token> {
+    let letters: Vec<char> = text.chars().collect();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while i < letters.len() {
+        let letter = letters[i];
+        if letter == '#' {
+            while i < letters.len() && letters[i] != '\n' {
+                i += 1;
+            }
+        } else if letter == '"' {
+            let mut word = String::new();
+            i += 1;
+            while i < letters.len() && letters[i] != '"' {
+                if letters[i] == '\\' && i + 1 < letters.len() {
+                    i += 1;
+                }
+                word.push(letters[i]);
+                i += 1;
+            }
+            i += 1;
+            tokens.push(Token::Text(word));
+        } else if letter.is_ascii_alphanumeric() || letter == '_' {
+            let mut word = String::new();
+            while i < letters.len() && (letters[i].is_ascii_alphanumeric() || letters[i] == '_') {
+                word.push(letters[i]);
+                i += 1;
+            }
+            tokens.push(Token::Name(word));
+        } else {
+            if !letter.is_whitespace() {
+                tokens.push(Token::Mark(letter));
+            }
+            i += 1;
+        }
+    }
+    tokens
+}
+
+/// The value that begins at `tokens[at]`, and where it ends.
+#[unconfined]
+fn value(tokens: &[Token], at: usize) -> Option<(Value, usize)> {
+    match tokens.get(at)? {
+        Token::Text(text) => Some((Value::Text(text.clone()), at + 1)),
+        Token::Name(name) if name == "True" => Some((Value::Flag(true), at + 1)),
+        Token::Name(name) if name == "False" => Some((Value::Flag(false), at + 1)),
+        Token::Name(name) => name.parse::<u64>().ok().map(|number| (Value::Number(number), at + 1)),
+        Token::Mark('[') => {
+            let mut items = Vec::new();
+            let mut i = at + 1;
+            loop {
+                match tokens.get(i)? {
+                    Token::Mark(']') => return Some((Value::List(items), i + 1)),
+                    Token::Mark(',') => i += 1,
+                    Token::Text(text) => {
+                        items.push(text.clone());
+                        i += 1;
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The attributes of the call whose `(` is before `tokens[at]`.
+#[unconfined]
+fn attributes(tokens: &[Token], at: usize) -> Result<BTreeMap<String, Value>, String> {
+    let mut found = BTreeMap::new();
+    let mut i = at;
+    loop {
+        match tokens.get(i) {
+            Some(Token::Mark(')')) => return Ok(found),
+            Some(Token::Mark(',')) => i += 1,
+            Some(Token::Name(key)) if tokens.get(i + 1) == Some(&Token::Mark('=')) => {
+                let Some((parsed, next)) = value(tokens, i + 2) else {
+                    return Err(format!("the value of `{key}` is more than a text, a list of texts, True, False or a number"));
+                };
+                found.insert(key.clone(), parsed);
+                i = next;
+            }
+            _ => return Err(String::from("the rule has something that isn't `name = value`")),
+        }
+    }
+}
+
+/// The rule of the file: its first `rattle_library` or `rattle_binary`.
+#[unconfined]
+pub fn rule(build: &str) -> Result<Rule, String> {
+    let text = fs::read_to_string(build).map_err(|error| format!("{build} can't be read: {error}"))?;
+    let tokens = tokens(&text);
+    let start = tokens.iter().enumerate().find_map(|(i, token)| match token {
+        Token::Name(name) if (name == "rattle_library" || name == "rattle_binary") && tokens.get(i + 1) == Some(&Token::Mark('(')) => {
+            Some((i + 2, name == "rattle_binary"))
+        }
+        _ => None,
+    });
+    let Some((at, program)) = start else {
+        return Err(format!("{build} has no rattle_library or rattle_binary"));
+    };
+    let mut rule = Rule {
+        program, name: String::new(), deps: Vec::new(), depth: String::new(), unproved: Vec::new(),
+        const_eval: false, sliced: false, uses_core: true,
+    };
+    let found = attributes(&tokens, at).map_err(|problem| format!("{build}: {problem}"))?;
+    for (key, given) in found {
+        match (key.as_str(), given) {
+            ("name", Value::Text(name)) => rule.name = name,
+            ("deps", Value::List(deps)) => rule.deps = deps,
+            ("needs_type_depth", Value::Number(depth)) => rule.depth = format!("{depth}"),
+            ("unproved", Value::List(modules)) => rule.unproved = modules,
+            ("const_eval", Value::Flag(flag)) => rule.const_eval = flag,
+            ("sliced", Value::Flag(flag)) => rule.sliced = flag,
+            ("uses_core", Value::Flag(flag)) => rule.uses_core = flag,
+            // These change no step of a proof.
+            ("visibility" | "large", _) => {}
+            _ => return Err(format!("{build}: rattle-win doesn't know the attribute `{key}` of this rule")),
+        }
+    }
+    if rule.name.is_empty() {
+        return Err(format!("{build}: the rule has no name"));
+    }
+    Ok(rule)
+}
+
+/// The files below `folder/part` whose names end so, as paths from `folder` with `/`, sorted as Bazel sorts them.
+#[unconfined]
+pub fn files(folder: &str, part: &str, ending: &str) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    let mut waiting = vec![String::from(part)];
+    while let Some(here) = waiting.pop() {
+        let path = format!("{folder}/{here}");
+        if !Path::new(&path).is_dir() {
+            continue;
+        }
+        let entries = fs::read_dir(&path).map_err(|error| format!("{path} can't be listed: {error}"))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("{path} can't be listed: {error}"))?;
+            let Ok(name) = entry.file_name().into_string() else {
+                return Err(format!("{path} has a name that isn't Unicode"));
+            };
+            let kind = entry.file_type().map_err(|error| format!("{path}/{name}: {error}"))?;
+            let below = format!("{here}/{name}");
+            if kind.is_dir() {
+                waiting.push(below);
+            } else if below.ends_with(ending) {
+                found.push(below);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
