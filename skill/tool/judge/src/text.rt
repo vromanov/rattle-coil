@@ -14,6 +14,12 @@ pub enum Kind {
     InLine,
     /// What can stand in a name of a proof file: all but a space, a tab and `( ) { } : ,`.
     Word,
+    /// What can stand in `a.b`: a name's bytes and `.`.
+    Path,
+    /// A space, a tab or a byte that ends a line.
+    Space,
+    /// All but a `;`.
+    InStatement,
 }
 
 pub fn belongs(byte: u8, kind: Kind) -> bool
@@ -30,6 +36,11 @@ pub fn belongs(byte: u8, kind: Kind) -> bool
         Kind::Word => {
             byte != 32 && byte != 9 && byte != 40 && byte != 41 && byte != 123 && byte != 125 && byte != 58 && byte != 44
         }
+        Kind::Path => {
+            97 <= byte && byte <= 122 || 65 <= byte && byte <= 90 || 48 <= byte && byte <= 57 || byte == 95 || byte == 46
+        }
+        Kind::Space => byte == 32 || byte == 9 || byte == 10 || byte == 13,
+        Kind::InStatement => byte != 59,
     }
 }
 

@@ -40,7 +40,7 @@ fn is_import(line: &[u8]) -> bool
 }
 
 /// Whether the declaration that begins on this line is one of the function's.
-fn declares(line: &[u8], name: &[u8]) -> bool
+pub fn declares(line: &[u8], name: &[u8]) -> bool
     ensures { result ≡ specs.owns name.now (specs.declared line.now) }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {

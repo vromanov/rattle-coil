@@ -9,5 +9,5 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 -- The loop ended, so it has looked at every item.
 pub find-returns-clause-miss {𝓁} : find-returns-clause-miss-goal {𝓁}
-find-returns-clause-miss known i _ at_i = known.loop-i.invariant.1 i
+find-returns-clause-miss known i _ at_i = known.loop-i.invariant.2 i
   (omega (at_bound known.args.items.now i at_i, known.len.ensures.value, known.loop-i-test.is)) at_i

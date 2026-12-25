@@ -265,3 +265,87 @@ CRATE_PART = [ 46, 99, 114, 97, 116, 101, 46 ]
 -- 'unfolding '
 abbrev pub UNFOLDING : List ℕ
 UNFOLDING = [ 117, 110, 102, 111, 108, 100, 105, 110, 103, 32 ]
+
+-- 'for'
+abbrev pub FOR : List ℕ
+FOR = [ 102, 111, 114 ]
+
+-- 'while'
+abbrev pub WHILE : List ℕ
+WHILE = [ 119, 104, 105, 108, 101 ]
+
+-- 'loop'
+abbrev pub LOOP : List ℕ
+LOOP = [ 108, 111, 111, 112 ]
+
+-- '-measure'
+abbrev pub MEASURE : List ℕ
+MEASURE = [ 45, 109, 101, 97, 115, 117, 114, 101 ]
+
+-- '='
+abbrev pub EQUALS : List ℕ
+EQUALS = [ 61 ]
+
+-- 'Steps'
+abbrev pub STEPS : List ℕ
+STEPS = [ 83, 116, 101, 112, 115 ]
+
+-- '&mut Steps'
+abbrev pub LENT_STEPS : List ℕ
+LENT_STEPS = [ 38, 109, 117, 116, 32, 83, 116, 101, 112, 115 ]
+
+-- ', Steps)'
+abbrev pub COMMA_STEPS : List ℕ
+COMMA_STEPS = [ 44, 32, 83, 116, 101, 112, 115, 41 ]
+
+-- '('
+abbrev pub PAREN : List ℕ
+PAREN = [ 40 ]
+
+-- 'Steps::none()'
+abbrev pub NO_STEPS : List ℕ
+NO_STEPS = [ 83, 116, 101, 112, 115, 58, 58, 110, 111, 110, 101, 40, 41 ]
+
+-- ', Steps::none())'
+abbrev pub STEPS_BEHIND : List ℕ
+STEPS_BEHIND = [ 44, 32, 83, 116, 101, 112, 115, 58, 58, 110, 111, 110, 101, 40, 41, 41 ]
+
+-- '.one'
+abbrev pub ONE : List ℕ
+ONE = [ 46, 111, 110, 101 ]
+
+-- '();'
+abbrev pub CALLED : List ℕ
+CALLED = [ 40, 41, 59 ]
+
+-- 'forget('
+abbrev pub FORGET : List ℕ
+FORGET = [ 102, 111, 114, 103, 101, 116, 40 ]
+
+-- 'ManuallyDrop'
+abbrev pub UNDROPPED : List ℕ
+UNDROPPED = [ 77, 97, 110, 117, 97, 108, 108, 121, 68, 114, 111, 112 ]
+
+-- 'self.'
+abbrev pub SELF_DOT : List ℕ
+SELF_DOT = [ 115, 101, 108, 102, 46 ]
+
+-- 'Self::'
+abbrev pub SELF_PATH : List ℕ
+SELF_PATH = [ 83, 101, 108, 102, 58, 58 ]
+
+-- '::'
+abbrev pub PATH_MARK : List ℕ
+PATH_MARK = [ 58, 58 ]
+
+-- '.'
+abbrev pub DOT : List ℕ
+DOT = [ 46 ]
+
+-- 'fn '
+abbrev pub FN_HEAD : List ℕ
+FN_HEAD = [ 102, 110, 32 ]
+
+-- 'let mut '
+abbrev pub LET_MUT : List ℕ
+LET_MUT = [ 108, 101, 116, 32, 109, 117, 116, 32 ]

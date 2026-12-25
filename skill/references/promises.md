@@ -15,8 +15,34 @@
 
 `check promises CRATE` shows which function lacks a promise. A gap is closed by a clause, or by a line that says why not:
 `/// Steps: ...` or `/// Memory: ...`. A clause is proved. A line is only read.
-So `promises` shows a bound of steps or of depth that only a line says as `unproved` and counts it: prove it with `ensures fast` or
-`ensures depth` on a counter, or report it as not proved.
+A `-` under `answer` means that the function gives no result and can change nothing, so it has no answer to say.
+
+`promises` shows the steps of each function in one of these ways. The last two are gaps.
+
+| Cell | Means |
+|---|---|
+| `once` | no loop of its own, and no call of its crate that takes steps |
+| `bounded` | an `ensures fast` says how many |
+| `passed` | no loop of its own, and it hands the `Steps` of its callees on |
+| `unproved` | only a `/// Steps:` line says it |
+| `MISSING` | nothing says it, or the `Steps` that it hands on leave work out |
+
+- A function with a loop returns its [`Steps`](practices.md#count-steps), and bounds them in `ensures fast`. A counter of your own, such
+  as `looks`, is `bounded` too, and nothing checks that it counts.
+- Where a function hands `Steps` on, each loop starts with `NAME.one();`, nested ones too, and so does a function that calls itself (a
+  `let mut` can stand before it). Each function of the crate that it calls and that takes steps hands its `Steps` on too. Nothing lets
+  them go by `forget` or `ManuallyDrop`.
+- A function without a loop that calls one of its crate that takes steps is a gap, until it returns `Steps` or bounds them. The row
+  names the call.
+- Under a gap, `measure:` lines show what `proofs/` and each `for` give. A measure bounds the rounds of its own loop alone, and only
+  once `build` passed: nested loops multiply. `high - low` proves a linear bound, so it proves no "log2". Start the bound from them.
+
+What `promises` doesn't see:
+
+- **Calls into another crate.** Its source isn't read. A callee that returns `Steps` can't be lost, since they have no `Drop`. One that
+  has a loop and returns none looks like no work: run `promises` on that crate too.
+- A function that is passed as a value, a call through a generic whose name is longer than one letter, and the work of `std` and Windows.
+- The type before `.name(`. A call of `Vec::len` is taken for a call of the crate's own `len` with a loop: rename yours.
 
 The last column says who refuses code that breaks the rule. "Tried" means that a deliberate bug was refused here.
 
@@ -77,7 +103,7 @@ A proof bounds the steps. A measurement gives the seconds. Code needs both, beca
 
 | Rule | How to write it | Who |
 |---|---|---|
-| Each loop and recursion has a bound on its steps | count them: `ensures fast { 2 ^ result.looks ≤ 2 * n + 1 }` | Rattle, tried |
+| Each loop and recursion has a bound on its steps | [count them](practices.md#count-steps): `ensures fast { 2 ^ result.1 ≤ 2 * n + 1 }` | Rattle, tried, and audit |
 | The bound is the best known for the job | the table below | review |
 | Work follows what changed, not what exists | steps `≤ c * length changed`, and no change means no steps | Rattle |
 | The thread of the window never waits | `no_effects` on all that a frame calls. It bans IO, locks and threads | Rattle, tried with IO and a thread |

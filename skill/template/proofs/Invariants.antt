@@ -12,6 +12,6 @@ from std.Path use ◌≡◌
 abbrev pub find {𝓁} : find-given {𝓁, _}
 find = record {
   loop-i = λ now.
-    (now.i ≤ length now.items.now) × ((j : ℕ) → j < now.i → get_elem? now.items.now j ≡ some now.number → ⊥);
+    (now.i ≤ length now.items.now) × (now.steps ≡ now.i) × ((j : ℕ) → j < now.i → get_elem? now.items.now j ≡ some now.number → ⊥);
   loop-i-measure = λ now. length now.items - now.i;
 }

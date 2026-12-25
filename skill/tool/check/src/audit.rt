@@ -1,9 +1,57 @@
 //! Which functions say their answer, their steps, and what they take and touch. It reads the text and proves nothing.
 
+use crate::calls::{self, Callable};
 use crate::crates::rule_name;
-use crate::files::{first_word, has_word, in_word, is_file, pad, read, sorted};
+use crate::files::{cut, first_word, has_word, in_word, is_file, pad, read, sorted};
+use crate::lazy::{is_unproved, module_of, owner_of};
+use crate::rounds::{self, without_texts, Rounds};
+use judge::source::{self, Answer};
+use judge::steps::{self, Deep, Facts, State};
 
 const MISSING: &str = "MISSING";
+/// Said once, if a measure stands under a row.
+const MEASURES: &str = "A measure under a row bounds the rounds of its own loop alone, once `build` passed: a help to write the bound.";
+
+/// What the rows of a file need of their crate.
+struct Crate {
+    /// A crate's root says `#![total]` for all its modules.
+    is_total: bool,
+    proofs: Vec<Vec<Vec<u8>>>,
+    functions: Vec<Callable>,
+}
+
+/// What a function adds to the end of the report.
+#[derive(Default)]
+struct Sum {
+    gaps: usize,
+    measures: usize,
+}
+
+/// What stands in a function's file.
+struct Place<'a> {
+    file: &'a str,
+    module: &'a str,
+    is_proved: bool,
+    secrets: &'a [String],
+}
+
+/// The words of `/// Steps:`, with the lines that go on with them.
+#[unconfined]
+fn steps_words(above: &[&str]) -> String {
+    let mut words = String::new();
+    for line in above.iter().rev() {
+        if line.starts_with("/// Steps:") {
+            words.push_str(line.trim_start_matches("/// "));
+        } else if !words.is_empty() {
+            if !line.starts_with("///") || line.starts_with("/// Memory:") || line.starts_with("/// Depth:") {
+                break;
+            }
+            words.push(' ');
+            words.push_str(line.trim_start_matches("/// "));
+        }
+    }
+    words
+}
 
 #[unconfined]
 fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -93,7 +141,7 @@ fn secret_names(text: &str) -> Vec<String> {
 
 /// Whether the function calls itself by its name, by `Self::` or by `self.`.
 #[unconfined]
-fn calls_itself(name: &str, body: &str) -> bool {
+pub fn calls_itself(name: &str, body: &str) -> bool {
     body.match_indices(&format!("{name}(")).any(|(at, _)| {
         let before = &body[..at];
         match before.chars().next_back() {
@@ -140,12 +188,9 @@ fn first_that_ends(lines: &[&str], from: usize, to: usize, wanted: &str) -> Opti
     (from..to).find(|&i| lines[i].trim_end() == wanted)
 }
 
-/// Prints a row for the function whose head is at `at`, and gives the number of its gaps, and of its bounds that only a
-/// comment says: nothing proves them.
+/// The lines of the `{` and of the `}` of the function whose head is at `at`. A declaration has one line for both.
 #[unconfined]
-fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, secrets: &[String]) -> (usize, usize) {
-    let above: Vec<&str> = lines[..at].iter().rev().map(|line| line.trim())
-        .take_while(|line| line.starts_with("///") || line.starts_with("#[")).collect();
+pub fn body_of(lines: &[&str], at: usize, indent: &str) -> (usize, usize) {
     let end = first_that_ends(lines, at, lines.len(), &format!("{indent}}}")).unwrap_or(lines.len() - 1);
     let opening = first_that_ends(lines, at, end, &format!("{indent}{{"));
     // A trait's method can have no body. Then its contract ends with a semicolon, and with it the paragraph or the trait.
@@ -153,33 +198,80 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
         let next = lines.get(i + 1).map_or("", |line| *line);
         lines[i].trim_end().ends_with(';') && (next.trim().is_empty() || !next.starts_with(indent))
     });
-    let (opening, end) = match last {
+    match last {
         Some(last) if !lines[at].contains('{') => (last, last),
         _ => (opening.unwrap_or(at), end),
-    };
+    }
+}
+
+/// Why the `Steps` that a function hands on aren't all that it takes.
+#[unconfined]
+fn left_out(body: &str, rounds: &Rounds, recurses: bool, called: &[(String, bool)]) -> Vec<String> {
+    let mut why: Vec<String> = rounds.uncounted.iter()
+        .map(|head| format!("`{}` doesn't start with `steps.one()`: it isn't counted", cut(head, 60))).collect();
+    if recurses && !steps::counts_call(body.as_bytes()) {
+        why.push(String::from("it calls itself and doesn't start with `steps.one()`: a call isn't counted"));
+    }
+    for (name, _) in called.iter().filter(|(_, passes)| !passes) {
+        why.push(format!("`{name}(` gives no `Steps`, so its time isn't in these"));
+    }
+    if (rounds.has_loops || recurses || !called.is_empty()) && steps::loses(body.as_bytes()) {
+        why.push(String::from("it lets `Steps` go (`forget`, `ManuallyDrop`), so a bound leaves them out"));
+    }
+    why
+}
+
+/// Prints a row for the function whose head is at `at`, and gives what it adds to the end of the report.
+#[unconfined]
+fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, place: &Place<'_>) -> Sum {
+    let above: Vec<&str> = lines[..at].iter().rev().map(|line| line.trim())
+        .take_while(|line| line.starts_with("///") || line.starts_with("#[")).collect();
+    let (opening, end) = body_of(lines, at, indent);
     let contract = lines[at..opening + 1].join("\n");
     let body: Vec<&str> = lines[(opening + 1).min(end)..end].iter().map(|line| without_comment(line)).collect();
-    let body = body.join("\n");
+    let body = without_texts(&body.join("\n"));
     if above.contains(&"#[unconfined]") {
         println!("  {}the edge: it does IO and promises nothing, so test it", pad(name, 20));
-        return (0, 0);
+        return Sum::default();
     }
     let said = |word: &str| above.iter().any(|line| line.starts_with(&format!("/// {word}:")));
     let recurses = calls_itself(name, &body);
-    let repeats = recurses || words(&body).any(|word| word == "while" || word == "loop" || word == "for");
+    let owner = if indent.is_empty() {
+        Some(String::new())
+    } else {
+        let code: Vec<&str> = lines.iter().map(|line| without_comment(line).trim_end()).collect();
+        owner_of(&code, at)
+    };
+    let full = format!("{}{}{name}", place.module, owner.unwrap_or(String::new()));
+    let rounds = rounds::rounds(&body, &full, &known.proofs);
+    let is_total = known.is_total || above.contains(&"#[total]");
     let code: Vec<&str> = lines[at..opening + 1].iter().map(|line| without_comment(line).trim()).collect();
     let (signature, clauses) = split(code.join(" ").trim_end_matches([' ', '{', ';']));
+    let own = known.functions.iter().find(|it| it.file == place.file && it.at == at);
+    let called = own.map_or(Vec::new(), |own| calls::calls(own, &known.functions));
+    let passes = own.is_some_and(|own| own.passes);
+    let why = if passes { left_out(&body, &rounds, recurses, &called) } else { Vec::new() };
+    let state = steps::steps(Facts {
+        loops: rounds.has_loops || recurses,
+        calls: !called.is_empty(),
+        fast: contract.contains("ensures fast"),
+        passes,
+        uncounted: !why.is_empty(),
+        said: said("Steps"),
+    });
     let row = [
-        if judge::source::answers(signature.as_bytes(), clauses.as_bytes()) { "yes" } else { MISSING },
-        if is_total || above.contains(&"#[total]") { "yes" } else { MISSING },
-        if !repeats {
-            "once"
-        } else if contract.contains("ensures fast") {
-            "bounded"
-        } else if said("Steps") {
-            "unproved"
-        } else {
-            MISSING
+        match source::answers(signature.as_bytes(), clauses.as_bytes()) {
+            Answer::Said => "yes",
+            Answer::NoneToSay => "-",
+            Answer::Missing => MISSING,
+        },
+        if is_total { "yes" } else { MISSING },
+        match state {
+            State::Once => "once",
+            State::Bounded => "bounded",
+            State::Passed => "passed",
+            State::Unproved => "unproved",
+            State::Missing => MISSING,
         },
         if contract.contains("no_effects") {
             "none"
@@ -191,8 +283,8 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
             MISSING
         },
     ];
-    let mut gaps = row.iter().filter(|&&cell| cell == MISSING).count();
-    let mut in_words = (row[2] == "unproved") as usize;
+    let mut gaps = row.iter().filter(|&&cell| cell == MISSING).count() + (row[2] == "unproved") as usize;
+    let mut measures = 0;
 
     let taken = lines[at..opening + 1].concat();
     let taken = taken.split_once("ensures").map_or(taken.as_str(), |(before, _)| before);
@@ -206,7 +298,7 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
     };
     let all = format!("{taken}{body}");
     let mut secret = shared_in(&all);
-    secret.extend(secrets.iter().filter(|name| has_word(&all, name)).cloned());
+    secret.extend(place.secrets.iter().filter(|name| has_word(&all, name)).cloned());
     secret.sort();
     secret.dedup();
     if !secret.is_empty() {
@@ -215,42 +307,68 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
     }
     let cells: Vec<String> = row.iter().map(|cell| pad(cell, 10)).collect();
     println!("  {}{}{kind}", pad(name, 20), cells.concat());
-    if recurses && !contract.contains("ensures depth") {
-        if said("Depth") {
-            println!("  {}calls itself, and how deep is only said in words: unproved", pad("", 20));
-            in_words += 1;
-        } else {
-            println!("  {}calls itself, and Rattle never asks how deep. Use a loop with a fixed array of what waits, or say it: `ensures depth`, `/// Depth:`", pad("", 20));
+    if matches!(state, State::Unproved | State::Missing) {
+        let below = pad("", 22);
+        for reason in &why {
+            println!("{below}{reason}");
+        }
+        if !passes {
+            for (name, _) in &called {
+                println!("{below}calls `{name}(`, which takes steps: return its `Steps`, or bound them");
+            }
+        } else if why.is_empty() {
+            println!("{below}it hands `Steps` on, and no `ensures fast` says how many there can be");
+        }
+        let words = steps_words(&above);
+        if !words.is_empty() {
+            println!("{below}only said: {words}");
+        }
+        for measure in &rounds.measures {
+            println!("{below}measure: {measure}");
+        }
+        measures = rounds.measures.len();
+    }
+    let sized = rounds.measures.iter().any(|line| line.starts_with(&format!("{full}-size")));
+    match steps::deep(recurses, contract.contains("ensures depth"), sized, is_total, place.is_proved, said("Depth")) {
+        Deep::Fine => {}
+        Deep::Words => {
+            println!("  {}calls itself, and how deep is only said in words. Bound it: `ensures depth`, or a size in `proofs/`", pad("", 20));
+            gaps += 1;
+        }
+        Deep::Missing => {
+            println!("  {}calls itself, and Rattle never asks how deep. Use a loop with a fixed array of what waits, or bound it: `ensures depth`, or a size in `proofs/`", pad("", 20));
             gaps += 1;
         }
     }
-    (gaps, in_words)
+    Sum { gaps, measures }
 }
 
 /// Says whether every function has all its promises.
 #[unconfined]
 pub fn promises(folder: &str) -> bool {
     let _ = rule_name(folder);
-    let mut gaps = 0;
-    let mut in_words = 0;
-    // A crate's root says it for all its modules.
+    let (mut gaps, mut measures) = (0, 0);
     let is_total = ["lib.rt", "main.rt"].iter().map(|root| format!("{folder}/src/{root}"))
         .any(|root| is_file(&root) && read(&root).lines().any(|line| line == "#![total]"));
+    let known = Crate { is_total, proofs: rounds::proofs(folder), functions: calls::functions(folder) };
+    let rule = read(&format!("{folder}/BUILD.bazel"));
     for file in sorted(&format!("{folder}/src")).iter().filter(|file| file.ends_with(".rt")) {
         let text = read(file);
         let lines: Vec<&str> = text.lines().collect();
         let code: Vec<&str> = lines.iter().map(|line| without_comment(line)).collect();
         let secrets = secret_names(&code.join("\n"));
         println!("{}answer    ends      steps     memory    changes", pad(&file[folder.len() + 1..], 22));
+        let module = module_of(&file[folder.len() + 1..]);
+        let place = Place { file, module: &module, is_proved: !is_unproved(&rule, &module), secrets: &secrets };
         for at in 0..lines.len() {
             if after(lines[at].trim_start(), "pub ").starts_with("static ") {
                 println!("  line {}: a static lets functions touch each other in secret, and no promise shows it", at + 1);
                 gaps += 1;
             }
             if let Some((indent, name)) = head(lines[at]) {
-                let (missing, only_said) = audit(&lines, at, indent, name, is_total, &secrets);
-                gaps += missing;
-                in_words += only_said;
+                let sum = audit(&lines, at, indent, name, &known, &place);
+                gaps += sum.gaps;
+                measures += sum.measures;
             }
         }
     }
@@ -259,10 +377,8 @@ pub fn promises(folder: &str) -> bool {
     } else {
         println!("every function says what it has to");
     }
-    match in_words {
-        0 => {}
-        1 => println!("1 bound is only said in words"),
-        _ => println!("{in_words} bounds are only said in words"),
+    if measures > 0 {
+        println!("{MEASURES}");
     }
     gaps == 0
 }

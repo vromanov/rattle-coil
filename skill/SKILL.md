@@ -16,11 +16,11 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | Command | Shows | Time |
 |---|---|---|
 | `~/.claude/skills/rattle/scripts/check docs rattle` | the language. Also `errors` for a message, `lemmas`, `large` for fast code, `antt` | 1 s |
-| `... new CRATE` | makes a new crate that passes: a type, a loop, a change in place, `bugs.toml` | 1 s |
+| `... new CRATE` | makes a new crate that passes, with the library `steps` beside it: a type, a loop, a change in place, `bugs.toml` | 1 s |
 | `... look WORD...` | what a library function promises, such as `Vec::remove`, and lemmas with a word, such as `append` | 1 s |
 | `... examples PATTERN...` | how the authors' own tests and proofs write something, such as `is_parametric` | 5 s |
 | `... show FILE:FROM-TO` | lines of a file that the two before named | 1 s |
-| `... promises CRATE` | which functions lack a promise that all code keeps | 1 s |
+| `... promises CRATE` | which functions lack a promise that all code keeps, and which loops have no counted bound on their steps | 1 s |
 | `... trial CRATE` | the open goals | 10 s |
 | `... trial CRATE --full` | what is known at each open goal | 10 s |
 | `... build CRATE` | the verdict. The first one after a new compiler proves the standard library: up to 9 min | 20 s |

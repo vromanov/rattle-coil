@@ -3,8 +3,8 @@
 [[bug]]
 name = "lazy_answer"
 meaning = "the search always says that the number is absent"
-old = "return Found { index: Some(i), looks: i + 1 };"
-new = "return Found { index: None, looks: i + 1 };"
+old = "return (Some(i), steps);"
+new = "return (None, steps);"
 
 [[bug]]
 name = "no_limit"
@@ -17,3 +17,9 @@ name = "copies"
 meaning = "the right answer, but by copying the whole list"
 old = "    let mut i = 0;"
 new = "    let _copy = items.to_vec();\n    let mut i = 0;"
+
+[[bug]]
+name = "slow"
+meaning = "the search counts two steps for a number that it looks at once"
+old = "        steps.one();\n"
+new = "        steps.one();\n        steps.one();\n"

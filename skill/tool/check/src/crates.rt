@@ -39,7 +39,15 @@ pub fn new(folder: &str) {
     if !is_name {
         fail(&format!("the folder's name is the crate's name, so it needs small letters, digits and _ only: {name}"));
     }
-    let template = format!("{}/template", variable("RATTLE_SKILL"));
+    if name == "steps" {
+        fail("a new crate can't be named steps: it depends on the library of that name");
+    }
+    let beside = format!("{}/steps", folder_of(folder));
+    if is_dir(&beside) && !is_file(&format!("{beside}/BUILD.bazel")) {
+        fail(&format!("{beside} is in the way of the library steps: it has no BUILD.bazel"));
+    }
+    let skill = variable("RATTLE_SKILL");
+    let template = format!("{skill}/template");
     for file in sorted(&template) {
         let inside = &file[template.len()..];
         let text = read(&file)
@@ -49,6 +57,18 @@ pub fn new(folder: &str) {
         make_dir(folder_of(&target));
         write(&target, &text);
         println!("{name}{inside}");
+    }
+    // The template depends on it. One that stands there already stays as it is.
+    if is_dir(&beside) {
+        return;
+    }
+    let library = format!("{skill}/library/steps");
+    for file in sorted(&library) {
+        let inside = &file[library.len()..];
+        let target = format!("{beside}{inside}");
+        make_dir(folder_of(&target));
+        write(&target, &read(&file));
+        println!("steps{inside}");
     }
 }
 

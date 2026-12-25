@@ -6,7 +6,7 @@ use crate::crates::{place, place_alone, rule_name};
 use crate::files::{cut, fail, first_word, has_word, in_word, name_of, pad, read, remove, sorted, write};
 use crate::outcome::{lines_of, script, show, PART};
 use judge::report::{self, Lazy};
-use judge::source::{self, Body};
+use judge::source;
 
 /// A function with a body, and what to try it with.
 struct Function {
@@ -17,14 +17,15 @@ struct Function {
     /// The lines of the braces around its body.
     open: usize,
     close: usize,
-    answers: Vec<Body>,
+    /// The code of each lazy answer.
+    answers: Vec<Vec<u8>>,
     /// Why nothing is tried, when nothing is.
     why: String,
 }
 
 /// The module of a file of `src`, as the start of a name: `src/a/b.rt` is `a-b-`.
 #[unconfined]
-fn module_of(file: &str) -> String {
+pub fn module_of(file: &str) -> String {
     let inside = file.strip_prefix("src/").unwrap_or(file);
     let inside = inside.strip_suffix(".rt").unwrap_or(inside);
     let mut parts: Vec<&str> = inside.split('/').collect();
@@ -36,7 +37,7 @@ fn module_of(file: &str) -> String {
 
 /// Whether the crate's rule leaves this module without a proof.
 #[unconfined]
-fn is_unproved(rule: &str, module: &str) -> bool {
+pub fn is_unproved(rule: &str, module: &str) -> bool {
     if rule.lines().any(|line| line.trim() == "proved = False,") {
         return true;
     }
@@ -85,7 +86,7 @@ fn past_generics(text: &str) -> &str {
 /// The start of a name that an indented function gets from the block around it: `impl-TYPE-`, `TRAIT-` or `MODULE-`.
 /// Nothing, if that block is of another kind.
 #[unconfined]
-fn owner_of(code: &[&str], at: usize) -> Option<String> {
+pub fn owner_of(code: &[&str], at: usize) -> Option<String> {
     let opening = code[..at].iter().rev().find(|line| {
         line.chars().next().is_some_and(|letter| !letter.is_whitespace() && letter != '{' && letter != '#')
             && !line.starts_with("where")
@@ -142,6 +143,16 @@ fn says_clause(text: &str) -> bool {
     ["requires", "ensures", "spec"].iter().any(|word| has_word(text, word))
 }
 
+/// The code of each lazy answer for a signature. Beside `Steps`, it answers for the other half.
+#[unconfined]
+fn answers_of(signature: &[u8]) -> Vec<Vec<u8>> {
+    match source::beside_steps(signature) {
+        Some(inner) => source::bodies(source::kind_of(&inner, 0)).into_iter()
+            .map(|body| source::with_steps(&source::code_of(body))).collect(),
+        None => source::bodies(source::returns(signature)).into_iter().map(source::code_of).collect(),
+    }
+}
+
 /// Every function of the crate that has a body.
 #[unconfined]
 fn functions(folder: &str) -> Vec<Function> {
@@ -178,8 +189,7 @@ fn functions(folder: &str) -> Vec<Function> {
                 }
                 continue;
             };
-            let returns = source::returns(header.signature.as_bytes());
-            let answers = source::bodies(returns);
+            let answers = answers_of(header.signature.as_bytes());
             let mut why = String::new();
             if !is_known {
                 why = String::from("what it stands in isn't understood");
@@ -238,19 +248,14 @@ fn chosen(folder: &str, asked: &[&str]) -> Vec<Function> {
 
 /// Each lazy answer that is tried, in the order of the report.
 #[unconfined]
-fn tries(functions: &[Function]) -> Vec<(&Function, Body)> {
+fn tries(functions: &[Function]) -> Vec<(&Function, &[u8])> {
     let mut tries = Vec::new();
     for function in functions.iter().filter(|function| function.why.is_empty()) {
-        for &body in &function.answers {
-            tries.push((function, body));
+        for body in &function.answers {
+            tries.push((function, body.as_slice()));
         }
     }
     tries
-}
-
-#[unconfined]
-fn code_of(body: Body) -> String {
-    String::from_utf8_lossy(&source::code_of(body)).into_owned()
 }
 
 /// Makes a copy of the crate for each lazy answer, and prints the script for the sandbox.
@@ -278,7 +283,7 @@ pub fn plan(folder: &str, workspace: &str, asked: &[&str]) {
         if function.open >= lines.len() || function.close > lines.len() {
             fail(&format!("{} changed while it was read", function.file));
         }
-        let text = source::with_body(&lines, function.open, function.close, &source::code_of(*body));
+        let text = source::with_body(&lines, function.open, function.close, body);
         write(&file, &String::from_utf8_lossy(&text));
         let proofs = format!("{target}/proofs");
         for path in sorted(&proofs).iter().filter(|path| path.ends_with(".antt")) {
@@ -323,22 +328,24 @@ pub fn judge(folder: &str, output: &str, asked: &[&str], full: bool) -> bool {
         fail("the unbroken crate doesn't pass, so lazy answers say nothing");
     }
     let width = functions.iter().map(|function| function.name.chars().count()).max().unwrap_or(0) + 2;
+    let longest = tries.iter().map(|(_, body)| String::from_utf8_lossy(body).chars().count()).max().unwrap_or(0);
+    let code_width = longest.max(10) + 2;
     let mut verdicts = Vec::new();
     let mut without = 0;
     let mut number = 0;
     for function in &functions {
         if !function.why.is_empty() {
             without += 1;
-            println!("{}{}not tried: {}", pad(&function.name, width), pad("-", 12), function.why);
+            println!("{}{}not tried: {}", pad(&function.name, width), pad("-", code_width), function.why);
             continue;
         }
-        for &body in &function.answers {
+        for body in &function.answers {
             let part = part_of(&format!("{number}")).unwrap_or("");
             number += 1;
             let verdict = report::lazy_verdict(&lines_of(part), function.name.as_bytes());
-            let code = code_of(body);
-            let code = if code.is_empty() { "nothing" } else { code.as_str() };
-            println!("{}{}{}", pad(&function.name, width), pad(code, 12), told(verdict, part));
+            let code = String::from_utf8_lossy(body);
+            let code = if code.is_empty() { "nothing" } else { &code };
+            println!("{}{}{}", pad(&function.name, width), pad(code, code_width), told(verdict, part));
             if full {
                 show(part, false);
             }

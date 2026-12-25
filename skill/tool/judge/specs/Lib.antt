@@ -7,10 +7,11 @@ from Rattle.judge.specs.Words use
   ANALYZING, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
   FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
   ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
-  CONTRACTS_PART, CRATE_PART, DONE, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
-from Rattle.judge.types use growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns,
-  text-Kind, toml-Item, toml-Quoted, toml-Step
-from native.List use drop
+  CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
+  CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
+  STEPS_BEHIND, UNDROPPED, LET_MUT, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
+from Rattle.judge.types use growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, text-Kind, toml-Item, toml-Quoted, toml-Step
+from native.List use drop, take
 from std.Option use none, some
 from std.Path use ◌≡◌
 
@@ -23,6 +24,10 @@ belongs text-Kind.Blank x = eqb x 32 || eqb x 9
 belongs text-Kind.InLine x = not (eqb x 10)
 belongs text-Kind.Word x =
   not (eqb x 32 || (eqb x 9 || (eqb x 40 || (eqb x 41 || (eqb x 123 || (eqb x 125 || (eqb x 58 || eqb x 44)))))))
+belongs text-Kind.Path x =
+  (leb 97 x && leb x 122) || ((leb 65 x && leb x 90) || ((leb 48 x && leb x 57) || (eqb x 95 || eqb x 46)))
+belongs text-Kind.Space x = eqb x 32 || (eqb x 9 || (eqb x 10 || eqb x 13))
+belongs text-Kind.InStatement x = not (eqb x 59)
 
 -- The second text begins with the first.
 abbrev pub begins : List ℕ → List ℕ → Bool
@@ -271,8 +276,9 @@ abbrev pub type_of : List ℕ → source-Returns
 type_of text = cond (begins UNIT text) source-Returns.Nothing
   (cond (is_last BOOL text) source-Returns.Truth
     (cond (is_number text) source-Returns.Number
-      (cond (begins OPTION text) source-Returns.Maybe
-        (cond (begins VEC text) source-Returns.Many (cond (begins DONE text) source-Returns.Done source-Returns.Other)))))
+      (cond (is_last STEPS text) source-Returns.Counter
+        (cond (begins OPTION text) source-Returns.Maybe
+          (cond (begins VEC text) source-Returns.Many (cond (begins DONE text) source-Returns.Done source-Returns.Other))))))
 
 abbrev pub returns_of : Option (List ℕ) → source-Returns
 returns_of none = source-Returns.Nothing
@@ -288,6 +294,7 @@ bodies source-Returns.Number = [ source-Body.Zero ]
 bodies source-Returns.Maybe = [ source-Body.Absent ]
 bodies source-Returns.Many = [ source-Body.NoItems ]
 bodies source-Returns.Done = [ source-Body.Success ]
+bodies source-Returns.Counter = [ source-Body.NoSteps ]
 bodies source-Returns.Other = []
 
 abbrev pub code_of : source-Body → List ℕ
@@ -297,6 +304,7 @@ code_of source-Body.Absent = NONE
 code_of source-Body.Zero = ZERO
 code_of source-Body.NoItems = NEW_VEC
 code_of source-Body.Success = OK_UNIT
+code_of source-Body.NoSteps = NO_STEPS
 code_of source-Body.Nothing = []
 
 -- Each line with its end.
@@ -340,11 +348,43 @@ gives_nothing source-Returns.Number = false
 gives_nothing source-Returns.Maybe = false
 gives_nothing source-Returns.Many = false
 gives_nothing source-Returns.Done = false
+gives_nothing source-Returns.Counter = false
 gives_nothing source-Returns.Other = false
 
-abbrev pub answers : List ℕ → List ℕ → Bool
-answers signature contract =
-  says contract || (gives_nothing (returns signature) && (not (lends signature) && has ENSURES contract))
+abbrev pub answers : List ℕ → List ℕ → source-Answer
+answers signature contract = cond (says contract) source-Answer.Said
+  (cond (gives_nothing (returns signature) && not (lends signature)) source-Answer.NoneToSay source-Answer.Missing)
+
+-- ---- steps in a signature
+
+-- The word is somewhere as a whole word. `inside`: the byte before was one of a name.
+abbrev pub mentions : List ℕ → Bool → List ℕ → Bool
+mentions word inside [] = false
+mentions word inside (x ∷ rest) =
+  (not inside && (begins word (x ∷ rest) && not (starts text-Kind.Name (drop (length word) (x ∷ rest)))))
+  || mentions word (belongs text-Kind.Name x) rest
+
+abbrev pub passes_after : Option (List ℕ) → Bool
+passes_after none = false
+passes_after (some rest) = mentions STEPS false rest
+
+abbrev pub passes_steps : List ℕ → Bool
+passes_steps signature = has LENT_STEPS signature || passes_after (arrow 0 signature)
+
+-- `(T, Steps)`: the `T`.
+abbrev pub inner_of : List ℕ → Option (List ℕ)
+inner_of type = cond (not (begins PAREN type) || ltb (length type) 9) None
+  (cond (begins COMMA_STEPS (drop (length type - 8) type)) (Some (take (length type - 8 - 1) (drop 1 type))) None)
+
+abbrev pub beside_after : Option (List ℕ) → Option (List ℕ)
+beside_after none = None
+beside_after (some rest) = inner_of (skip text-Kind.Blank rest)
+
+abbrev pub beside_steps : List ℕ → Option (List ℕ)
+beside_steps signature = beside_after (arrow 0 signature)
+
+abbrev pub with_steps : List ℕ → List ℕ
+with_steps code = 40 ∷ (cond (eqb (length code) 0) UNIT code ++ STEPS_BEHIND)
 
 -- ---- proof files
 
@@ -424,3 +464,103 @@ abbrev pub refusals : List report-Lazy → ℕ
 refusals [] = 0
 refusals (report-Lazy.Refused i ∷ rest) = 1 + refusals rest
 refusals (_ ∷ rest) = refusals rest
+
+-- ---- loops
+
+-- The word stands here, and no name goes on behind it.
+abbrev pub whole : List ℕ → List ℕ → Bool
+whole word text = begins word text && not (starts text-Kind.Name (drop (length word) text))
+
+-- A loop at this place, if a word of one begins here.
+abbrev pub loop_here : ℕ → List ℕ → List steps-Loop
+loop_here at text = cond (whole FOR text) [ record { at = at; counted = true; } ]
+  (cond (whole WHILE text || whole LOOP text) [ record { at = at; counted = false; } ] [])
+
+-- `inside`: the byte before was one of a name.
+abbrev pub loops : Bool → ℕ → List ℕ → List steps-Loop
+loops inside at [] = []
+loops inside at (x ∷ rest) =
+  cond inside [] (loop_here at (x ∷ rest)) ++ loops (belongs text-Kind.Name x) (at + 1) rest
+
+-- How many brackets of a value are open after one more byte.
+abbrev pub nest : ℕ → ℕ → ℕ
+nest depth x = cond (eqb x 123 || eqb x 40) (depth + 1) (cond (eqb x 125 || eqb x 41) (depth - 1) depth)
+
+abbrev pub value_of : ℕ → List ℕ → List ℕ
+value_of depth [] = []
+value_of depth (x ∷ rest) = cond (eqb depth 0 && (eqb x 59 || (eqb x 125 || eqb x 41))) []
+  (x ∷ value_of (nest depth x) rest)
+
+-- The word ends with `-measure`.
+abbrev pub names_measure : List ℕ → Bool
+names_measure word = leb 8 (length word) && begins MEASURE (drop (length word - 8) word)
+
+-- The measure that a name gives, if a `=` follows it.
+abbrev pub measure_here : List ℕ → List ℕ → List steps-Measure
+measure_here word text = cond (names_measure word && begins EQUALS text)
+  [ record { name = word; value = value_of 0 (skip text-Kind.Blank (drop 1 text)); } ] []
+
+-- The first list: the name that is being passed.
+abbrev pub measures : List ℕ → List ℕ → List steps-Measure
+measures word [] = []
+measures word (x ∷ rest) = cond (belongs text-Kind.Name x) (measures (word ++ [ x ]) rest)
+  (measure_here word (skip text-Kind.Blank (x ∷ rest)) ++ measures [] rest)
+
+-- What follows the first `{` that no `(` and no `[` holds.
+abbrev pub body_of : ℕ → List ℕ → Option (List ℕ)
+body_of depth [] = None
+body_of depth (x ∷ rest) = cond (eqb depth 0 && eqb x 123) (Some rest) (body_of (deeper depth x) rest)
+
+-- `NAME.one();`
+abbrev pub counts_one : List ℕ → Bool
+counts_one text = ltb 4 (length text - length (skip text-Kind.Path text))
+  && (begins ONE (drop (length text - length (skip text-Kind.Path text) - 4) text) && begins CALLED (skip text-Kind.Path text))
+
+abbrev pub counts_body : Option (List ℕ) → Bool
+counts_body none = false
+counts_body (some rest) = counts_one (skip text-Kind.Space rest)
+
+abbrev pub counts_first : List ℕ → Bool
+counts_first text = counts_body (body_of 0 text)
+
+-- What stands behind the `;` that the text begins with.
+abbrev pub after_statement : List ℕ → Bool
+after_statement [] = false
+after_statement (x ∷ rest) = counts_one (skip text-Kind.Space rest)
+
+abbrev pub counts_let : List ℕ → Bool
+counts_let text = cond (not (begins LET_MUT text)) (counts_one text) (after_statement (skip text-Kind.InStatement text))
+
+abbrev pub counts_call : List ℕ → Bool
+counts_call body = counts_let (skip text-Kind.Space body)
+
+abbrev pub loses : List ℕ → Bool
+loses body = has FORGET body || has UNDROPPED body
+
+-- The word ends where `at` is.
+abbrev pub ends : List ℕ → ℕ → List ℕ → Bool
+ends word at text = leb (length word) at && begins word (drop (at - length word) text)
+
+abbrev pub call_at : List ℕ → ℕ → List ℕ → steps-Call
+call_at name at body = cond (not (begins name (drop at body)) || not (begins PAREN (drop (at + length name) body))) steps-Call.No
+  (cond (ends SELF_DOT at body || ends SELF_PATH at body) steps-Call.Own
+    (cond (ends PATH_MARK at body) steps-Call.Path
+      (cond (ends DOT at body) steps-Call.Dot
+        (cond ((ltb 0 at && starts text-Kind.Name (drop (at - 1) body)) || ends FN_HEAD at body) steps-Call.No steps-Call.Bare))))
+
+abbrev pub calls : steps-Call → Bool → Bool → Bool → Bool
+calls steps-Call.No is_method own named = false
+calls steps-Call.Bare is_method own named = not is_method
+calls steps-Call.Own is_method own named = is_method && own
+calls steps-Call.Dot is_method own named = is_method
+calls steps-Call.Path is_method own named = named
+
+abbrev pub steps : steps-Facts → steps-State
+steps facts = cond (not facts.loops && not facts.calls) steps-State.Once
+  (cond (facts.passes && facts.uncounted) steps-State.Missing
+    (cond facts.fast steps-State.Bounded
+      (cond (not facts.loops && facts.passes) steps-State.Passed
+        (cond facts.said steps-State.Unproved steps-State.Missing))))
+
+abbrev pub deep : Bool → Bool → Bool → steps-Deep
+deep recurses bounded said = cond (not recurses || bounded) steps-Deep.Fine (cond said steps-Deep.Words steps-Deep.Missing)

@@ -77,8 +77,8 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   also in a crate with `#![dialect(Rust)]`. The compiler checks this, so it needs no proof.
 - **`limited_to` can name the calls of Linux only**, such as `call_on "write" 2`. The Windows port has one call for all functions.
 - **Prove how the program uses the system.** A trait with contracts, as `Folders` in `rattle/scan` of the disk map: the proof then holds for
-  every answer of the disk. Or declare the system's function in an `unsafe extern "C"` block with a contract, as `rattle/listing` does on the branch
-  `windows-contracts` (`../diskmap-winapi`). The verdict takes it as an axiom and prints it. One false axiom makes the whole verdict worthless,
+  every answer of the disk. Or declare the system's function in an `unsafe extern "C"` block with a contract, as `rattle/listing` of the disk map
+  does. The verdict takes it as an axiom and prints it. One false axiom makes the whole verdict worthless,
   so test each one on the real system: a probe made 195,207 calls. Claim only what the vendor's documents promise.
   A raw pointer without a starred clause is taken as "touches nothing there": take a `&mut`.
 - **Forbid a made-up answer of the system with a sealed relation.** A function that passes a call on could return `None` and never ask: its contract
@@ -100,7 +100,9 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 ## Count steps
 
 A contract speaks of the result, not of the time. So a function with a loop returns how many rounds it made, as a `Steps` that exists only in the proof.
-The library is `rattle/steps` of the disk map, on its branch `proved-steps`: `../diskmap-steps/rattle/steps`. `rattle/bisect` beside it uses it.
+The library is `library/steps` of this skill. A crate has it as a crate beside its own, and depends on `//crates/steps`. `check new` puts it
+there as `../steps`, unless a folder of that name exists. For a crate that exists, copy the library's folder beside it. The disk map has
+the same library in `../diskmap/rattle/steps`, and `rattle/bisect` there uses it.
 
 ```rattle
 let mut steps = Steps::none();
@@ -112,14 +114,15 @@ for &item in items {
 (answer, steps)
 ```
 
-- **Begin each loop with `steps.one()`.** Nothing forces it: under `ensures fast { result.1 ≤ .. }` a loop that never counts is proved too.
-  Where the number is exact, write `≡`. It refuses the forgotten round.
+- **Begin each loop with `steps.one()`.** No proof forces it: under `ensures fast { result.1 ≤ .. }` a loop that never counts is proved
+  too. `check promises` does: in a function that hands `Steps` on, a loop that doesn't start with it is `MISSING`. Where the number is
+  exact, write `≡`. It refuses the forgotten round.
 - **Put the count into the loop's invariant.** For `while i < ..`: `now.steps ≡ now.i`. For `for &item in items`:
   `now.steps + length now.item-iterator ≡ length now.items.now`. For halving: `(now.high - now.low) * 2 ^ now.steps ≤ length now.items.now`.
   `known.none-steps.ensures.value` says that it starts at 0, and `ap (λ steps. 2 ^ steps) known.none-steps.ensures.value` that the power starts at 1.
 - **Give the smallest bound that is true.** The loop's measure gives one for nothing, and it can be useless: a search had `high - low`, which is a million
   rounds for a million items, and a scan had `2 ^ 32`. A slow search with the right answer passes until `fast` says log2.
-- **A function without a loop can be slow too.** If it calls one that has a loop, it passes the steps on.
+- **A function without a loop can be slow too.** If it calls one that has a loop, it passes the steps on: until then `promises` shows a gap.
 - **It is free.** `lower_bound` had the same 20 instructions with the count and without. A function with a call in its loop got 16 bytes more of stack.
 - **A call of `std` or of Windows counts as nothing.** `Vec::push` can copy the whole list. Say so, and measure.
 

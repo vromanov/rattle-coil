@@ -141,13 +141,6 @@ old = "&& !empty_clause(contract, i + 7) {"
 new = "{"
 
 [[bug]]
-name = "change_needs_no_word"
-meaning = "a function that changes its argument needs to say nothing"
-file = "src/source.rt"
-old = "        Returns::Nothing => !lends(signature) && has(contract, b\"ensures\"),"
-new = "        Returns::Nothing => has(contract, b\"ensures\"),"
-
-[[bug]]
 name = "only_false"
 meaning = "a bool is never tried with true"
 file = "src/source.rt"
@@ -195,3 +188,108 @@ meaning = "an unfolding line ends the declaration that is taken out"
 file = "src/cut.rt"
 old = " && !begins(line, b\"unfolding \")"
 new = ""
+
+[[bug]]
+name = "loop_is_not_seen"
+meaning = "the word loop is no loop"
+file = "src/steps.rt"
+old = " || whole(body, i, b\"loop\")"
+new = ""
+
+[[bug]]
+name = "forty_is_for"
+meaning = "a word that only begins with for is a loop"
+file = "src/steps.rt"
+old = " && !stands(text, at + word.len(), Kind::Name)"
+new = ""
+
+[[bug]]
+name = "value_cut_at_bracket"
+meaning = "a measure is printed only up to its first closing bracket"
+file = "src/steps.rt"
+old = "depth == 0 && (byte == 59"
+new = "(byte == 59"
+
+[[bug]]
+name = "invariant_is_a_measure"
+meaning = "each field of a record counts as a measure"
+file = "src/steps.rt"
+old = "names_measure(&record[from..i]) && "
+new = ""
+
+[[bug]]
+name = "loop_needs_no_count"
+meaning = "a loop whose body isn't found counts its rounds"
+old = "        None => return false,\n    };\n    counts_one("
+new = "        None => return true,\n    };\n    counts_one("
+file = "src/steps.rt"
+
+[[bug]]
+name = "count_anywhere"
+meaning = "a `one` that not every round reaches is enough"
+old = "end > 4 && begins(&text[end - 4..], b\".one\") && begins(&text[end..], b\"();\")"
+new = "has(text, b\".one();\")"
+file = "src/steps.rt"
+
+[[bug]]
+name = "recursion_needs_no_count"
+meaning = "a function that calls itself need not count its calls"
+old = "    if rest.len() == 0 {\n        return false;\n    }"
+new = "    if rest.len() == 0 {\n        return true;\n    }"
+file = "src/steps.rt"
+
+[[bug]]
+name = "forget_keeps_steps"
+meaning = "steps that are forgotten stay in the bound"
+old = "has(body, b\"forget(\") || has(body, b\"ManuallyDrop\")"
+new = "has(body, b\"ManuallyDrop\")"
+file = "src/steps.rt"
+
+[[bug]]
+name = "uncounted_is_bounded"
+meaning = "a bound holds although a loop doesn't count"
+old = "    if facts.passes && facts.uncounted {\n        return State::Missing;\n    }\n"
+new = ""
+file = "src/steps.rt"
+
+[[bug]]
+name = "caller_of_a_loop_is_once"
+meaning = "a function that calls a loop takes no time"
+old = "!facts.loops && !facts.calls"
+new = "!facts.loops"
+file = "src/steps.rt"
+
+[[bug]]
+name = "words_are_a_bound"
+meaning = "a comment bounds the steps"
+old = "{ State::Unproved } else"
+new = "{ State::Bounded } else"
+file = "src/steps.rt"
+
+[[bug]]
+name = "method_call_is_not_seen"
+meaning = "a method that is called on a value takes no time"
+old = "Call::Dot => is_method,"
+new = "Call::Dot => false,"
+file = "src/steps.rt"
+
+[[bug]]
+name = "longer_name_is_a_call"
+meaning = "a name that only ends like the function's is a call of it"
+old = "    if at > 0 && stands(body, at - 1, Kind::Name) || ends(body, at, b\"fn \") {"
+new = "    if ends(body, at, b\"fn \") {"
+file = "src/steps.rt"
+
+[[bug]]
+name = "nothing_to_say_is_missing"
+meaning = "a function with no result and nothing to change lacks an answer"
+old = "Answer::NoneToSay }"
+new = "Answer::Missing }"
+file = "src/source.rt"
+
+[[bug]]
+name = "lazy_counts_are_lost"
+meaning = "the lazy answer beside `Steps` doesn't give them"
+old = "append(&mut out, b\", Steps::none())\");"
+new = "append(&mut out, b\")\");"
+file = "src/source.rt"

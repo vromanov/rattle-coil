@@ -1,0 +1,324 @@
+//! What is known of the time that a function takes: which loops its body has, whether each counts its rounds, which calls
+//! take steps, which measures a record of the proofs gives, and what that makes of its promise about steps. The caller takes out the comments and the texts in quotes first.
+
+ghost { from native.List use drop };
+
+use crate::text::{append, begins, belongs, has, skip, stands, Kind};
+
+/// Whether `word` stands at `at`, and no name goes on behind it.
+fn whole(text: &[u8], at: usize, word: &[u8]) -> bool
+    requires { at ≤ length text.now }
+    ensures { result ≡ specs.whole word.now (drop at text.now) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    begins(&text[at..], word) && !stands(text, at + word.len(), Kind::Name)
+}
+
+/// A loop of a body: where its word stands, and whether it is a `for`.
+#[derive(Clone, Copy)]
+pub struct Loop {
+    pub at: usize,
+    pub counted: bool,
+}
+
+/// The loops of a body, in their order.
+/// Steps: a few for each byte.
+/// Memory: a place and a kind for each loop.
+pub fn loops(body: &[u8]) -> Vec<Loop>
+    ensures { result ≡ specs.loops false 0 body.now }
+{
+    let mut out = Vec::new();
+    let mut inside = false;
+    let mut i = 0;
+    while i < body.len() {
+        if !inside {
+            if whole(body, i, b"for") {
+                out.push(Loop { at: i, counted: true });
+            } else if whole(body, i, b"while") || whole(body, i, b"loop") {
+                out.push(Loop { at: i, counted: false });
+            }
+        }
+        inside = belongs(body[i], Kind::Name);
+        i += 1;
+    }
+    out
+}
+
+/// A measure of a record: the field's name, and what stands behind its `=`.
+#[derive(Drop)]
+pub struct Measure {
+    pub name: Vec<u8>,
+    pub value: Vec<u8>,
+}
+
+/// A field's value from `from` on: up to a `;`, or to a `}` or `)` that nothing in the value opened.
+/// Steps: one for each byte.
+/// Memory: the value.
+fn value(record: &[u8], from: usize) -> Vec<u8>
+    requires { from ≤ length record.now }
+    ensures { result ≡ specs.value_of 0 (drop from record.now) }
+{
+    let mut out = Vec::new();
+    let mut depth: usize = 0;
+    let mut i = from;
+    while i < record.len() {
+        let byte = record[i];
+        if depth == 0 && (byte == 59 || byte == 125 || byte == 41) {
+            return out;
+        }
+        if byte == 123 || byte == 40 {
+            depth += 1;
+        } else if byte == 125 || byte == 41 {
+            depth -= 1;
+        }
+        out.push(byte);
+        i += 1;
+    }
+    out
+}
+
+/// Whether a word is the name of a measure.
+fn names_measure(word: &[u8]) -> bool
+    ensures { result ≡ specs.names_measure word.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    word.len() >= 8 && begins(&word[word.len() - 8..], b"-measure")
+}
+
+/// The measures of a record: each name that ends with `-measure` and has a `=` behind it.
+/// Steps: at most one for each byte of the record at each of them.
+/// Memory: the names and the values.
+pub fn measures(record: &[u8]) -> Vec<Measure>
+    ensures { result ≡ specs.measures [] record.now }
+{
+    let mut out = Vec::new();
+    // Where the name that is being passed began.
+    let mut from = 0;
+    let mut i = 0;
+    while i < record.len() {
+        if !belongs(record[i], Kind::Name) {
+            let equals = skip(record, i, Kind::Blank);
+            if names_measure(&record[from..i]) && begins(&record[equals..], b"=") {
+                let mut name = Vec::new();
+                append(&mut name, &record[from..i]);
+                let start = skip(record, equals + 1, Kind::Blank);
+                out.push(Measure { name, value: value(record, start) });
+            }
+            from = i + 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The place behind the `{` that opens the body of the loop whose word stands at `at`: the first `{` from there on that
+/// no `(` and no `[` holds.
+/// Steps: one for each byte.
+fn loop_body(body: &[u8], at: usize) -> Option<usize>
+    requires { at ≤ length body.now }
+    ensures found {
+        (first : ℕ) → result ≡ Some first → (specs.body_of 0 (drop at body.now) ≡ Some (drop first body.now)) × (first ≤ length body.now)
+    }
+    ensures none { result ≡ None → specs.body_of 0 (drop at body.now) ≡ None }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut depth: usize = 0;
+    let mut i = at;
+    while i < body.len() {
+        let byte = body[i];
+        if depth == 0 && byte == 123 {
+            return Some(i + 1);
+        }
+        if byte == 40 || byte == 91 {
+            depth += 1;
+        } else if (byte == 41 || byte == 93) && depth > 0 {
+            depth -= 1;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Whether the text starts with `NAME.one();`.
+fn counts_one(text: &[u8]) -> bool
+    ensures { result ≡ specs.counts_one text.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let end = skip(text, 0, Kind::Path);
+    end > 4 && begins(&text[end - 4..], b".one") && begins(&text[end..], b"();")
+}
+
+/// Whether the body of the loop at `at` starts with `NAME.one();`, so that each round of it is counted.
+pub fn counts_first(body: &[u8], at: usize) -> bool
+    requires { at ≤ length body.now }
+    ensures { result ≡ specs.counts_first (drop at body.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let first = match loop_body(body, at) {
+        Some(it) => it,
+        None => return false,
+    };
+    counts_one(&body[skip(body, first, Kind::Space)..])
+}
+
+/// Whether the body of a function starts with `NAME.one();`, so that each of its calls of itself is counted. A `let mut`
+/// can stand before it, as `let mut steps = Steps::none();`.
+pub fn counts_call(body: &[u8]) -> bool
+    ensures { result ≡ specs.counts_call body.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let text = &body[skip(body, 0, Kind::Space)..];
+    if !begins(text, b"let mut ") {
+        return counts_one(text);
+    }
+    let rest = &text[skip(text, 0, Kind::InStatement)..];
+    if rest.len() == 0 {
+        return false;
+    }
+    let after = &rest[1..];
+    counts_one(&after[skip(after, 0, Kind::Space)..])
+}
+
+/// Whether the body can let a `Steps` go, so that a bound leaves them out: they have no `Drop`, and only these lose one.
+pub fn loses(body: &[u8]) -> bool
+    ensures { result ≡ specs.loses body.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    has(body, b"forget(") || has(body, b"ManuallyDrop")
+}
+
+/// How a name is called at a place.
+#[derive(Clone, Copy)]
+pub enum Call {
+    /// No call of this name stands there.
+    No,
+    /// `name(`
+    Bare,
+    /// `self.name(` or `Self::name(`
+    Own,
+    /// `.name(` on something else, whose type isn't known.
+    Dot,
+    /// `what::name(`
+    Path,
+}
+
+/// Whether `word` ends where `at` is.
+fn ends(body: &[u8], at: usize, word: &[u8]) -> bool
+    requires { at ≤ length body.now }
+    ensures { result ≡ specs.ends word.now at body.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    word.len() <= at && begins(&body[at - word.len()..], word)
+}
+
+pub fn call_at(body: &[u8], at: usize, name: &[u8]) -> Call
+    requires { at ≤ length body.now }
+    ensures { result ≡ specs.call_at name.now at body.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if !begins(&body[at..], name) || !begins(&body[at + name.len()..], b"(") {
+        return Call::No;
+    }
+    if ends(body, at, b"self.") || ends(body, at, b"Self::") {
+        return Call::Own;
+    }
+    if ends(body, at, b"::") {
+        return Call::Path;
+    }
+    if ends(body, at, b".") {
+        return Call::Dot;
+    }
+    // A longer name ends so, or it is the head of a function inside the body.
+    if at > 0 && stands(body, at - 1, Kind::Name) || ends(body, at, b"fn ") {
+        return Call::No;
+    }
+    Call::Bare
+}
+
+/// Whether such a call can be one of a function. `own`: it is a method of the caller's own type. `named`: the path before
+/// the name is the function's type, or a module of the crate.
+pub fn calls(call: Call, is_method: bool, own: bool, named: bool) -> bool
+    ensures { result ≡ specs.calls call is_method own named }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    match call {
+        Call::No => false,
+        Call::Bare => !is_method,
+        Call::Own => is_method && own,
+        // The type isn't known, so a method of the crate with this name can be the one.
+        Call::Dot => is_method,
+        Call::Path => named,
+    }
+}
+
+/// What is known of the time that a function takes.
+#[derive(Clone, Copy)]
+pub struct Facts {
+    /// It has a loop, or calls itself.
+    pub loops: bool,
+    /// It calls a function of its crate that takes steps.
+    pub calls: bool,
+    /// It has an `ensures fast`.
+    pub fast: bool,
+    /// It hands `Steps` to its caller.
+    pub passes: bool,
+    /// Some of its work isn't in those `Steps`: a loop doesn't count, a callee gives none, or some are let go.
+    pub uncounted: bool,
+    /// A line `/// Steps:`.
+    pub said: bool,
+}
+
+/// What the column of the steps says. The last two are gaps.
+#[derive(Clone, Copy)]
+pub enum State {
+    /// No loop, and no call of the crate that takes long.
+    Once,
+    /// A clause bounds them.
+    Bounded,
+    /// It has no loop of its own, and hands the callee's `Steps` on.
+    Passed,
+    /// Only a comment bounds them.
+    Unproved,
+    Missing,
+}
+
+pub fn steps(facts: Facts) -> State
+    ensures { result ≡ specs.steps facts }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if !facts.loops && !facts.calls {
+        return State::Once;
+    }
+    if facts.passes && facts.uncounted {
+        return State::Missing;
+    }
+    if facts.fast {
+        return State::Bounded;
+    }
+    if !facts.loops && facts.passes {
+        return State::Passed;
+    }
+    if facts.said { State::Unproved } else { State::Missing }
+}
+
+/// What a function that may call itself says of how deep it goes.
+#[derive(Clone, Copy)]
+pub enum Deep {
+    /// It doesn't call itself, or a proved bound holds.
+    Fine,
+    /// Only a comment bounds it.
+    Words,
+    Missing,
+}
+
+/// `clause`: an `ensures depth`. `sized`: a size in the proofs, which `build` checks only for a total function in a
+/// proved module. `said`: a line `/// Depth:`.
+pub fn deep(recurses: bool, clause: bool, sized: bool, total: bool, proved: bool, said: bool) -> Deep
+    ensures { result ≡ specs.deep recurses (clause || sized && total && proved) said }
+    spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if !recurses || clause || sized && total && proved {
+        return Deep::Fine;
+    }
+    if said { Deep::Words } else { Deep::Missing }
+}

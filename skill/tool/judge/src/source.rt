@@ -4,7 +4,7 @@
 ghost { from native.List use drop, take };
 
 use crate::report::is_blank;
-use crate::text::{append, begins, has, skip, Kind};
+use crate::text::{append, begins, belongs, has, skip, stands, Kind};
 
 /// Whether `byte` stands alone on the line, after exactly `indent` spaces or tabs.
 /// Steps: one for each byte of the line.
@@ -34,7 +34,7 @@ pub fn first_alone(lines: &[Vec<u8>], indent: usize, byte: u8) -> Option<usize>
 
 /// Where the text after the first `->` begins, of those that no `(` and no `[` holds.
 /// Steps: one for each byte.
-fn arrow(signature: &[u8]) -> Option<usize>
+pub fn arrow(signature: &[u8]) -> Option<usize>
     ensures found {
         (at : ℕ) → result ≡ Some at → (specs.arrow 0 signature.now ≡ Some (drop at signature.now)) × (at ≤ length signature.now)
     }
@@ -94,8 +94,40 @@ pub enum Returns {
     Many,
     /// `Result<(), E>`: it gives back only that it is done.
     Done,
+    /// `Steps` alone.
+    Counter,
     /// A type that no lazy answer is made for.
     Other,
+}
+
+/// The type that stands from `from` on.
+pub fn kind_of(text: &[u8], from: usize) -> Returns
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.type_of (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if begins(&text[from..], b"()") {
+        return Returns::Nothing;
+    }
+    if is_last(text, from, b"bool") {
+        return Returns::Truth;
+    }
+    if is_number(text, from) {
+        return Returns::Number;
+    }
+    if is_last(text, from, b"Steps") {
+        return Returns::Counter;
+    }
+    if begins(&text[from..], b"Option<") {
+        return Returns::Maybe;
+    }
+    if begins(&text[from..], b"Vec<") {
+        return Returns::Many;
+    }
+    if begins(&text[from..], b"Result<(),") {
+        return Returns::Done;
+    }
+    Returns::Other
 }
 
 /// Reads the type from a signature: the head of a function, up to its first clause.
@@ -107,26 +139,78 @@ pub fn returns(signature: &[u8]) -> Returns
         Some(it) => it,
         None => return Returns::Nothing,
     };
+    kind_of(signature, skip(signature, after, Kind::Blank))
+}
+
+/// Whether `word` is somewhere in the text as a whole word.
+/// Steps: at most one for each byte of `word` at each place.
+pub fn mentions(text: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.mentions word.now false text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut inside = false;
+    let mut i = 0;
+    while i < text.len() {
+        if !inside && begins(&text[i..], word) && !stands(text, i + word.len(), Kind::Name) {
+            return true;
+        }
+        inside = belongs(text[i], Kind::Name);
+        i += 1;
+    }
+    false
+}
+
+/// Whether the function hands `Steps` to its caller: in its result, or in a `&mut` that it was given.
+pub fn passes(signature: &[u8]) -> bool
+    ensures { result ≡ specs.passes_steps signature.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if has(signature, b"&mut Steps") {
+        return true;
+    }
+    match arrow(signature) {
+        Some(at) => mentions(&signature[at..], b"Steps"),
+        None => false,
+    }
+}
+
+/// The `T` of a result `(T, Steps)`.
+/// Memory: its text.
+pub fn beside_steps(signature: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.beside_steps signature.now }
+{
+    let after = match arrow(signature) {
+        Some(it) => it,
+        None => return None,
+    };
     let at = skip(signature, after, Kind::Blank);
-    if begins(&signature[at..], b"()") {
-        return Returns::Nothing;
+    let written = &signature[at..];
+    if !begins(written, b"(") || written.len() < 9 {
+        return None;
     }
-    if is_last(signature, at, b"bool") {
-        return Returns::Truth;
+    let end = written.len() - 8;
+    if !begins(&written[end..], b", Steps)") {
+        return None;
     }
-    if is_number(signature, at) {
-        return Returns::Number;
+    let mut inner = Vec::new();
+    append(&mut inner, &written[1..end]);
+    Some(inner)
+}
+
+/// The code of a lazy answer of a result `(T, Steps)`, from the answer for `T`: nothing was counted.
+/// Memory: the code.
+pub fn with_steps(code: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.with_steps code.now }
+{
+    let mut out = Vec::new();
+    out.push(40);
+    if code.len() == 0 {
+        append(&mut out, b"()");
+    } else {
+        append(&mut out, code);
     }
-    if begins(&signature[at..], b"Option<") {
-        return Returns::Maybe;
-    }
-    if begins(&signature[at..], b"Vec<") {
-        return Returns::Many;
-    }
-    if begins(&signature[at..], b"Result<(),") {
-        return Returns::Done;
-    }
-    Returns::Other
+    append(&mut out, b", Steps::none())");
+    out
 }
 
 /// An answer that doesn't look at what it was given.
@@ -138,6 +222,7 @@ pub enum Body {
     Zero,
     NoItems,
     Success,
+    NoSteps,
     /// An empty body: it changes nothing.
     Nothing,
 }
@@ -158,6 +243,7 @@ pub fn bodies(returns: Returns) -> Vec<Body>
         Returns::Maybe => out.push(Body::Absent),
         Returns::Many => out.push(Body::NoItems),
         Returns::Done => out.push(Body::Success),
+        Returns::Counter => out.push(Body::NoSteps),
         Returns::Other => {}
     }
     out
@@ -176,6 +262,7 @@ pub fn code_of(body: Body) -> Vec<u8>
         Body::Zero => append(&mut out, b"0"),
         Body::NoItems => append(&mut out, b"Vec::new()"),
         Body::Success => append(&mut out, b"Ok(())"),
+        Body::NoSteps => append(&mut out, b"Steps::none()"),
         Body::Nothing => {}
     }
     out
@@ -270,17 +357,27 @@ pub fn says(contract: &[u8]) -> bool
     false
 }
 
-/// Whether a function says its answer. `ensures { ⊤ }` says one only for a function that has none to say:
-/// it gives nothing back and is lent nothing to change.
-pub fn answers(signature: &[u8], contract: &[u8]) -> bool
+/// What a function says of its answer.
+#[derive(Clone, Copy)]
+pub enum Answer {
+    Said,
+    /// It gives nothing back and is lent nothing to change, so it has no answer to say.
+    NoneToSay,
+    Missing,
+}
+
+/// `ensures { ⊤ }` says nothing.
+pub fn answers(signature: &[u8], contract: &[u8]) -> Answer
     ensures { result ≡ specs.answers signature.now contract.now }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     if says(contract) {
-        return true;
+        return Answer::Said;
     }
     match returns(signature) {
-        Returns::Nothing => !lends(signature) && has(contract, b"ensures"),
-        _ => false,
+        Returns::Nothing => {
+            if lends(signature) { Answer::Missing } else { Answer::NoneToSay }
+        }
+        _ => Answer::Missing,
     }
 }

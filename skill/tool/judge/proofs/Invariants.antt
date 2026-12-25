@@ -5,16 +5,18 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-first_goal-given,
   report-tally-given, text-append-given, text-begins-given, text-has-given, text-replace_once-given, text-skip-given,
   report-lazy_tally-given, report-other_error-given, source-arrow-given, source-first_alone-given, source-join-given,
-  source-lends-given, source-says-given, cut-cut-given, cut-unimport-given,
+  source-lends-given, source-says-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
+  steps-value-given, steps-loop_body-given, source-mentions-given,
   toml-quoted-given, toml-read-given
 from Rattle.judge.crate.proofs.Tomls use with_front
 from Rattle.judge.specs use any_has, arrow, begins, by_other_code, choose, cut, first_alone, first_goal, has, holes, joined,
-  largest, lends, missed, other_error, places, quoted, refusals, says, skip, unimport, Reads
+  largest, lends, loops, measures, missed, other_error, places, quoted, refusals, says, skip, unimport, value_of, body_of, mentions,
+  Reads
 from Rattle.judge.types use toml-Item
-from native.List use drop, length
+from native.List use drop, length, take
 from native.Bool use ltb
 from std.Bool use cond, false, true
-from std.List use List, ◌++◌
+from std.List use List, [], ◌++◌
 from std.Path use ◌≡◌
 
 -- Each loop keeps this: what the notion says of the rest of the text gives what it says of the whole text.
@@ -178,4 +180,45 @@ report-lazy_tally = record {
     × (now.holes + holes (drop now.i now.verdicts.now) ≡ holes now.verdicts.now)
     × (now.refused + refusals (drop now.i now.verdicts.now) ≡ refusals now.verdicts.now);
   loop-i-measure = λ now. length now.verdicts - now.i;
+}
+
+abbrev pub steps-loops {𝓁} : steps-loops-given {𝓁, _}
+steps-loops = record {
+  loop-i = λ now.
+    (now.i ≤ length now.body.now)
+    × (now.out ++ loops now.inside now.i (drop now.i now.body.now) ≡ loops false 0 now.body.now);
+  loop-i-measure = λ now. length now.body - now.i;
+}
+
+abbrev pub steps-value {𝓁} : steps-value-given {𝓁, _}
+steps-value = record {
+  loop-i = λ now.
+    (now.args.from ≤ now.i) × (now.i ≤ length now.record.now) × (now.depth ≤ now.i)
+    × (now.out ++ value_of now.depth (drop now.i now.record.now) ≡ value_of 0 (drop now.args.from now.record.now));
+  loop-i-measure = λ now. length now.record - now.i;
+}
+
+abbrev pub steps-measures {𝓁} : steps-measures-given {𝓁, _}
+steps-measures = record {
+  loop-i = λ now.
+    (now.from ≤ now.i) × (now.i ≤ length now.record.now)
+    × (now.out ++ measures (take (now.i - now.from) (drop now.from now.record.now)) (drop now.i now.record.now)
+      ≡ measures [] now.record.now);
+  loop-i-measure = λ now. length now.record - now.i;
+}
+
+abbrev pub steps-loop_body {𝓁} : steps-loop_body-given {𝓁, _}
+steps-loop_body = record {
+  loop-i = λ now.
+    (now.args.at ≤ now.i) × (now.i ≤ length now.body.now) × (now.depth ≤ now.i)
+    × (body_of now.depth (drop now.i now.body.now) ≡ body_of 0 (drop now.args.at now.body.now));
+  loop-i-measure = λ now. length now.body - now.i;
+}
+
+abbrev pub source-mentions {𝓁} : source-mentions-given {𝓁, _}
+source-mentions = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now)
+    × (mentions now.word.now now.inside (drop now.i now.text.now) ≡ mentions now.word.now false now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
 }

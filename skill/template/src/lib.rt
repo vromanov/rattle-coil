@@ -2,8 +2,11 @@
 #![total]
 
 //! Replace this crate. It shows a type with an invariant, a loop, a change in place and a counted number of steps.
+//! `Steps` exists only in the proof. It comes from the library `steps` beside this crate.
 
 ghost { from native.List use get_elem? as item_at, set };
+
+use steps::Steps;
 
 /// The newest numbers. The ghost fields are true of every value, so every function here has to keep them.
 #[derive(Drop)]
@@ -43,24 +46,21 @@ impl Recent {
     }
 }
 
-/// Where a number is first, and how many items the search looked at.
-pub struct Found {
-    pub index: Option<usize>,
-    pub looks: usize,
-}
-
-pub fn find(items: &[u32], number: u32) -> Found
-    ensures hit { (i : ℕ) → result.index ≡ Some i → item_at items.now i ≡ Some number }
-    ensures miss { (i : ℕ) → result.index ≡ None → item_at items.now i ≡ Some number → ⊥ }
-    ensures fast { result.looks ≤ length items.now }
+/// Where a number is first, and the steps that the search took.
+pub fn find(items: &[u32], number: u32) -> (Option<usize>, Steps)
+    ensures hit { (i : ℕ) → result.0 ≡ Some i → item_at items.now i ≡ Some number }
+    ensures miss { (i : ℕ) → result.0 ≡ None → item_at items.now i ≡ Some number → ⊥ }
+    ensures fast { result.1 ≤ length items.now }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
+    let mut steps = Steps::none();
     let mut i = 0;
     while i < items.len() {
+        steps.one();
         if items[i] == number {
-            return Found { index: Some(i), looks: i + 1 };
+            return (Some(i), steps);
         }
         i += 1;
     }
-    Found { index: None, looks: i }
+    (None, steps)
 }

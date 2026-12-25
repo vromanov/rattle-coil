@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Lazy
 pub mod Reports
+pub mod Steps
 pub mod Texts
 pub mod Tomls
 
@@ -10,17 +11,18 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.judge.crate.proofs.Texts use begins_fits, has_next, nothing_left, places_next, something_left, too_long
 from Rattle.judge.crate.proofs.Reports use no_error_lost
-from Rattle.judge.crate.needs use cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal,
+from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal,
   report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal,
   text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal, toml-read-loop-i-preserved-goal,
   toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal
 from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, front_is_taken, many_lines, pair_is
+from Rattle.judge.crate.proofs.Steps use part_grows
 from Rattle.judge.crate.proofs.Lazy use says_next, unimport_other, unimport_word
 from std.Bool use false, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.judge.specs use begins, choose, front, over, pair_of, rest_after, skip, step, table, Reads
+from Rattle.judge.specs use begins, choose, front, over, pair_of, measures, rest_after, skip, step, table, Reads
 from Rattle.judge.types use text-Kind, toml-Item
 from native.List use drop, drop-drop, drop-length, drop-take, get_elem?, length, length-drop, take, elements, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -184,4 +186,30 @@ cut-unimport-loop-i-preserved known =
           grind (default_tactic, one, piece, again, way.owns.ensures.value, other.if-owns.is, other.append.ensures.value,
             known.skip-end.ensures.passed)
       ]
+  ]
+
+-- ---- loops
+
+pub steps-measures-loop-i-preserved {𝓁} : steps-measures-loop-i-preserved-goal {𝓁}
+steps-measures-loop-i-preserved known =
+  let text = known.args.record.now in
+  let i = known.loop-i.i in
+  let from = known.loop-i.from in
+  let byte = known.element-record.value in
+  let here : drop i text ≡ byte ∷ drop (i + 1) text = drop_next text i known.element-record.is in
+  elim known.if-not-belongs.branch [
+    | inl way ↦
+      let word : way.index.result.now ≡ take (i - from) (drop from text) =
+        way.index.ensures.value ∙ drop-take from i text in
+      elim way.after-if-names_measure.branch [
+        | inl named ↦
+          let name : named.borrow-append.new ≡ take (i - from) (drop from text) =
+            grind only (named.append.ensures.value, named.new-name.ensures.value,
+              named.index-then-begins.ensures.value, drop-take from i text) in
+          grind (default_tactic, here, word, name)
+        | inr none ↦ grind (default_tactic, here, word)
+      ]
+    | inr way ↦
+      let grows = part_grows text from i byte (grind only known.loop-i.invariant) known.element-record.is in
+      grind (default_tactic, here, grows)
   ]

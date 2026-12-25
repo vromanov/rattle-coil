@@ -13,11 +13,13 @@
 //! For `lazy` both take the names of functions behind these words.
 
 mod audit;
+mod calls;
 mod crates;
 mod files;
 mod lazy;
 mod library;
 mod outcome;
+mod rounds;
 
 use files::{fail, say};
 
