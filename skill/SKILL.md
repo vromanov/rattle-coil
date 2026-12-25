@@ -56,6 +56,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
    "The proof doesn't fit" can hide a hole: show that the promise itself forbids the bug.
+   A bug that adds a loop, or that breaks an `omega` inside an answer, is refused that way, so look whether `ensures fast` forbids it.
    Run `lazy` until it finds no hole: it asks of each contract whether it [forbids a lazy answer](references/practices.md#how-to-state-a-promise).
    Model the function and its bugs in a few lines of Python, and test them against the contract on all small inputs.
 6. Run the real code on all small inputs, count its steps, and look at the worst. Then add that shape to the crate's

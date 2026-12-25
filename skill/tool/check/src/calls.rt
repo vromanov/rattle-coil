@@ -2,10 +2,13 @@
 //! function, is decided in `judge`.
 
 use crate::audit::{body_of, calls_itself, head, split, without_comment};
-use crate::files::{first_word, in_word, read, sorted};
+use crate::crates::depended_on;
+use crate::files::{first_word, folder_of, has_word, in_word, is_file, read, sorted};
 use crate::lazy::{module_of, owner_of};
 use crate::rounds::without_texts;
-use judge::{source, steps};
+use crate::traits;
+use judge::source;
+use judge::steps::{self, Call};
 
 /// A function of the crate, as a call of it has to find it.
 pub struct Callable {
@@ -27,6 +30,22 @@ pub struct Callable {
     /// It has a loop, calls itself, or calls one that takes steps.
     takes: bool,
     body: String,
+    /// The folder of its crate, its crate's name beside the one that is read, and the crates that its crate depends on.
+    folder: String,
+    krate: String,
+    deps: Vec<String>,
+    /// Each `use` of its file.
+    uses: Vec<(String, String)>,
+}
+
+/// A call of a function that takes steps.
+pub struct Called {
+    /// As it is written, without its `(`.
+    pub written: String,
+    /// It hands its `Steps` on.
+    pub passes: bool,
+    /// The crate beside, or nothing for the caller's own.
+    pub krate: String,
 }
 
 /// The body without `::<...>`, behind which a call's `(` would not be seen.
@@ -68,12 +87,14 @@ fn type_and_trait(owner: &str) -> (&str, &str) {
 }
 
 #[unconfined]
-fn read_file(folder: &str, file: &str, found: &mut Vec<Callable>) {
+fn read_file(folder: &str, krate: &str, file: &str, found: &mut Vec<Callable>) {
     let text = read(file);
     let lines: Vec<&str> = text.lines().collect();
     let code: Vec<&str> = lines.iter().map(|line| without_comment(line).trim_end()).collect();
     let module = module_of(&file[folder.len() + 1..]);
     let last = module.trim_end_matches('-').rsplit('-').next().unwrap_or("");
+    let used = traits::uses(&code);
+    let deps = depended_on(folder);
     for at in 0..lines.len() {
         let Some((indent, short)) = head(lines[at]) else {
             continue;
@@ -102,6 +123,10 @@ fn read_file(folder: &str, file: &str, found: &mut Vec<Callable>) {
             is_counter: kind == "Steps" && of_trait.is_empty(),
             takes,
             body,
+            folder: String::from(folder),
+            krate: String::from(krate),
+            deps: deps.clone(),
+            uses: used.clone(),
         });
     }
 }
@@ -118,13 +143,44 @@ fn is_named(what: &str, callee: &Callable) -> bool {
     }
 }
 
-/// The calls in the caller's body of others that take steps: each as it is written, and whether it hands its `Steps` on.
+/// Whether the caller's file brings something of the crate, and with `name`, that.
 #[unconfined]
-pub fn calls(caller: &Callable, all: &[Callable]) -> Vec<(String, bool)> {
+fn brings(caller: &Callable, krate: &str, name: &str) -> bool {
+    caller.uses.iter().any(|(root, used)| root == krate && (name.is_empty() || used.contains('*') || has_word(used, name)))
+}
+
+/// Whether a call that is written so can lead into the crate beside. `what`: the path's last word, `root` its first.
+#[unconfined]
+fn reaches(caller: &Callable, callee: &Callable, call: Call, root: &str, what: &str) -> bool {
+    let krate = callee.krate.as_str();
+    match call {
+        Call::Bare => brings(caller, krate, &callee.short),
+        // The type of the value isn't known.
+        Call::Dot => brings(caller, krate, ""),
+        Call::Path if callee.is_method => {
+            (root == krate || brings(caller, krate, what)) && (what == callee.owner || what == callee.of_trait)
+        }
+        Call::Path => {
+            let module = if callee.module.is_empty() { krate } else { callee.module.as_str() };
+            what == module && (root == krate || brings(caller, krate, what))
+        }
+        Call::No | Call::Own => false,
+    }
+}
+
+/// The calls in the caller's body of others that take steps and count for it.
+#[unconfined]
+pub fn calls(caller: &Callable, all: &[Callable]) -> Vec<Called> {
     let body = caller.body.as_str();
-    let mut found: Vec<(String, bool)> = Vec::new();
-    // A call of itself is a recursion, which is read apart.
-    for callee in all.iter().filter(|it| it.takes && !(it.file == caller.file && it.at == caller.at)) {
+    let mut found: Vec<Called> = Vec::new();
+    for callee in all {
+        let same = callee.folder == caller.folder;
+        let depends = !same && caller.deps.iter().any(|it| *it == callee.krate);
+        // A call of itself is a recursion, which is read apart.
+        let is_itself = same && callee.file == caller.file && callee.at == caller.at;
+        if is_itself || !steps::follows(callee.takes, same, depends, callee.passes) {
+            continue;
+        }
         for (at, _) in body.match_indices(callee.short.as_str()) {
             let bytes = body.as_bytes();
             if at > bytes.len() {
@@ -132,29 +188,48 @@ pub fn calls(caller: &Callable, all: &[Callable]) -> Vec<(String, bool)> {
             }
             let call = steps::call_at(bytes, at, callee.short.as_bytes());
             let before = &body[..at];
+            let start = before.trim_end_matches(|letter: char| in_word(letter) || letter == ':' || letter == '.').len();
             let path = before.strip_suffix("::").unwrap_or("");
             let what = path.rsplit(|letter| !in_word(letter)).next().unwrap_or("");
-            let is_own = !callee.owner.is_empty() && caller.owner == callee.owner;
-            if !steps::calls(call, callee.is_method, is_own, is_named(what, callee)) {
+            let is_own = same && !callee.owner.is_empty() && caller.owner == callee.owner;
+            let fits = if same {
+                steps::calls(call, callee.is_method, is_own, is_named(what, callee))
+            } else {
+                steps::calls(call, callee.is_method, is_own, true)
+                    && reaches(caller, callee, call, first_word(&body[start..at]), what)
+            };
+            if !fits {
                 continue;
             }
-            let start = before.trim_end_matches(|letter: char| in_word(letter) || letter == ':' || letter == '.').len();
             let written = String::from(&body[start..at + callee.short.len()]);
-            match found.iter_mut().find(|(known, _)| *known == written) {
-                Some((_, passes)) => *passes = *passes && callee.passes,
-                None => found.push((written, callee.passes)),
+            let krate = if same { String::new() } else { callee.krate.clone() };
+            match found.iter_mut().find(|known| known.written == written) {
+                Some(known) => known.passes = known.passes && callee.passes,
+                None => found.push(Called { written, passes: callee.passes, krate }),
             }
         }
     }
     found
 }
 
-/// Every function of the crate.
+/// Every function of the crate, and of each crate that is found beside it and below it.
 #[unconfined]
 pub fn functions(folder: &str) -> Vec<Callable> {
     let mut found = Vec::new();
-    for file in sorted(&format!("{folder}/src")).iter().filter(|file| file.ends_with(".rt")) {
-        read_file(folder, file, &mut found);
+    let mut folders = vec![(String::from(folder), String::new())];
+    let mut next = 0;
+    while next < folders.len() {
+        let (source, krate) = folders[next].clone();
+        for file in sorted(&format!("{source}/src")).iter().filter(|file| file.ends_with(".rt")) {
+            read_file(&source, &krate, file, &mut found);
+        }
+        for other in depended_on(&source) {
+            let beside = format!("{}/{other}", folder_of(folder));
+            if is_file(&format!("{beside}/BUILD.bazel")) && !folders.iter().any(|(known, _)| *known == beside) {
+                folders.push((beside, other));
+            }
+        }
+        next += 1;
     }
     loop {
         let more: Vec<usize> = (0..found.len()).filter(|&i| !found[i].takes && !calls(&found[i], &found).is_empty()).collect();

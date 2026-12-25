@@ -391,3 +391,66 @@ meaning = "what nothing compares is shown as the same"
 old = "b\"not compared, the system layer: \""
 new = "b\"same: \""
 file = "src/verdict.rt"
+
+[[bug]]
+name = "own_method_takes_a_trait_clauses"
+meaning = "a method of an impl without a trait gets the clauses of a trait"
+old = "    if !of_trait {\n        return Stands::Header;\n    }\n"
+new = ""
+file = "src/source.rt"
+
+[[bug]]
+name = "other_trait_takes_the_clauses"
+meaning = "a method of a trait that the crate doesn't declare gets clauses"
+old = "if declared && is_local {"
+new = "if is_local {"
+file = "src/source.rt"
+
+[[bug]]
+name = "same_name_elsewhere_is_ours"
+meaning = "a trait of the same name from a path or a `use` of elsewhere counts as this crate's"
+old = "if declared && is_local {"
+new = "if declared {"
+file = "src/source.rt"
+
+[[bug]]
+name = "trait_of_another_crate_is_a_gap"
+meaning = "a row whose contract isn't read is judged by its header"
+old = "return if says { Stands::Header } else { Stands::Elsewhere };"
+new = "return Stands::Header;"
+file = "src/source.rt"
+
+[[bug]]
+name = "longer_word_is_crate"
+meaning = "a crate whose name begins with `self` is this one"
+old = "text.len() == word.len() && begins(text, word)"
+new = "begins(text, word)"
+file = "src/source.rt"
+
+[[bug]]
+name = "neighbour_trait_is_not_read"
+meaning = "a trait that stands beside the crate gives no clauses"
+old = "            return Stands::Trait;\n        }\n"
+new = "            return Stands::Elsewhere;\n        }\n"
+file = "src/source.rt"
+
+[[bug]]
+name = "loop_of_a_neighbour_is_free"
+meaning = "a call of another crate's loop takes no time"
+old = "takes && (same || depends && !passes)"
+new = "takes && same"
+file = "src/steps.rt"
+
+[[bug]]
+name = "handed_on_steps_count_twice"
+meaning = "a neighbour's `Steps` that can't be lost are asked for again"
+old = "takes && (same || depends && !passes)"
+new = "takes && (same || depends)"
+file = "src/steps.rt"
+
+[[bug]]
+name = "any_crate_can_be_called"
+meaning = "a function of a crate that the caller doesn't depend on counts"
+old = "takes && (same || depends && !passes)"
+new = "takes && (same || !passes)"
+file = "src/steps.rt"

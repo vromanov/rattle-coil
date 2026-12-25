@@ -39,12 +39,17 @@ A `-` under `answer` means that the function gives no result and can change noth
 - Under a gap, `measure:` lines show what `proofs/` and each `for` give. A measure bounds the rounds of its own loop alone, and only
   once `build` passed: nested loops multiply. `high - low` proves a linear bound, so it proves no "log2". Start the bound from them.
 
+A method in an `impl Trait for Type` is judged by the trait's clauses beside its own, and its row says so. The trait is read from this
+crate, or from the one beside it that the rule names as `//crates/NAME`. Where that crate isn't found and the method states no clause,
+the row says `trait`: it is neither a gap nor a promise. A loop that doesn't count its rounds is a gap there too.
+
 What `promises` doesn't see:
 
-- **Calls into another crate.** Its source isn't read. A callee that returns `Steps` can't be lost, since they have no `Drop`. One that
-  has a loop and returns none looks like no work: run `promises` on that crate too.
+- **A crate that isn't beside this one**, and the standard library. The crates beside are read: a call of their function that takes
+  steps and returns no `Steps` is a gap. One that returns them can't be lost, since they have no `Drop`.
 - A function that is passed as a value, a call through a generic whose name is longer than one letter, and the work of `std` and Windows.
-- The type before `.name(`. A call of `Vec::len` is taken for a call of the crate's own `len` with a loop: rename yours.
+- The type before `.name(`. A call of `Vec::len` is taken for a call of the crate's own `len` with a loop, or for that of a crate
+  beside that this file `use`s: rename yours.
 - `Steps` that are kept in a struct's field. A function that returns the struct isn't seen as handing them on.
 - Whether a bound says much. `ensures fast { result.1 ≤ 2 ^ 64 }` is true and useless: a person reads the bound.
 

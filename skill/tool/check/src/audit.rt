@@ -1,11 +1,12 @@
 //! Which functions say their answer, their steps, and what they take and touch. It reads the text and proves nothing.
 
-use crate::calls::{self, Callable};
-use crate::crates::rule_name;
-use crate::files::{cut, first_word, has_word, in_word, is_file, pad, read, sorted};
-use crate::lazy::{is_unproved, module_of, owner_of};
+use crate::calls::{self, Callable, Called};
+use crate::crates::{depended_on, rule_name};
+use crate::files::{cut, first_word, folder_of, has_word, in_word, is_file, pad, read, sorted};
+use crate::lazy::{is_unproved, module_of, opening_of, owner_of, says_clause};
 use crate::rounds::{self, without_texts, Rounds};
-use judge::source::{self, Answer};
+use crate::traits::{self, Traits};
+use judge::source::{self, Answer, Stands};
 use judge::steps::{self, Deep, Facts, State};
 
 const MISSING: &str = "MISSING";
@@ -18,6 +19,10 @@ struct Crate {
     is_total: bool,
     proofs: Vec<Vec<Vec<u8>>>,
     functions: Vec<Callable>,
+    traits: Traits,
+    /// The crates that this one depends on, and the traits of each that is found beside it.
+    beside: Vec<String>,
+    neighbours: Vec<(String, Traits)>,
 }
 
 /// What a function adds to the end of the report.
@@ -204,16 +209,23 @@ pub fn body_of(lines: &[&str], at: usize, indent: &str) -> (usize, usize) {
     }
 }
 
+/// A call as a row names it.
+#[unconfined]
+fn named(call: &Called) -> String {
+    let written = &call.written;
+    if call.krate.is_empty() { format!("`{written}(`") } else { format!("`{written}(` of the crate `{}`", call.krate) }
+}
+
 /// Why the `Steps` that a function hands on aren't all that it takes.
 #[unconfined]
-fn left_out(body: &str, rounds: &Rounds, recurses: bool, called: &[(String, bool)]) -> Vec<String> {
+fn left_out(body: &str, rounds: &Rounds, recurses: bool, called: &[Called]) -> Vec<String> {
     let mut why: Vec<String> = rounds.uncounted.iter()
         .map(|head| format!("`{}` doesn't start with `steps.one()`: it isn't counted", cut(head, 60))).collect();
     if recurses && !steps::counts_call(body.as_bytes()) {
         why.push(String::from("it calls itself and doesn't start with `steps.one()`: a call isn't counted"));
     }
-    for (name, _) in called.iter().filter(|(_, passes)| !passes) {
-        why.push(format!("`{name}(` gives no `Steps`, so its time isn't in these"));
+    for call in called.iter().filter(|call| !call.passes) {
+        why.push(format!("{} gives no `Steps`, so its time isn't in these", named(call)));
     }
     if (rounds.has_loops || recurses || !called.is_empty()) && steps::loses(body.as_bytes()) {
         why.push(String::from("it lets `Steps` go (`forget`, `ManuallyDrop`), so a bound leaves them out"));
@@ -234,19 +246,39 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
         println!("  {}the edge: it does IO and promises nothing, so test it", pad(name, 20));
         return Sum::default();
     }
-    let said = |word: &str| above.iter().any(|line| line.starts_with(&format!("/// {word}:")));
     let recurses = calls_itself(name, &body);
-    let owner = if indent.is_empty() {
-        Some(String::new())
-    } else {
-        let code: Vec<&str> = lines.iter().map(|line| without_comment(line).trim_end()).collect();
-        owner_of(&code, at)
-    };
+    let code: Vec<&str> = lines.iter().map(|line| without_comment(line).trim_end()).collect();
+    let owner = if indent.is_empty() { Some(String::new()) } else { owner_of(&code, at) };
+    let opening_line = if indent.is_empty() { None } else { opening_of(&code, at) };
+    let written = opening_line.map_or("", traits::written);
+    let (from, of_trait) = traits::brought(written, &code, &known.traits);
     let full = format!("{}{}{name}", place.module, owner.unwrap_or(String::new()));
     let rounds = rounds::rounds(&body, &full, &known.proofs);
+    let header: Vec<&str> = lines[at..opening + 1].iter().map(|line| without_comment(line).trim()).collect();
+    let (signature, mut clauses) = split(header.join(" ").trim_end_matches([' ', '{', ';']));
+    let beside = known.beside.iter().any(|it| *it == from);
+    let home = if beside {
+        known.neighbours.iter().find(|(krate, _)| *krate == from).map(|(_, traits)| traits)
+    } else {
+        Some(&known.traits)
+    };
+    let declared = home.is_some_and(|traits| traits.names.iter().any(|it| it == of_trait));
+    let stands = source::stands_on(!written.is_empty(), from.as_bytes(), declared, beside, says_clause(&clauses));
+    // The method of this name of this trait, and no other.
+    let method = match (stands, home) {
+        (Stands::Trait, Some(traits)) => traits.methods.iter().find(|it| it.of_trait == of_trait && it.name == name),
+        _ => None,
+    };
+    let mut contract = contract;
+    let own_lines = above.len();
+    let mut above = above;
+    if let Some(method) = method {
+        clauses = format!("{} {clauses}", method.clauses);
+        contract = format!("{contract} {}", method.clauses);
+        above.extend(method.above.iter().map(|line| line.as_str()));
+    }
     let is_total = known.is_total || above.contains(&"#[total]");
-    let code: Vec<&str> = lines[at..opening + 1].iter().map(|line| without_comment(line).trim()).collect();
-    let (signature, clauses) = split(code.join(" ").trim_end_matches([' ', '{', ';']));
+    let said = |word: &str| above.iter().any(|line| line.starts_with(&format!("/// {word}:")));
     let own = known.functions.iter().find(|it| it.file == place.file && it.at == at);
     let called = own.map_or(Vec::new(), |own| calls::calls(own, &known.functions));
     let passes = own.is_some_and(|own| own.passes);
@@ -261,7 +293,7 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
         uncounted: !why.is_empty(),
         said: said("Steps"),
     });
-    let row = [
+    let mut row = [
         match source::answers(signature.as_bytes(), clauses.as_bytes()) {
             Answer::Said => "yes",
             Answer::NoneToSay => "-",
@@ -284,6 +316,12 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
             MISSING
         },
     ];
+    if let Stands::Elsewhere = stands {
+        // Its own loops have to be counted all the same: nothing else reads this body.
+        row[0] = "trait";
+        row[2] = if why.is_empty() { "trait" } else { MISSING };
+        row[3] = "trait";
+    }
     let mut gaps = row.iter().filter(|&&cell| cell == MISSING).count() + (row[2] == "unproved") as usize;
     let mut measures = 0;
 
@@ -307,15 +345,28 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
         gaps += 1;
     }
     let cells: Vec<String> = row.iter().map(|cell| pad(cell, 10)).collect();
+    if method.is_some() {
+        let of_crate = if beside { format!(" of `{from}`") } else { String::new() };
+        kind = format!("{kind}, by the clauses of the trait `{of_trait}`{of_crate}");
+    }
     println!("  {}{}{kind}", pad(name, 20), cells.concat());
-    if matches!(state, State::Unproved | State::Missing) {
+    if let Stands::Elsewhere = stands {
+        println!("  {}not judged here: the clauses of `{of_trait}` stand in the crate `{from}`, so look there", pad("", 20));
+        for reason in &why {
+            println!("  {}{reason}", pad("", 20));
+        }
+    } else if matches!(state, State::Unproved | State::Missing) {
         let below = pad("", 22);
         for reason in &why {
             println!("{below}{reason}");
         }
         if !passes {
-            for (name, _) in &called {
-                println!("{below}calls `{name}(`, which takes steps: return its `Steps`, or bound them");
+            for call in &called {
+                if call.krate.is_empty() {
+                    println!("{below}calls {}, which takes steps: return its `Steps`, or bound them", named(call));
+                } else {
+                    println!("{below}calls {}, which takes steps and returns none: bound them here, or have it return them", named(call));
+                }
             }
         }
         if passes && !fast {
@@ -323,7 +374,11 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
         } else if !fast && clauses.contains("ensures fast") {
             println!("{below}its `ensures fast` says nothing");
         }
-        let words = steps_words(&above);
+        // The method's own words, or else the trait's.
+        let mut words = steps_words(&above[..own_lines]);
+        if words.is_empty() {
+            words = steps_words(&above[own_lines..]);
+        }
         if !words.is_empty() {
             println!("{below}only said: {words}");
         }
@@ -347,6 +402,19 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
     Sum { gaps, measures }
 }
 
+/// The traits of each crate that this one depends on and that is found beside it.
+#[unconfined]
+fn neighbours(folder: &str) -> Vec<(String, Traits)> {
+    let mut found = Vec::new();
+    for krate in depended_on(folder) {
+        let beside = format!("{}/{krate}", folder_of(folder));
+        if is_file(&format!("{beside}/BUILD.bazel")) {
+            found.push((krate, traits::declared(&beside)));
+        }
+    }
+    found
+}
+
 /// Says whether every function has all its promises.
 #[unconfined]
 pub fn promises(folder: &str) -> bool {
@@ -354,7 +422,14 @@ pub fn promises(folder: &str) -> bool {
     let (mut gaps, mut measures) = (0, 0);
     let is_total = ["lib.rt", "main.rt"].iter().map(|root| format!("{folder}/src/{root}"))
         .any(|root| is_file(&root) && read(&root).lines().any(|line| line == "#![total]"));
-    let known = Crate { is_total, proofs: rounds::proofs(folder), functions: calls::functions(folder) };
+    let known = Crate {
+        is_total,
+        proofs: rounds::proofs(folder),
+        functions: calls::functions(folder),
+        traits: traits::declared(folder),
+        beside: depended_on(folder),
+        neighbours: neighbours(folder),
+    };
     let rule = read(&format!("{folder}/BUILD.bazel"));
     for file in sorted(&format!("{folder}/src")).iter().filter(|file| file.ends_with(".rt")) {
         let text = read(file);

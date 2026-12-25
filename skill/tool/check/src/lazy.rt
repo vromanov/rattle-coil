@@ -65,7 +65,7 @@ fn words_of(text: &str) -> String {
 
 /// What stands behind the generics that a text begins with.
 #[unconfined]
-fn past_generics(text: &str) -> &str {
+pub fn past_generics(text: &str) -> &str {
     if !text.starts_with('<') {
         return text;
     }
@@ -83,18 +83,24 @@ fn past_generics(text: &str) -> &str {
     text
 }
 
+/// The line that opens the block around an indented function, without its `pub`.
+#[unconfined]
+pub fn opening_of<'a>(code: &[&'a str], at: usize) -> Option<&'a str> {
+    let opening = *code[..at].iter().rev().find(|line| {
+        line.chars().next().is_some_and(|letter| !letter.is_whitespace() && letter != '{' && letter != '#')
+            && !line.starts_with("where")
+    })?;
+    Some(match opening.strip_prefix("pub(") {
+        Some(rest) => rest.split_once(") ").map_or("", |(_, rest)| rest),
+        None => opening.strip_prefix("pub ").unwrap_or(opening),
+    })
+}
+
 /// The start of a name that an indented function gets from the block around it: `impl-TYPE-`, `TRAIT-` or `MODULE-`.
 /// Nothing, if that block is of another kind.
 #[unconfined]
 pub fn owner_of(code: &[&str], at: usize) -> Option<String> {
-    let opening = code[..at].iter().rev().find(|line| {
-        line.chars().next().is_some_and(|letter| !letter.is_whitespace() && letter != '{' && letter != '#')
-            && !line.starts_with("where")
-    })?;
-    let opening = match opening.strip_prefix("pub(") {
-        Some(rest) => rest.split_once(") ").map_or("", |(_, rest)| rest),
-        None => opening.strip_prefix("pub ").unwrap_or(opening),
-    };
+    let opening = opening_of(code, at)?;
     if let Some(rest) = opening.strip_prefix("impl") {
         return Some(format!("impl-{}-", words_of(past_generics(rest))));
     }
@@ -139,7 +145,7 @@ fn header(code: &[&str], bytes: &[Vec<u8>], at: usize, indent: usize) -> Option<
 }
 
 #[unconfined]
-fn says_clause(text: &str) -> bool {
+pub fn says_clause(text: &str) -> bool {
     ["requires", "ensures", "spec"].iter().any(|word| has_word(text, word))
 }
 

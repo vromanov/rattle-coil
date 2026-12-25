@@ -409,3 +409,41 @@ pub fn answers(signature: &[u8], contract: &[u8]) -> Answer
         _ => Answer::Missing,
     }
 }
+
+/// Where the contract of a function stands.
+#[derive(Clone, Copy)]
+pub enum Stands {
+    /// In its own header.
+    Header,
+    /// On the trait that its `impl` names, of this crate or of one beside it, and in its header too.
+    Trait,
+    /// On a trait of another crate, which wasn't found.
+    Elsewhere,
+}
+
+/// `of_trait`: its `impl` names a trait. `from`: the first word of the path or of the `use` that brings the trait's name,
+/// or nothing. `beside`: `from` is a crate that this one depends on. `declared`: a trait of that name was read in the crate
+/// that it comes from.
+/// `says`: its header has a clause.
+pub fn stands_on(of_trait: bool, from: &[u8], declared: bool, beside: bool, says: bool) -> Stands
+    ensures { result ≡ specs.stands_on of_trait from.now declared beside says }
+{
+    if !of_trait {
+        return Stands::Header;
+    }
+    if beside {
+        if declared {
+            return Stands::Trait;
+        }
+        return if says { Stands::Header } else { Stands::Elsewhere };
+    }
+    let is_local = from.len() == 0 || is_word(from, b"crate") || is_word(from, b"self") || is_word(from, b"super");
+    if declared && is_local { Stands::Trait } else { Stands::Header }
+}
+
+fn is_word(text: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.is_word word.now text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    text.len() == word.len() && begins(text, word)
+}

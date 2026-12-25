@@ -9,8 +9,8 @@ from Rattle.judge.specs.Words use
   ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
   CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
   CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
-  STEPS_BEHIND, UNDROPPED, LET_MUT, CODE_SAME, SHOWN_SAME, CODE_LAYER_CALLS, SHOWN_LAYER_CALLS, CODE_LAYER, SHOWN_LAYER, CODE_DIFFERENT, SHOWN_DIFFERENT, LINUX_SAME, COMPARED, NONE_DIFFERENT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
-from Rattle.judge.types use growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, text-Kind, toml-Item, toml-Quoted, toml-Step
+  STEPS_BEHIND, UNDROPPED, LET_MUT, CRATE_WORD, SELF_WORD, SUPER_WORD, CODE_SAME, SHOWN_SAME, CODE_LAYER_CALLS, SHOWN_LAYER_CALLS, CODE_LAYER, SHOWN_LAYER, CODE_DIFFERENT, SHOWN_DIFFERENT, LINUX_SAME, COMPARED, NONE_DIFFERENT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
+from Rattle.judge.types use growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, text-Kind, toml-Item, toml-Quoted, toml-Step
 from native.List use drop, take
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -614,3 +614,21 @@ has_marked mark lines = ltb 0 (length (marked mark [] lines))
 abbrev pub exe_holds : List (List ℕ) → Bool
 exe_holds lines = has_marked LINUX_SAME lines
   && (has_marked COMPARED lines && (has_marked CODE_SAME lines && has_marked NONE_DIFFERENT lines))
+
+-- ---- which calls count
+
+abbrev pub follows : Bool → Bool → Bool → Bool → Bool
+follows takes same depends hands = takes && (same || (depends && not hands))
+
+-- ---- where a contract stands
+
+abbrev pub is_word : List ℕ → List ℕ → Bool
+is_word word text = eqb (length text) (length word) && begins word text
+
+abbrev pub is_local : List ℕ → Bool
+is_local from = eqb (length from) 0 || (is_word CRATE_WORD from || (is_word SELF_WORD from || is_word SUPER_WORD from))
+
+abbrev pub stands_on : Bool → List ℕ → Bool → Bool → Bool → source-Stands
+stands_on of_trait from declared beside says = cond (not of_trait) source-Stands.Header
+  (cond beside (cond declared source-Stands.Trait (cond says source-Stands.Header source-Stands.Elsewhere))
+    (cond (declared && is_local from) source-Stands.Trait source-Stands.Header))

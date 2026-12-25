@@ -20,6 +20,7 @@ mod lazy;
 mod library;
 mod outcome;
 mod rounds;
+mod traits;
 
 use files::{fail, say};
 
