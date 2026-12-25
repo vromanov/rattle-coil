@@ -1,0 +1,95 @@
+//! `coil`: checks Rattle libraries on Windows. The part that reads files and prints. What it decides about the
+//! steps is in the proved library `plan`.
+//!
+//! plan TOOLCHAIN PREFIX THREADS FOLDER...   prints the steps that check the libraries of these folders. PREFIX is put
+//!                                           before each path that a step writes. Every crate's tests are proved, as
+//!                                           Bazel does.
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+mod project;
+mod rules;
+
+use plan::{Error, Kind, Step};
+use std::io::Write;
+use std::process::ExitCode;
+
+const USAGE: &str = "usage: coil plan TOOLCHAIN PREFIX THREADS FOLDER...";
+
+#[unconfined]
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[unconfined]
+fn kind_name(kind: &Kind) -> &'static str {
+    match kind {
+        Kind::Hashes => "hashes",
+        Kind::Logic => "logic",
+        Kind::Interface => "interface",
+        Kind::Bodies => "bodies",
+        Kind::Contracts => "contracts",
+        Kind::Theorem => "theorem",
+        Kind::Typing => "typing",
+        Kind::Tests => "tests",
+        Kind::Verdict => "verdict",
+    }
+}
+
+#[unconfined]
+fn shown(steps: &[Step], names: &[String]) -> String {
+    let mut out = String::new();
+    for step in steps {
+        let library = step.library.and_then(|number| names.get(number)).map_or("-", |name| name.as_str());
+        out.push_str(&format!("step {} {library}\n", kind_name(&step.kind)));
+        for word in &step.words {
+            out.push_str(&format!("w {}\n", text(word)));
+        }
+        for input in &step.inputs {
+            out.push_str(&format!("i {}\n", text(input)));
+        }
+        for output in &step.outputs {
+            out.push_str(&format!("o {}\n", text(output)));
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String]) -> Result<(), String> {
+    let toolchain = project::toolchain(toolchain)?;
+    let libraries = project::libraries(folders, prefix, &toolchain, true)?;
+    let tools = project::tools(&toolchain, prefix, threads)?;
+    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
+    let made = match plan::plan(&libraries, &tools) {
+        Ok(made) => made,
+        Err(Error::Unknown(number)) => return Err(format!("{} depends on a library that isn't there", names[number])),
+        Err(Error::Circle(circle)) => {
+            let circle: Vec<String> = circle.iter().map(|name| text(name)).collect();
+            let first = circle.first().cloned().unwrap_or_default();
+            return Err(format!("the libraries depend on each other in a circle: {} -> {first}", circle.join(" -> ")));
+        }
+        Err(Error::Unsound(at)) => return Err(format!("the plan is wrong at step {at}: this is a bug of coil, or two libraries write one file")),
+    };
+    let out = shown(&made.steps, &names);
+    std::io::stdout().write_all(out.as_bytes()).map_err(|error| format!("the plan can't be printed: {error}"))
+}
+
+#[unconfined]
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let done = match words.as_slice() {
+        [command, toolchain, prefix, threads, folders @ ..] if command == "plan" && !folders.is_empty() => {
+            show_plan(toolchain, prefix, threads, folders)
+        }
+        _ => Err(String::from(USAGE)),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => {
+            eprintln!("coil: {problem}");
+            ExitCode::from(2)
+        }
+    }
+}

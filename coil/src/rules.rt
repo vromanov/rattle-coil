@@ -150,7 +150,10 @@ pub fn rule(build: &str) -> Result<Rule, String> {
             ("uses_core", Value::Flag(flag)) => rule.uses_core = flag,
             // These change no step of a proof.
             ("visibility" | "large", _) => {}
-            _ => return Err(format!("{build}: rattle-win doesn't know the attribute `{key}` of this rule")),
+            // The foreign libraries that a library's `extern` blocks name. No step of its proof takes them.
+            // A program with them gets another verdict, which `coil` doesn't know.
+            ("cc_deps", Value::List(_)) if !program => {}
+            _ => return Err(format!("{build}: coil doesn't know the attribute `{key}` of this rule")),
         }
     }
     if rule.name.is_empty() {

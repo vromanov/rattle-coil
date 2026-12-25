@@ -1,0 +1,203 @@
+//! Reads a project's libraries from its folders, as their rules declare them. Nothing here is promised.
+//!
+//! A library's folder is a path from the folder that the program runs in: `crates/NAME`, or one of the standard library
+//! in the folder that the toolchain names.
+
+use crate::rules::{self, Rule};
+use plan::{Library, Tools};
+use std::fs;
+
+/// Where the standard library's folders are, and what the compiler and its logic are called.
+pub struct Toolchain {
+    /// The folder of the standard library's folders.
+    pub library: String,
+    pub rattle: String,
+    pub hashes: String,
+    pub checked: String,
+    pub linux_hashes: String,
+    pub linux_checked: String,
+    /// `name=folder` of each library of the logic, and of the logic of a verdict.
+    pub logic: Vec<String>,
+    pub linux_logic: Vec<String>,
+}
+
+/// Reads the file that names the compiler and its logic: a line for each, its key, a blank and its value.
+#[unconfined]
+pub fn toolchain(file: &str) -> Result<Toolchain, String> {
+    let text = fs::read_to_string(file).map_err(|error| format!("{file} can't be read: {error}"))?;
+    let mut found = Toolchain {
+        library: String::new(), rattle: String::new(), hashes: String::new(), checked: String::new(),
+        linux_hashes: String::new(), linux_checked: String::new(), logic: Vec::new(), linux_logic: Vec::new(),
+    };
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(' ') else {
+            return Err(format!("{file}: the line `{line}` has no value"));
+        };
+        let value = String::from(value);
+        match key {
+            "library" => found.library = value,
+            "rattle" => found.rattle = value,
+            "hashes" => found.hashes = value,
+            "checked" => found.checked = value,
+            "linux_hashes" => found.linux_hashes = value,
+            "linux_checked" => found.linux_checked = value,
+            "logic" => found.logic.push(value),
+            "linux" => found.linux_logic.push(value),
+            _ => return Err(format!("{file}: unknown key `{key}`")),
+        }
+    }
+    if found.library.is_empty() || found.rattle.is_empty() || found.logic.is_empty() {
+        return Err(format!("{file}: it needs `library`, `rattle` and `logic` lines"));
+    }
+    Ok(found)
+}
+
+#[unconfined]
+fn bytes(text: &str) -> Vec<u8> {
+    text.as_bytes().to_vec()
+}
+
+#[unconfined]
+fn all_bytes(texts: &[String]) -> Vec<Vec<u8>> {
+    texts.iter().map(|text| bytes(text)).collect()
+}
+
+/// The folder of a dependency, as a rule names it: `//crates/NAME` or `@rattle//library/NAME`.
+#[unconfined]
+fn folder_of(label: &str, tools: &Toolchain) -> Result<String, String> {
+    let label = label.split(':').next().unwrap_or(label);
+    if let Some(name) = label.strip_prefix("@rattle//library/").or_else(|| label.strip_prefix("//library/")) {
+        Ok(format!("{}/{name}", tools.library))
+    } else if label.starts_with("//") {
+        Ok(String::from(&label[2..]))
+    } else {
+        Err(format!("the dependency {label} is neither //crates/NAME nor @rattle//library/NAME"))
+    }
+}
+
+/// The folders that the rule depends on, `core` first.
+#[unconfined]
+fn dependencies(rule: &Rule, tools: &Toolchain) -> Result<Vec<String>, String> {
+    let mut folders = Vec::new();
+    if rule.uses_core {
+        folders.push(format!("{}/core", tools.library));
+    }
+    for label in &rule.deps {
+        folders.push(folder_of(label, tools)?);
+    }
+    Ok(folders)
+}
+
+#[unconfined]
+fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools: &Toolchain, every_test: bool) -> Result<Library, String> {
+    let standard = folder.starts_with(&format!("{}/", tools.library));
+    let sources = rules::files(folder, "src", "")?;
+    let mut specs = rules::files(folder, "specs", ".antt")?;
+    // Bazel sorts both folders as one list, and `lemmas` comes first.
+    let mut lemmas = rules::files(folder, "lemmas", ".antt")?;
+    lemmas.append(&mut specs);
+    let mut proofs = rules::files(folder, "proofs", ".antt")?;
+    // The standard library's rules don't list their tests' files apart.
+    proofs.sort();
+    let root = if rule.program { "src/main.rt" } else { "src/lib.rt" };
+    let root = if sources.iter().any(|file| file == root) {
+        String::from(root)
+    } else {
+        root.replace(".rt", ".rs")
+    };
+    let mut tests = every_test;
+    for file in &sources {
+        if !tests {
+            let text = fs::read_to_string(format!("{folder}/{file}")).unwrap_or_default();
+            tests = text.contains("#[test]") || text.contains("cfg(test)") || text.contains("not(test)");
+        }
+    }
+    Ok(Library {
+        name: bytes(&rule.name),
+        folder: bytes(folder),
+        out: bytes(&format!("{prefix}{folder}")),
+        deps,
+        root: bytes(&root),
+        sources: all_bytes(&sources),
+        specs: all_bytes(&lemmas),
+        proofs: all_bytes(&proofs),
+        unproved: all_bytes(&rule.unproved),
+        depth: bytes(&rule.depth),
+        standard,
+        program: rule.program,
+        const_eval: rule.const_eval,
+        sliced: rule.sliced,
+        tests,
+    })
+}
+
+/// The libraries of the folders and of all that they depend on. `every_test`: prove every crate's tests, as Bazel does.
+#[unconfined]
+pub fn libraries(folders: &[String], prefix: &str, tools: &Toolchain, every_test: bool) -> Result<Vec<Library>, String> {
+    let mut known: Vec<String> = Vec::new();
+    for folder in folders {
+        if !known.contains(folder) {
+            known.push(folder.clone());
+        }
+    }
+    let mut rules_of = Vec::new();
+    let mut next = 0;
+    while next < known.len() {
+        let rule = rules::rule(&format!("{}/BUILD.bazel", known[next]))?;
+        for folder in dependencies(&rule, tools)? {
+            if !known.contains(&folder) {
+                known.push(folder);
+            }
+        }
+        rules_of.push(rule);
+        next += 1;
+    }
+    let mut libraries = Vec::new();
+    for (folder, rule) in known.iter().zip(&rules_of) {
+        let mut deps = Vec::new();
+        for dependency in dependencies(rule, tools)? {
+            // Every dependency is among the known by now.
+            if let Some(number) = known.iter().position(|one| *one == dependency) {
+                deps.push(number);
+            }
+        }
+        libraries.push(read_library(folder, rule, deps, prefix, tools, every_test)?);
+    }
+    Ok(libraries)
+}
+
+/// The sources of the logic below each of the folders, in the order of the folders.
+#[unconfined]
+fn logic_files(roots: &[String]) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    for root in roots {
+        let Some((_, folder)) = root.split_once('=') else {
+            return Err(format!("a library of the logic is `name=folder`, and not `{root}`"));
+        };
+        for file in rules::files(folder, ".", ".antt")? {
+            found.push(format!("{folder}/{}", &file[2..]));
+        }
+    }
+    Ok(found)
+}
+
+#[unconfined]
+pub fn tools(toolchain: &Toolchain, prefix: &str, threads: &str) -> Result<Tools, String> {
+    let added: Vec<String> = toolchain.linux_logic.iter().filter(|root| !toolchain.logic.contains(root)).cloned().collect();
+    let place = |path: &str| bytes(&format!("{prefix}{path}"));
+    Ok(Tools {
+        rattle: place(&toolchain.rattle),
+        hashes: place(&toolchain.hashes),
+        checked: place(&toolchain.checked),
+        linux_hashes: place(&toolchain.linux_hashes),
+        linux_checked: place(&toolchain.linux_checked),
+        logic: all_bytes(&toolchain.logic),
+        linux_logic: all_bytes(&toolchain.linux_logic),
+        logic_files: all_bytes(&logic_files(&toolchain.logic)?),
+        linux_files: all_bytes(&logic_files(&added)?),
+        threads: bytes(threads),
+    })
+}
