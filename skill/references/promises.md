@@ -60,7 +60,8 @@ The audit reads one crate's text. It misses a type from another crate that hides
 
 | Rule | How to write it | Who |
 |---|---|---|
-| The answer is described completely | a lazy body such as `return 0` must fail. Put it into `bugs.toml` | Rattle, tried |
+| The answer is described completely | an equation, or both directions. A lazy body such as `return 0` must break a clause also when its own proofs are taken out | Rattle, tried |
+| A refusal has a reason | `result ≡ None` only if the input is malformed or there is no room, and the contract says which | Rattle, tried |
 | It ends, and never panics | `#![total]` | Rattle, tried |
 | A wrong state can't be built | private fields and a `ghost` invariant | Rattle, tried |
 | An error changes nothing | `result ≡ Err e → self.new ≡ self.old` | Rattle, tried |
@@ -132,6 +133,7 @@ No promise spoke about the depth, so no proof failed. The same walk as a loop wi
 |---|---|---|
 | Outside data is checked once, where it enters | `parse(bytes) -> Result<Valid, Error>`, and the core takes only `Valid` | Rattle |
 | Input has a size limit | check before reading it into memory | Rattle |
+| The system is called as its documents ask | a trait with contracts, or `extern` functions whose contracts the verdict lists as axioms | Rattle, tried with a trait |
 | A program can do only what it is for | `limited_to` with the system calls that it needs | Rattle |
 | A file is replaced whole or not at all | write a new one, then rename it | test |
 | A secret never reaches a log or a picture | a type of its own with no way to text | Rattle |

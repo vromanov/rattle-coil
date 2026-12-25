@@ -3,6 +3,16 @@
 `check docs rattle` has the syntax, the block of imports and the naming of goals. `docs errors` explains messages.
 This page has only what cost time here.
 
+## Contents
+
+- Files
+- The steps
+- Tactics
+- Traps
+- A loop that builds or adds up
+- A buffer of the caller, `out: &mut [T]`
+- A type with a parameter and an invariant
+
 ## Files
 
 | File | Holds |

@@ -53,7 +53,8 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 4. Run `build`. Only its verdict counts, `trial` checks less.
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
-   For "the proof doesn't fit", show that the promise itself forbids the bug.
+   "The proof doesn't fit" can hide a hole: show that the promise itself forbids the bug.
+   Try each function that can refuse with a [lazy body](references/practices.md#how-to-state-a-promise).
    Model the function and its bugs in a few lines of Python, and test them against the contract on all small inputs.
 6. Run the real code on all small inputs, count its steps, and look at the worst. Then add that shape to the crate's
    extremes and run `extremes`: a proof covers neither the stack, nor the time, nor how much memory `add` takes.
@@ -65,6 +66,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 | Say | Only when |
 |---|---|
 | "proved" | `build` passed, and you name the promise |
+| "the library is proved" | the same, and you say that no whole program was: a library can build with a false contract, and only the verdict of a program that uses it can be relied on |
 | "has no bugs", "can't crash" | never: a promise can be wrong or missing, `main` has none, and nothing covers the stack |
 | "fast" | you measured it. A promise can bound the steps, never the seconds |
 | "the fastest" | never: no proof here says that other code can't be faster |
@@ -84,5 +86,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 - A `.rt` that is built without its proofs checks nothing at run time, not even an index. If a part gets no proofs, start it with
   `#![dialect(Rust)]`, which checks each index and each sum while it runs.
 - The proof covers the Linux executable. No theorem covers the `.exe`, though it comes from the same source.
+  Newer sources of the port than our kit (0.3.0) compile the MIR of a verdict with the proved backend, and their
+  `tests/windows/proof/same_code.py` compares each function's code in the `.exe` with the proved one. Nobody has tried that here.
 - Run the port's binaries only in the sandbox.
 - Never run `wsl --shutdown`: another distribution of the user is running.
