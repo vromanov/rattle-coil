@@ -180,8 +180,11 @@ trial | build | run | extremes | bugs | lazy)
   wait $!
   "$program" judge "$action" "$crate" "$notes/output" $full "$@"
   status=$?
-  [ "$action" != bugs ] || rm -rf "$work/bugs-$(basename "$crate")"
-  [ "$action" != lazy ] || rm -rf "$work/lazy-$(basename "$crate")"
+  case $action in bugs | lazy)
+    # What Bazel built of the broken copies too: half a gigabyte for each crate. `bazel-bin` names a path of the sandbox.
+    built=$(readlink "$work/bazel-bin") && built=$lab${built#/draft}/$action-$(basename "$crate") || built=
+    rm -rf "$work/$action-$(basename "$crate")" ${built:+"$built"} ;;
+  esac
   exit $status ;;
 *) exec "$program" "$action" "$@" ;;
 esac
