@@ -11,6 +11,7 @@ This page has only what cost time here.
 - Traps
 - A loop that builds or adds up
 - A buffer of the caller, `out: &mut [T]`
+- State that only the proof sees
 - A type with a parameter and an invariant
 
 ## Files
@@ -129,6 +130,13 @@ Kept n old new = (length new ≡ length old) × (drop n new ≡ drop n old)
 | the rest after `m` items, when the rest after `n ≤ m` is known | `drop-drop` in `native.List` |
 
 In a loop, the invariant has both statements with the counter in place of `n`. After the loop, `known.end-out` is the new value.
+
+## State that only the proof sees
+
+`std::algebra::Half` is a number that takes no room: `Half::pair()` gives two that agree, and `advance` or `update` changes both.
+A function with a line `ghost change: { ℕ → ℕ };` takes an argument that only the proof gives, in `Invariants.antt`:
+`impl-Steps-add = record { update-ghosts = λ now. record { change = λ count. count + now.more }; }`. Keep such a field in a `ManuallyDrop`, or the goal
+`drop-..-allowed` stays open under `no_effects`. Its number is then `mine.value`. `Element` takes an algebra of your own.
 
 ## A type with a parameter and an invariant
 

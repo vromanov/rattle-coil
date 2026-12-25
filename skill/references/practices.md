@@ -6,6 +6,7 @@
 - What no promise can give
 - How to state a promise
 - How to shape the code
+- Count steps
 - Speed and memory
 
 ## Which promise for which wish
@@ -17,7 +18,7 @@
 | It always ends and never panics | `#[total]`, or `#![total]` for the crate | loops need a measure, recursion needs a size |
 | A value is always valid | a `ghost` field in the struct (an invariant) | every value of the type |
 | Steps come in order, once | a type without `Drop` that the next step takes by value | the compiler refuses a forgotten or repeated step |
-| It takes few steps | count them, and bound the counter | `ensures fast { 2 ^ result.looks ≤ 2 * length items.now + 1 }` |
+| It takes few steps | count them [in the proof alone](#count-steps), and bound the number | `ensures fast { 2 ^ result.1 ≤ 2 * length items.now + 1 }` |
 | It takes no new memory | `spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }` | the function and all it calls |
 
 The `spec` line has one `_` for the call and one for each parameter. It is refused beside the function's own `#[total]`,
@@ -71,7 +72,8 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 - **Share work between threads without a lock.** `thread::join(a, b)` gives back what both closures return, and each closure has a contract.
   Cut a list in halves, join the answers in order, and the result is that of a single thread. Never cut a single item: a round with one
   folder started 7 threads, and a chain of 1,000 folders took 863 ms in place of 1.6 ms.
-- **Give what Windows lends a type without `Drop`.** A handle that is not given back, an early `return` and `mem::forget` then don't compile,
+- **Leave out `Drop` when a value must not be forgotten.** A type without it has to be used up, or the code doesn't compile. This is the cheapest
+  promise there is: no clause and no proof. It works for a next step, for a count that the caller has to add, and for what Windows lends: a handle that is not given back, an early `return` and `mem::forget` then don't compile,
   also in a crate with `#![dialect(Rust)]`. The compiler checks this, so it needs no proof.
 - **`limited_to` can name the calls of Linux only**, such as `call_on "write" 2`. The Windows port has one call for all functions.
 - **Prove how the program uses the system.** Tried here: a trait with contracts, as `Folders` in `rattle/scan` of the disk map. The proof
@@ -89,6 +91,32 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 - **If a bound depends on an open problem, check at run time.** Example: nobody can prove that `3 * n + 1` stays small.
 - **Give a handle a generation.** An index into a pool proves nothing about a removed item.
 - **Prefer `match` and `let else` to `unwrap`.** In total code `unwrap` is a goal.
+
+## Count steps
+
+A contract speaks of the result, not of the time. So a function with a loop returns how many rounds it made, as a `Steps` that exists only in the proof.
+The library is `rattle/steps` of the disk map, on its branch `proved-steps`: `../diskmap-steps/rattle/steps`. `rattle/bisect` beside it uses it.
+
+```rattle
+let mut steps = Steps::none();
+for &item in items {
+    steps.one();                      // the first statement of each loop
+    let (found, more) = count(items, item);
+    steps.add(more);                  // forgotten, this doesn't compile
+}
+(answer, steps)
+```
+
+- **Begin each loop with `steps.one()`.** Nothing forces it: under `ensures fast { result.1 ≤ .. }` a loop that never counts is proved too.
+  Where the number is exact, write `≡`. It refuses the forgotten round.
+- **Put the count into the loop's invariant.** For `while i < ..`: `now.steps ≡ now.i`. For `for &item in items`:
+  `now.steps + length now.item-iterator ≡ length now.items.now`. For halving: `(now.high - now.low) * 2 ^ now.steps ≤ length now.items.now`.
+  `known.none-steps.ensures.value` says that it starts at 0, and `ap (λ steps. 2 ^ steps) known.none-steps.ensures.value` that the power starts at 1.
+- **Give the smallest bound that is true.** The loop's measure gives one for nothing, and it can be useless: a search had `high - low`, which is a million
+  rounds for a million items, and a scan had `2 ^ 32`. A slow search with the right answer passes until `fast` says log2.
+- **A function without a loop can be slow too.** If it calls one that has a loop, it passes the steps on.
+- **It is free.** `lower_bound` had the same 20 instructions with the count and without. A function with a call in its loop got 16 bytes more of stack.
+- **A call of `std` or of Windows counts as nothing.** `Vec::push` can copy the whole list. Say so, and measure.
 
 ## Speed and memory
 
@@ -119,8 +147,8 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
   - Its first run on five proved libraries found two shapes that made a search 1,000 times slower. Nobody had thought of the second one.
 - **Bound the steps in the contract, and measure the seconds.** Both checks are needed.
   The slow search gives the same answer as the fast one, and only the clause `fast` refuses it.
-- **A counter for the proof stays in the code.** There is no local variable that only the proof sees. In the layout's search
-  the counter cost nothing that could be measured.
+- **To show that something costs nothing, compare the machine code.** Put both forms into one program with `#[inline(never)]`, build it with `-O3`, and
+  compare `objdump -d --no-show-raw-insn --no-addresses --disassemble="CRATE::NAME"` of the two. It says more than a timing within the noise.
 - **Let the caller own the buffers.** A function that takes `&mut [T]` and has `no_effects` cannot allocate.
   Allocate at the start, and reuse.
 - **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `check run`.

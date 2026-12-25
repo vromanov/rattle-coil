@@ -40,7 +40,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 1. **Pure.** What decides reads its arguments and returns a result. It changes nothing else,
    and it is as fast as a change in place. A copy made only to look pure is an error.
 2. **Right.** The contract describes the whole answer. The function ends and never panics. An error changes nothing.
-3. **Fast.** Each loop has a proved bound on its steps, for the worst input. No recursion over data: a loop with a fixed array,
+3. **Fast.** Each loop has a proved bound on its steps, [counted in the proof](references/practices.md#count-steps), for the worst input. No recursion over data: a loop with a fixed array,
    because Rattle checks an index and never the stack. The seconds are measured.
 4. **Small.** It takes no memory, or says for what. Every list has a limit.
 5. **Convenient.** Each action answers within 100 ms, can be undone, and never loses input.
@@ -61,6 +61,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
    extremes and run `extremes`: a proof covers neither the stack, nor the time, nor how much memory `add` takes.
    Test `main` and everything else that has no promise in the usual way.
 7. Commit the code, `specs/`, `proofs/` and `bugs.toml` together.
+8. If this skill lacked something or was wrong, fix it now, with what you ran as the evidence. A subagent changes nothing here and reports it.
 
 ## Say it honestly
 
