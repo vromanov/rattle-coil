@@ -23,11 +23,11 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... promises CRATE` | which functions lack a promise that all code keeps, and which loops have no counted bound on their steps | 1 s |
 | `... trial CRATE` | the open goals | 10 s |
 | `... trial CRATE --full` | what is known at each open goal | 10 s |
-| `... build CRATE` | the verdict. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
+| `... build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
 | `... bugs CRATE` | which of the bugs in `CRATE/bugs.toml` are refused. Four at a time: 26 bugs took 28 s | 30 s |
 | `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false` or no change, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 10 answers took 30 s | 30 s |
 | `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
-| `... run CRATE` | the output of a `rattle_binary`, for tests and timing | 10 s |
+| `... run CRATE` | the output of a `rattle_binary`, for tests and timing, and its status when that isn't 0 | 10 s |
 
 `CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`. A path like `C:/...` works.
 A crate can use the one beside it as `deps = ["//crates/NAME"]`.
@@ -68,6 +68,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 | Say | Only when |
 |---|---|
 | "proved" | `build` passed, and you name the promise |
+| "proved, if these hold" | `build` says so: give its list too. It has axioms, foreign contracts and unproved modules |
 | "the library is proved" | the same, and you say that no whole program was: a library can build with a false contract, and only the verdict of a program that uses it can be relied on |
 | "has no bugs", "can't crash" | never: a promise can be wrong or missing, `main` has none, and nothing covers the stack |
 | "fast" | you measured it. A promise can bound the steps, never the seconds |

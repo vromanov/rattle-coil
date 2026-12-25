@@ -353,3 +353,31 @@ LET_MUT = [ 108, 101, 116, 32, 109, 117, 116, 32 ]
 -- 'ensures '
 abbrev pub ENSURES_BLANK : List ℕ
 ENSURES_BLANK = [ 101, 110, 115, 117, 114, 101, 115, 32 ]
+
+-- '=== listed axiom '
+abbrev pub LISTED_AXIOM : List ℕ
+LISTED_AXIOM = [ 61, 61, 61, 32, 108, 105, 115, 116, 101, 100, 32, 97, 120, 105, 111, 109, 32 ]
+
+-- 'axiom '
+abbrev pub AXIOM_WORD : List ℕ
+AXIOM_WORD = [ 97, 120, 105, 111, 109, 32 ]
+
+-- '=== listed this '
+abbrev pub LISTED_THIS : List ℕ
+LISTED_THIS = [ 61, 61, 61, 32, 108, 105, 115, 116, 101, 100, 32, 116, 104, 105, 115, 32 ]
+
+-- 'this '
+abbrev pub THIS_WORD : List ℕ
+THIS_WORD = [ 116, 104, 105, 115, 32 ]
+
+-- '=== adapter '
+abbrev pub ADAPTER_MARK : List ℕ
+ADAPTER_MARK = [ 61, 61, 61, 32, 97, 100, 97, 112, 116, 101, 114, 32 ]
+
+-- 'foreign contract '
+abbrev pub FOREIGN_CONTRACT : List ℕ
+FOREIGN_CONTRACT = [ 102, 111, 114, 101, 105, 103, 110, 32, 99, 111, 110, 116, 114, 97, 99, 116, 32 ]
+
+-- '=== ended '
+abbrev pub ENDED_MARK : List ℕ
+ENDED_MARK = [ 61, 61, 61, 32, 101, 110, 100, 101, 100, 32 ]

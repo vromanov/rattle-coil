@@ -45,6 +45,8 @@ What `promises` doesn't see:
   has a loop and returns none looks like no work: run `promises` on that crate too.
 - A function that is passed as a value, a call through a generic whose name is longer than one letter, and the work of `std` and Windows.
 - The type before `.name(`. A call of `Vec::len` is taken for a call of the crate's own `len` with a loop: rename yours.
+- `Steps` that are kept in a struct's field. A function that returns the struct isn't seen as handing them on.
+- Whether a bound says much. `ensures fast { result.1 ≤ 2 ^ 64 }` is true and useless: a person reads the bound.
 
 The last column says who refuses code that breaks the rule. "Tried" means that a deliberate bug was refused here.
 
@@ -173,5 +175,7 @@ No promise spoke about the depth, so no proof failed. The same walk as a loop wi
 
 - `main` and other `#[unconfined]` code. Keep it so thin that reading it is enough, and test it.
 - The meaning of the promise. A person reads it, and `bugs` breaks it.
-- The operating system, the driver and foreign libraries: their contracts are assumptions.
+- The operating system, the driver and foreign libraries: their contracts are assumptions. `build` then says `proved, if these hold`,
+  and lists them: each axiom of a program's verdict, or each foreign function whose contract a library takes, also through a crate that it
+  depends on. It lists the modules that a rule leaves unproved too. What the standard library itself trusts isn't listed.
 - Seconds, caches and the size of the stack.

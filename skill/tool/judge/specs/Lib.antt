@@ -9,7 +9,7 @@ from Rattle.judge.specs.Words use
   ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
   CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
   CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
-  STEPS_BEHIND, UNDROPPED, LET_MUT, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
+  STEPS_BEHIND, UNDROPPED, LET_MUT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
 from Rattle.judge.types use growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, text-Kind, toml-Item, toml-Quoted, toml-Step
 from native.List use drop, take
 from std.Option use none, some
@@ -572,3 +572,26 @@ steps facts = cond (not facts.loops && (not facts.calls && (not facts.passes || 
 
 abbrev pub deep : Bool → Bool → Bool → steps-Deep
 deep recurses bounded said = cond (not recurses || bounded) steps-Deep.Fine (cond said steps-Deep.Words steps-Deep.Missing)
+
+-- ---- what a verdict rests on, and how a run ended
+
+abbrev pub marked : List ℕ → List ℕ → List (List ℕ) → List (List ℕ)
+marked mark put [] = []
+marked mark put (line ∷ rest) =
+  cond (begins mark line) ((put ++ drop (length mark) line) ∷ marked mark put rest) (marked mark put rest)
+
+-- The first of these that has a line.
+abbrev pub first_lines : List (List ℕ) → List (List ℕ) → List (List ℕ)
+first_lines [] other = other
+first_lines (x ∷ rest) other = x ∷ rest
+
+abbrev pub rests_on : List (List ℕ) → List (List ℕ)
+rests_on lines = first_lines (marked LISTED_AXIOM AXIOM_WORD lines)
+  (first_lines (marked LISTED_THIS THIS_WORD lines) (marked ADAPTER_MARK FOREIGN_CONTRACT lines))
+
+abbrev pub last_line : Option (List ℕ) → List (List ℕ) → Option (List ℕ)
+last_line so_far [] = so_far
+last_line so_far (x ∷ rest) = last_line (Some x) rest
+
+abbrev pub last_status : List (List ℕ) → Option (List ℕ)
+last_status lines = last_line None (marked ENDED_MARK [] lines)

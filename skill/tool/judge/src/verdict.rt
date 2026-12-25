@@ -1,0 +1,59 @@
+//! What a build that passed still rests on, and how a program that was run ended. The script in the sandbox marks the
+//! lines that say it.
+
+use crate::text::{append, begins};
+
+/// The lines that begin with `mark`, each with `put` where the mark stood.
+/// Memory: a copy of each of them.
+pub fn marked(lines: &[Vec<u8>], mark: &[u8], put: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.marked mark.now put.now lines.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if begins(&lines[i], mark) {
+            let mut line = Vec::new();
+            append(&mut line, put);
+            append(&mut line, &lines[i][mark.len()..]);
+            out.push(line);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// What the verdict takes as given, a line for each. None, if it takes nothing.
+///
+/// A program's verdict writes a file that names each axiom. A library has no verdict file, and its theorem, and those of
+/// the crates below it, name an adapter for each foreign function whose contract they take.
+pub fn rests_on(lines: &[Vec<u8>]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.rests_on lines.now }
+{
+    let axioms = marked(lines, b"=== listed axiom ", b"axiom ");
+    if axioms.len() > 0 {
+        return axioms;
+    }
+    // A file that names no axiom in this way still says that the verdict is conditional.
+    let said = marked(lines, b"=== listed this ", b"this ");
+    if said.len() > 0 {
+        return said;
+    }
+    marked(lines, b"=== adapter ", b"foreign contract ")
+}
+
+/// The status that the script gives for the program, if it got to its end.
+pub fn ended(lines: &[Vec<u8>]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.last_status lines.now }
+{
+    let all = marked(lines, b"=== ended ", b"");
+    let mut last = None;
+    let mut i = 0;
+    while i < all.len() {
+        let mut line = Vec::new();
+        append(&mut line, &all[i]);
+        last = Some(line);
+        i += 1;
+    }
+    // The program's own lines come first, so one that looks like the script's doesn't count.
+    last
+}

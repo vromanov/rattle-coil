@@ -3,7 +3,7 @@
 
 //! All that the tool decides: which lines it shows, which bugs are refused, what grows too fast, what `bugs.toml` says,
 //! what a contract says, which lazy answers a function gets and what becomes of them,
-//! what bounds its loops.
+//! what bounds its loops, what a verdict rests on and how a run ended.
 //! It reads no file and prints nothing.
 
 pub mod cut;
@@ -13,3 +13,4 @@ pub mod source;
 pub mod steps;
 pub mod text;
 pub mod toml;
+pub mod verdict;

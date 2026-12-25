@@ -5,18 +5,19 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-first_goal-given,
   report-tally-given, text-append-given, text-begins-given, text-has-given, text-replace_once-given, text-skip-given,
   report-lazy_tally-given, report-other_error-given, source-arrow-given, source-first_alone-given, source-join-given,
-  source-lends-given, source-says-given, source-says_of-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
+  source-lends-given, source-says-given, source-says_of-given, verdict-marked-given, verdict-ended-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
   steps-value-given, steps-loop_body-given, source-mentions-given,
   toml-quoted-given, toml-read-given
 from Rattle.judge.crate.proofs.Tomls use with_front
 from Rattle.judge.specs use any_has, arrow, begins, by_other_code, choose, cut, first_alone, first_goal, has, holes, joined,
-  largest, lends, loops, measures, missed, other_error, places, quoted, refusals, says, says_of, skip, unimport, value_of, body_of, mentions,
+  largest, lends, loops, measures, missed, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
   Reads
 from Rattle.judge.types use toml-Item
 from native.List use drop, length, take
 from native.Bool use ltb
 from std.Bool use cond, false, true
 from std.List use List, [], ◌++◌
+from std.Option use none
 from std.Path use ◌≡◌
 
 -- Each loop keeps this: what the notion says of the rest of the text gives what it says of the whole text.
@@ -154,6 +155,22 @@ source-says_of = record {
     (now.i ≤ length now.contract.now)
     × (says_of now.name.now (drop now.i now.contract.now) ≡ says_of now.name.now now.contract.now);
   loop-i-measure = λ now. length now.contract - now.i;
+}
+
+abbrev pub verdict-marked {𝓁} : verdict-marked-given {𝓁, _}
+verdict-marked = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (now.out ++ marked now.mark.now now.put.now (drop now.i now.lines.now)
+       ≡ marked now.mark.now now.put.now now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub verdict-ended {𝓁} : verdict-ended-given {𝓁, _}
+verdict-ended = record {
+  loop-i = λ now.
+    (now.i ≤ length now.all) × (last_line now.last (drop now.i now.all) ≡ last_line none now.all);
+  loop-i-measure = λ now. length now.all - now.i;
 }
 
 abbrev pub cut-unimport {𝓁} : cut-unimport-given {𝓁, _}

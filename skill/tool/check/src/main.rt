@@ -32,8 +32,8 @@ const HELP: &str = "Checks a Rattle crate on this machine.
 ~/.claude/skills/rattle/scripts/check docs [NAME]           the language's own documents: rattle, errors, lemmas, large, antt, guide, reference
 ~/.claude/skills/rattle/scripts/check promises CRATE_FOLDER which functions lack a promise that all code keeps
 ~/.claude/skills/rattle/scripts/check trial CRATE_FOLDER    open goals, about 10 s
-~/.claude/skills/rattle/scripts/check build CRATE_FOLDER    the verdict
-~/.claude/skills/rattle/scripts/check run   CRATE_FOLDER    builds a rattle_binary and runs it, for tests and timing
+~/.claude/skills/rattle/scripts/check build CRATE_FOLDER    the verdict. \"proved, if these hold\" lists what it takes as given: axioms, foreign contracts
+~/.claude/skills/rattle/scripts/check run   CRATE_FOLDER    builds a rattle_binary and runs it, for tests and timing. A status other than 0 is shown
 ~/.claude/skills/rattle/scripts/check extremes CRATE_FOLDER runs a rattle_binary on its worst inputs, up to a million items, each on a stack of 1 MB
 ~/.claude/skills/rattle/scripts/check bugs  CRATE_FOLDER    breaks the crate as its bugs.toml says, and shows which bugs are refused
 ~/.claude/skills/rattle/scripts/check lazy  CRATE_FOLDER [FUNCTION...]

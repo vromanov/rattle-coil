@@ -1,9 +1,10 @@
 //! What the sandbox has to run for each command, and what its output means.
 
-use crate::crates::{bugs, place, place_alone, place_broken, rule_name};
+use crate::crates::{bugs, closure, place, place_alone, place_broken, rule_name};
 use crate::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
 use judge::growth::{self, Growth, Taken};
 use judge::report::{self, Verdict};
+use judge::verdict;
 
 const PASSED: &str = "Build completed successfully";
 const SIZES: [&str; 4] = ["1,000", "10,000", "100,000", "1,000,000"];
@@ -48,8 +49,8 @@ pub fn plan(action: &str, folder: &str, workspace: &str) {
     }
     match action {
         "trial" => println!("b run //{package}:{rule}.dev"),
-        "build" => println!("b build //{package}:{rule}"),
-        "run" => println!("b run //{package}:{rule}"),
+        "build" => build_script(folder, &package),
+        "run" => println!("b run //{package}:{rule}\necho \"{PART}ended $?\""),
         "extremes" => {
             println!("b build //{package}:{rule} || exit 1\nbinary=bazel-bin/{package}/{rule}");
             say(EXTREMES);
@@ -69,6 +70,86 @@ pub fn plan(action: &str, folder: &str, workspace: &str) {
         }
         _ => fail(&format!("no plan for {action}")),
     }
+}
+
+/// Builds, and then marks what the verdict takes as given: the lines of the file of axioms that a program's verdict
+/// writes, and the adapter of each foreign function that the theorem of a crate names. Both files are removed first, so
+/// that none is left from another build, and Bazel is asked to fetch them.
+#[unconfined]
+fn build_script(folder: &str, package: &str) {
+    let below = closure(folder, package);
+    let rule = rule_name(folder);
+    let listed = format!("bazel-bin/{package}/{rule}.verdict.axioms");
+    let theorems: Vec<(String, String)> = below.iter().map(|(source, package)| {
+        let rule = rule_name(source);
+        let files = format!("bazel-bin/{package}/{rule}.theorem bazel-bin/{package}/{rule}.crate.theorem");
+        (rule, files)
+    }).collect();
+    let all: Vec<&str> = theorems.iter().map(|(_, files)| files.as_str()).collect();
+    println!("rm -f {listed} {}", all.join(" "));
+    println!("b build --remote_download_regex='.*/crates/.*[.](theorem|axioms)' //{package}:{rule} || exit 1");
+    for (name, files) in &theorems {
+        println!(
+            "cat {files} 2>/dev/null | grep -a -o '{name}::\\([A-Za-z0-9_]*::\\)\\+adapter' | sort -u | \
+             sed 's/::adapter$//; s/^/{PART}adapter /'"
+        );
+    }
+    println!("[ ! -f {listed} ] || sed 's/^/{PART}listed /' {listed}");
+}
+
+/// The modules that a rule leaves unproved, as it lists them.
+#[unconfined]
+fn unproved_modules(rule: &str) -> String {
+    let listed = rule.split_once("unproved = [").and_then(|(_, rest)| rest.split_once(']')).map_or("", |(list, _)| list);
+    let names: Vec<&str> = listed.split(',').map(|item| item.trim().trim_matches('"')).filter(|name| !name.is_empty()).collect();
+    names.join(", ")
+}
+
+/// Says what a build that passed has proved. The answer is whether anything is.
+#[unconfined]
+fn judge_verdict(folder: &str, output: &str) -> bool {
+    let own = read(&format!("{folder}/BUILD.bazel"));
+    if own.lines().any(|line| line.trim() == "proved = False,") {
+        println!("verdict: nothing is proved: the rule of the crate says `proved = False`");
+        return false;
+    }
+    let mut given: Vec<String> = verdict::rests_on(&lines_of(output)).iter()
+        .map(|line| String::from_utf8_lossy(line).into_owned()).collect();
+    for (source, _) in closure(folder, "") {
+        let modules = unproved_modules(&read(&format!("{source}/BUILD.bazel")));
+        if !modules.is_empty() {
+            given.push(format!("what the modules {modules} of {} promise: its rule leaves them unproved", name_of(&source)));
+        }
+    }
+    if given.is_empty() {
+        println!("verdict: the whole crate is proved");
+    } else {
+        println!("verdict: proved, if these hold");
+        for line in &given {
+            println!("  {line}");
+        }
+    }
+    true
+}
+
+/// Shows what the program printed, and how it ended. The answer is whether it was built and ended with 0.
+#[unconfined]
+fn judge_run(output: &str, full: bool) -> bool {
+    let lines = lines_of(output);
+    let ended = verdict::ended(&lines).map(|status| String::from_utf8_lossy(&status).into_owned());
+    let mark = format!("{PART}ended ");
+    let said: Vec<&str> = output.lines().filter(|line| !line.starts_with(&mark)).collect();
+    show(&said.join("\n"), full);
+    if !output.contains(PASSED) {
+        return false;
+    }
+    let status = ended.and_then(|status| status.parse::<u64>().ok());
+    match status {
+        Some(0) => return true,
+        Some(status) => println!("the program ended with {status}{}", signal_of(status)),
+        None => println!("the program didn't end: it was stopped at the limit of time or memory"),
+    }
+    false
 }
 
 /// The script that tries each broken crate of a group, and prints what each gave behind a line with its name.
@@ -113,15 +194,11 @@ pub fn judge(action: &str, folder: &str, output: &str, full: bool) -> bool {
             show(&output, full);
             output.contains("passes its trial")
         }
-        "run" => {
-            show(&output, full);
-            output.contains(PASSED)
-        }
+        "run" => judge_run(&output, full),
         "build" => {
             let passed = output.contains(PASSED);
-            if passed {
-                println!("verdict: the whole crate is proved");
-            } else {
+            let proved = passed && judge_verdict(folder, &output);
+            if !passed {
                 show(&output, full);
             }
             for (at, start) in output.match_indices("Elapsed time: ") {
@@ -131,7 +208,7 @@ pub fn judge(action: &str, folder: &str, output: &str, full: bool) -> bool {
                     println!("{start}{}s", &rest[..end]);
                 }
             }
-            passed
+            proved
         }
         "extremes" => judge_extremes(&output),
         "bugs" => judge_bugs(folder, &output, full),
@@ -204,14 +281,18 @@ fn growth_of(word: &str) -> Growth {
     }
 }
 
+/// The name of the signal that a status stands for, in brackets, or nothing.
+#[unconfined]
+fn signal_of(status: u64) -> String {
+    let signals = [(4, "SIGILL"), (5, "SIGTRAP"), (6, "SIGABRT"), (7, "SIGBUS"), (8, "SIGFPE"), (9, "SIGKILL"), (11, "SIGSEGV")];
+    signals.iter().find(|(signal, _)| status == 128 + signal).map_or(String::new(), |(_, name)| format!(" ({name})"))
+}
+
 /// How a run ended that gave no numbers.
 #[unconfined]
 fn trouble(status: u64) -> String {
-    let signals = [(4, "SIGILL"), (5, "SIGTRAP"), (6, "SIGABRT"), (7, "SIGBUS"), (8, "SIGFPE"), (9, "SIGKILL"), (11, "SIGSEGV")];
-    match signals.iter().find(|(signal, _)| status == 128 + signal) {
-        Some((_, name)) => String::from(*name),
-        None => format!("exit {status}"),
-    }
+    let signal = signal_of(status);
+    if signal.is_empty() { format!("exit {status}") } else { String::from(signal.trim_matches([' ', '(', ')'])) }
 }
 
 /// Prints the row of a case, and says whether something is wrong with it.

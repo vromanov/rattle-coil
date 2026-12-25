@@ -328,3 +328,38 @@ meaning = "a clause whose name only begins with `fast` bounds the steps"
 old = " && !stands(text, at + name.len(), Kind::Name)"
 new = ""
 file = "src/source.rt"
+
+[[bug]]
+name = "foreign_contracts_are_not_listed"
+meaning = "a library that takes a contract of Windows is proved without a word"
+old = "    marked(lines, b\"=== adapter \", b\"foreign contract \")"
+new = "    Vec::new()"
+file = "src/verdict.rt"
+
+[[bug]]
+name = "one_axiom_is_no_axiom"
+meaning = "a verdict that takes one axiom doesn't list it"
+old = "if axioms.len() > 0 {"
+new = "if axioms.len() > 1 {"
+file = "src/verdict.rt"
+
+[[bug]]
+name = "unread_verdict_file_is_proved"
+meaning = "a file of axioms in another form counts as none"
+old = "if said.len() > 0 {"
+new = "if said.len() > 9 {"
+file = "src/verdict.rt"
+
+[[bug]]
+name = "marked_lines_are_lost"
+meaning = "a marked line isn't taken"
+old = "            out.push(line);\n"
+new = ""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "program_says_how_it_ended"
+meaning = "a line that the program prints stands for its status"
+old = "        last = Some(line);\n"
+new = "        if i == 0 {\n            last = Some(line);\n        }\n"
+file = "src/verdict.rt"
