@@ -381,3 +381,47 @@ FOREIGN_CONTRACT = [ 102, 111, 114, 101, 105, 103, 110, 32, 99, 111, 110, 116, 1
 -- '=== ended '
 abbrev pub ENDED_MARK : List ℕ
 ENDED_MARK = [ 61, 61, 61, 32, 101, 110, 100, 101, 100, 32 ]
+
+-- '=== code SAME: '
+abbrev pub CODE_SAME : List ℕ
+CODE_SAME = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 83, 65, 77, 69, 58, 32 ]
+
+-- 'same: '
+abbrev pub SHOWN_SAME : List ℕ
+SHOWN_SAME = [ 115, 97, 109, 101, 58, 32 ]
+
+-- '=== code the same code, which calls the system layer: '
+abbrev pub CODE_LAYER_CALLS : List ℕ
+CODE_LAYER_CALLS = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 116, 104, 101, 32, 115, 97, 109, 101, 32, 99, 111, 100, 101, 44, 32, 119, 104, 105, 99, 104, 32, 99, 97, 108, 108, 115, 32, 116, 104, 101, 32, 115, 121, 115, 116, 101, 109, 32, 108, 97, 121, 101, 114, 58, 32 ]
+
+-- 'same, and calls the system layer: '
+abbrev pub SHOWN_LAYER_CALLS : List ℕ
+SHOWN_LAYER_CALLS = [ 115, 97, 109, 101, 44, 32, 97, 110, 100, 32, 99, 97, 108, 108, 115, 32, 116, 104, 101, 32, 115, 121, 115, 116, 101, 109, 32, 108, 97, 121, 101, 114, 58, 32 ]
+
+-- '=== code the system layer, which is another: '
+abbrev pub CODE_LAYER : List ℕ
+CODE_LAYER = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 116, 104, 101, 32, 115, 121, 115, 116, 101, 109, 32, 108, 97, 121, 101, 114, 44, 32, 119, 104, 105, 99, 104, 32, 105, 115, 32, 97, 110, 111, 116, 104, 101, 114, 58, 32 ]
+
+-- 'not compared, the system layer: '
+abbrev pub SHOWN_LAYER : List ℕ
+SHOWN_LAYER = [ 110, 111, 116, 32, 99, 111, 109, 112, 97, 114, 101, 100, 44, 32, 116, 104, 101, 32, 115, 121, 115, 116, 101, 109, 32, 108, 97, 121, 101, 114, 58, 32 ]
+
+-- '=== code DIFFERENT: '
+abbrev pub CODE_DIFFERENT : List ℕ
+CODE_DIFFERENT = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 68, 73, 70, 70, 69, 82, 69, 78, 84, 58, 32 ]
+
+-- 'different: '
+abbrev pub SHOWN_DIFFERENT : List ℕ
+SHOWN_DIFFERENT = [ 100, 105, 102, 102, 101, 114, 101, 110, 116, 58, 32 ]
+
+-- '=== linux same'
+abbrev pub LINUX_SAME : List ℕ
+LINUX_SAME = [ 61, 61, 61, 32, 108, 105, 110, 117, 120, 32, 115, 97, 109, 101 ]
+
+-- '=== compared'
+abbrev pub COMPARED : List ℕ
+COMPARED = [ 61, 61, 61, 32, 99, 111, 109, 112, 97, 114, 101, 100 ]
+
+-- '=== code DIFFERENT: 0:'
+abbrev pub NONE_DIFFERENT : List ℕ
+NONE_DIFFERENT = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 68, 73, 70, 70, 69, 82, 69, 78, 84, 58, 32, 48, 58 ]

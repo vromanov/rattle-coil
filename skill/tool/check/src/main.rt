@@ -34,6 +34,8 @@ const HELP: &str = "Checks a Rattle crate on this machine.
 ~/.claude/skills/rattle/scripts/check trial CRATE_FOLDER    open goals, about 10 s
 ~/.claude/skills/rattle/scripts/check build CRATE_FOLDER    the verdict. \"proved, if these hold\" lists what it takes as given: axioms, foreign contracts
 ~/.claude/skills/rattle/scripts/check run   CRATE_FOLDER    builds a rattle_binary and runs it, for tests and timing. A status other than 0 is shown
+~/.claude/skills/rattle/scripts/check exe   CRATE_FOLDER FILE.exe
+                                                            proves a rattle_binary, and makes its Windows program from the proved MIR
 ~/.claude/skills/rattle/scripts/check extremes CRATE_FOLDER runs a rattle_binary on its worst inputs, up to a million items, each on a stack of 1 MB
 ~/.claude/skills/rattle/scripts/check bugs  CRATE_FOLDER    breaks the crate as its bugs.toml says, and shows which bugs are refused
 ~/.claude/skills/rattle/scripts/check lazy  CRATE_FOLDER [FUNCTION...]
@@ -63,6 +65,8 @@ fn main() -> u8 {
             let asked: Vec<&str> = asked.iter().copied().filter(|&word| word != "--full").collect();
             return !lazy::judge(folder, &files::read(output), &asked, full) as u8;
         }
+        ["plan", "exe", folder, workspace, out] => outcome::plan_exe(folder, workspace, out),
+        ["plan", "compare"] => outcome::plan_compare(),
         ["plan", action, folder, workspace] => outcome::plan(action, folder, workspace),
         ["judge", action, folder, output] => return !outcome::judge(action, folder, output, false) as u8,
         ["judge", action, folder, output, "--full"] => return !outcome::judge(action, folder, output, true) as u8,

@@ -97,6 +97,91 @@ fn build_script(folder: &str, package: &str) {
     println!("[ ! -f {listed} ] || sed 's/^/{PART}listed /' {listed}");
 }
 
+/// After the build: the command of the verdict is repeated with `--mir`, and the compiler and its file are put into `out`.
+/// Its words are quoted for a shell, so a shell reads them back.
+const MIR: &str = r#"b build --remote_download_outputs=all $label >/dev/null || exit 1
+b aquery "mnemonic(\"RattleVerdict\", $label)" --output=text >/tmp/aquery
+words=$(sed -n '/Command Line: (exec /,/)$/p' /tmp/aquery | sed 's/^ *Command Line: (exec //; s/)$//; s/ \\$//; s/^ *//' | tr '\n' ' ')
+case " $words " in "  " | *" --image "*) echo '=== no-mir'; exit 1 ;; esac
+root=$(b info execution_root | tail -1)
+eval "set -- $words"
+cp -L "$root/$1" "$out/rattle"
+: >"$out/limits"
+count=$# previous=
+while [ $count -gt 0 ]; do
+  word=$1
+  shift
+  count=$((count - 1))
+  case $previous in
+    --output) cp -L "$root/$word" "$out/program.verdict"; word=$out/program.mir ;;
+    --crate-name) echo "$word" >"$out/name" ;;
+    --max-*) echo "$previous $word" >>"$out/limits" ;;
+  esac
+  set -- "$@" "$word"
+  [ "$word" != verdict ] || set -- "$@" --mir
+  previous=$word
+done
+cd "$root" || exit 1
+"$@" >"$out/verdict.log" 2>&1 || { tail -20 "$out/verdict.log"; rm -f "$out/program.mir"; exit 1; }
+"#;
+
+/// Compiles the MIR for both systems and compares. It runs in the folder that `MIR` filled, and needs no place of a check.
+const COMPARE: &str = r#"./rattle compile --target x86_64-linux --crate-name "$(cat name)" $(cat limits) --output program.linux program.mir 2>&1 | tail -5
+./rattle compile --target x86_64-windows --crate-name "$(cat name)" $(cat limits) --output program.windows program.mir 2>&1 | tail -5
+cmp -s program.verdict program.linux && echo '=== linux same'
+uv run -q --no-project --with capstone==5.0.9 --with pefile==2024.8.26 --with pyelftools==0.33 python -I same_code.py program.verdict program.windows >code.txt 2>&1 \
+  && echo '=== compared'
+sed 's/^/=== code /' code.txt
+"#;
+
+/// The script for the first half of `exe`: it proves as `build` does, and writes the MIR into `out`.
+#[unconfined]
+pub fn plan_exe(folder: &str, workspace: &str, out: &str) {
+    let package = format!("crates/{}", name_of(folder));
+    place(workspace, folder, &package);
+    build_script(folder, &package);
+    println!("out={out} label=//{package}:{}", rule_name(folder));
+    say(MIR);
+}
+
+#[unconfined]
+pub fn plan_compare() {
+    say(COMPARE);
+}
+
+/// Says what the comparison of the `.exe` with the proved code found. The answer is whether the `.exe` can be given out.
+#[unconfined]
+fn judge_exe(folder: &str, output: &str, full: bool) -> bool {
+    if !output.contains(PASSED) || !judge_verdict(folder, output) {
+        show(output, full);
+        return false;
+    }
+    if output.lines().any(|line| line == "=== no-mir") {
+        println!("no .exe: no verdict of this crate writes MIR. It is no rattle_binary, or it calls foreign code");
+        return false;
+    }
+    let lines = lines_of(output);
+    for line in &lines {
+        if let Some(shown) = verdict::compared_line(line) {
+            let shown = String::from_utf8_lossy(&shown);
+            println!("{}", if full { &shown } else { cut(&shown, 400) });
+        }
+    }
+    if verdict::exe_holds(&lines) {
+        println!("each function of the program has the proved machine code in the .exe. Not proved: the linker, the loading, the system layer, Windows");
+        return true;
+    }
+    println!("no .exe: it isn't shown to have the proved code");
+    // What no line above says: an error, or what the comparison printed instead of its counts.
+    let mark = format!("{PART}code ");
+    let is_more = |line: &&str| line.starts_with("error")
+        || line.starts_with(&mark) && verdict::compared_line(line.as_bytes()).is_none() && !line.contains(" the same variables: ");
+    for line in output.lines().filter(is_more).take(20) {
+        println!("{}", cut(line, 400));
+    }
+    false
+}
+
 /// The modules that a rule leaves unproved, as it lists them.
 #[unconfined]
 fn unproved_modules(rule: &str) -> String {
@@ -195,6 +280,7 @@ pub fn judge(action: &str, folder: &str, output: &str, full: bool) -> bool {
             output.contains("passes its trial")
         }
         "run" => judge_run(&output, full),
+        "exe" => judge_exe(folder, &output, full),
         "build" => {
             let passed = output.contains(PASSED);
             let proved = passed && judge_verdict(folder, &output);

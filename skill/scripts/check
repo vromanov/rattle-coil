@@ -109,6 +109,37 @@ for word do
 done
 action=${1:-nothing}
 [ $# = 0 ] || shift
+if [ "$action" = exe ]; then
+  [ $# = 2 ] || fail "exe needs the folder of one crate, and then the file for the .exe"
+  crate=$(folder "$1")
+  target=$(folder "$2")
+  prepare
+  [ -d "$lab/work/main" ] || fail "no Bazel workspace at $lab/work/main: set RATTLE_LAB"
+  notes=$(mktemp -d)
+  # What is compiled and compared needs no workspace of Bazel.
+  aside=$lab/work/exe-$$
+  trap 'rm -rf "$notes" "$aside"' EXIT
+  mkdir -p "$aside" && cp "$skill/tool/exe/same_code.py" "$aside/" && chown -R user:user "$aside"
+  take_place build
+  trap 'systemctl stop "rattle-check-$(basename "$lab")-$place.service" >/dev/null 2>&1; exit 1' HUP INT TERM
+  "$program" plan exe "$crate" "$work" "/draft/work/exe-$$" >"$notes/script" || exit
+  chown -R user:user "$work/crates"
+  sandbox "$(cat "$notes/script")" 3600 9 >"$notes/output" &
+  wait $!
+  # The others wait for a place, and the rest needs none.
+  exec 8>&- 9>&-
+  if [ -f "$aside/program.mir" ]; then
+    place=exe-$$
+    sandbox "$("$program" plan compare)" 900 6 >>"$notes/output" &
+    wait $!
+  fi
+  "$program" judge exe "$crate" "$notes/output" $full
+  status=$?
+  if [ $status = 0 ]; then
+    cp "$aside/program.windows" "$target" && echo "written: $2" || status=1
+  fi
+  exit $status
+fi
 case $action in new | promises | trial | build | run | extremes | bugs | lazy)
   if [ "$action" = lazy ]; then
     [ $# -ge 1 ] || fail "lazy needs the folder of a crate, and then the functions, if not all are wanted"

@@ -363,3 +363,31 @@ meaning = "a line that the program prints stands for its status"
 old = "        last = Some(line);\n"
 new = "        if i == 0 {\n            last = Some(line);\n        }\n"
 file = "src/verdict.rt"
+
+[[bug]]
+name = "linux_program_need_not_be_the_proved_one"
+meaning = "an exe is given out although the compiler made another Linux program from the MIR"
+old = "marked(lines, b\"=== linux same\", b\"\").len() > 0 && "
+new = ""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "comparison_need_not_end_well"
+meaning = "an exe is given out although the comparison failed"
+old = " && marked(lines, b\"=== compared\", b\"\").len() > 0"
+new = ""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "different_functions_are_accepted"
+meaning = "an exe with other code is given out"
+old = "b\"=== code DIFFERENT: 0:\""
+new = "b\"=== code DIFFERENT: \""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "system_layer_counts_as_same"
+meaning = "what nothing compares is shown as the same"
+old = "b\"not compared, the system layer: \""
+new = "b\"same: \""
+file = "src/verdict.rt"

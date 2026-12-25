@@ -57,3 +57,45 @@ pub fn ended(lines: &[Vec<u8>]) -> Option<Vec<u8>>
     // The program's own lines come first, so one that looks like the script's doesn't count.
     last
 }
+
+/// The line with `put` for the mark that it begins with.
+fn renamed(line: &[u8], mark: &[u8], put: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.renamed mark.now put.now line.now }
+{
+    if !begins(line, mark) {
+        return None;
+    }
+    let mut out = Vec::new();
+    append(&mut out, put);
+    append(&mut out, &line[mark.len()..]);
+    Some(out)
+}
+
+/// What a line of the comparison of an `.exe` is shown as, if it is one. The routines of the system layer are no functions
+/// of the program, and nothing compares them.
+pub fn compared_line(line: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.compared_line line.now }
+{
+    let out = renamed(line, b"=== code SAME: ", b"same: ");
+    if out.is_some() {
+        return out;
+    }
+    let out = renamed(line, b"=== code the same code, which calls the system layer: ", b"same, and calls the system layer: ");
+    if out.is_some() {
+        return out;
+    }
+    let out = renamed(line, b"=== code the system layer, which is another: ", b"not compared, the system layer: ");
+    if out.is_some() {
+        return out;
+    }
+    renamed(line, b"=== code DIFFERENT: ", b"different: ")
+}
+
+/// Whether the `.exe` can be given out: the compiler made the proved Linux program from the MIR again, the comparison ran to
+/// its end, and it found the same code and no different function.
+pub fn exe_holds(lines: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.exe_holds lines.now }
+{
+    marked(lines, b"=== linux same", b"").len() > 0 && marked(lines, b"=== compared", b"").len() > 0
+        && marked(lines, b"=== code SAME: ", b"").len() > 0 && marked(lines, b"=== code DIFFERENT: 0:", b"").len() > 0
+}

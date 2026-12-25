@@ -24,6 +24,7 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... trial CRATE` | the open goals | 10 s |
 | `... trial CRATE --full` | what is known at each open goal | 10 s |
 | `... build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
+| `... exe CRATE FILE.exe` | makes the Windows program of a `rattle_binary` from the proved MIR, and compares its functions with the proved Linux program. Not for one that calls foreign code | 40 s |
 | `... bugs CRATE` | which of the bugs in `CRATE/bugs.toml` are refused. Four at a time: 26 bugs took 28 s | 30 s |
 | `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false` or no change, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 10 answers took 30 s | 30 s |
 | `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
@@ -71,6 +72,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 | "proved, if these hold" | `build` says so: give its list too. It has axioms, foreign contracts and unproved modules |
 | "the library is proved" | the same, and you say that no whole program was: a library can build with a false contract, and only the verdict of a program that uses it can be relied on |
 | "has no bugs", "can't crash" | never: a promise can be wrong or missing, `main` has none, and nothing covers the stack |
+| "the exe has the proved code" | `check exe` wrote it, and you add: the linker, the loading, the system layer and Windows aren't proved. Never "the exe is proved" |
 | "fast" | you measured it. A promise can bound the steps, never the seconds |
 | "the fastest" | never: no proof here says that other code can't be faster |
 | "pure" | the audit agrees. Rattle accepts a hidden change of a `static` or a `Cell` |
