@@ -80,13 +80,13 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
   `examples PATTERN` prints a path and a line, and `show` takes that path as it is printed: `show rattle/tests/programs/allowing/proofs/Lib.antt:1-60`.
 - The tool is written in Rattle too: `tool/judge` decides and is proved, `tool/check` reads and prints, and `scripts/check` starts
   the programs. After a change in `tool/`, the next call proves and builds it first, in about 30 s.
-- `official/` has the workspace that `scripts/check` uses, with the official compiler, built here from the official sources.
-- The official compiler makes Linux programs only. For a Windows `.exe` see `rattle/build.sh` in `../diskmap`:
-  it uses the compiler of an unofficial port, built here from its sources, `port/kit`.
+- One compiler does everything: `lab/src/rattle/build/rattle`, built here from the sources of the port `qubitpage/rattle-windows`, commit `31a6c67`. `scripts/check`
+  proves with it. `rattle/build.sh` in `../diskmap` makes a Windows `.exe` with the same file, `port-main/kit/rattle`.
+  What proves in it is Anthropic's, without a changed line: AnTT, the logic, `compiler/proving` and the Bazel rules. The port changed how code is made.
 - A `.rt` that is built without its proofs checks nothing at run time, not even an index. If a part gets no proofs, start it with
   `#![dialect(Rust)]`, which checks each index and each sum while it runs.
-- The proof covers the Linux executable. No theorem covers the `.exe`, though it comes from the same source.
-  Newer sources of the port than our kit (0.3.0) compile the MIR of a verdict with the proved backend, and their
-  `tests/windows/proof/same_code.py` compares each function's code in the `.exe` with the proved one. Nobody has tried that here.
-- Run the port's binaries only in the sandbox.
+- The proof covers the Linux executable. No theorem covers the `.exe`, though it comes from the same source. For a whole proved program without foreign code,
+  `verdict --mir`, `compile --target x86_64-windows` and the port's `same_code.py` show that each function in the `.exe` has the proved machine code. Tried with
+  714 functions: see `docs/proof-to-exe.md` of the disk map. The linker and the system layer stay without a proof.
+- Run the compiler only in the sandbox, as `scripts/check` and `rattle/build.sh` do. Nobody has reviewed all of the port's sources.
 - Never run `wsl --shutdown`: another distribution of the user is running.

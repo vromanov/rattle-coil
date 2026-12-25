@@ -3,7 +3,7 @@
 # This part only starts programs. The Rattle program in ../tool decides and prints, and it is built here when it changed.
 set -u
 skill=$(cd "$(dirname "$0")/.." && pwd)
-export RATTLE_LAB="${RATTLE_LAB:-~/lab/official}"
+export RATTLE_LAB="${RATTLE_LAB:-~/lab/lab}"
 
 if [ "$(uname -s)" != Linux ]; then
   # Git Bash would turn /home/... into C:/Program Files/Git/home/... for a Windows program.
