@@ -1,0 +1,107 @@
+//! When the script that a trial built before may run again without Bazel.
+//!
+//! The script reads the files that it names from a folder that is kept for it. It was built from the files as they were, so
+//! it may run again only if nothing else changed: not the tool, not `scripts/check`, not the compiler, not a file of a
+//! crate below, and in the crate itself only the text of files that the script names. A new file, a deleted one, a renamed
+//! one and a change of `BUILD.bazel` all need Bazel. Each file is a line of `sha256sum`.
+
+use crate::text::{begins, skip, Kind};
+
+/// What a script was built from, or what it would be built from now.
+#[derive(Drop)]
+pub struct Inputs {
+    /// The digests of the tool, of `scripts/check` and of the compiler.
+    pub shared: Vec<Vec<u8>>,
+    /// The files of the crates that the crate depends on.
+    pub below: Vec<Vec<u8>>,
+    /// The crate's own files, sorted by their paths.
+    pub own: Vec<Vec<u8>>,
+}
+
+/// Whether the two are the same bytes.
+/// Steps: at most one for each byte.
+fn is(text: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.same_line text.now word.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    text.len() == word.len() && begins(text, word)
+}
+
+/// Steps: at most one look at each line.
+fn same_lines(one: &[Vec<u8>], other: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.same_lines one.now other.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < one.len() {
+        if !is(&one[i], &other[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Where the path begins in a line of `sha256sum`: behind the digest and the blanks.
+/// Steps: one for each byte that it passes.
+fn path_at(line: &[u8]) -> usize
+    ensures inside { result ≤ length line.now }
+    ensures path { drop result line.now ≡ specs.path_of line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let digest = skip(line, 0, Kind::Word);
+    skip(line, digest, Kind::Blank)
+}
+
+/// Steps: at most one look at each name.
+fn is_named(path: &[u8], named: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_named named.now path.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < named.len() {
+        if is(path, &named[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the two lists have the same files, and each file whose text differs is one that the script names.
+/// Steps: at most one look at each name for each file.
+fn only_named(then: &[Vec<u8>], now: &[Vec<u8>], named: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.only_named named.now then.now now.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if then.len() != now.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < then.len() {
+        if !is(&then[i], &now[i]) {
+            let before = &then[i][path_at(&then[i])..];
+            let path = &now[i][path_at(&now[i])..];
+            if !is(before, path) || !is_named(path, named) {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether the script that was built from `then` may run for `now`. `named` are the paths of the crate's files that it
+/// reads.
+pub fn reusable(then: &Inputs, now: &Inputs, named: &[Vec<u8>]) -> bool
+    ensures every_input {
+        result ≡ (specs.same_lines then.now.shared now.now.shared && specs.same_lines then.now.below now.now.below
+            && specs.only_named named.now then.now.own now.now.own)
+    }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    same_lines(&then.shared, &now.shared) && same_lines(&then.below, &now.below) && only_named(&then.own, &now.own, named)
+}

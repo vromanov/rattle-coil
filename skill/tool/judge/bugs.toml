@@ -510,3 +510,52 @@ meaning = "a head of open goals without a goal line counts as code that doesn't 
 file = "src/report.rt"
 old = "    if let Some(i) = seen.head {\n        return Verdict::Goal(i);\n    }\n"
 new = ""
+
+[[bug]]
+name = "reuse_forgets_the_tool"
+meaning = "a script of another tool or compiler runs again"
+file = "src/reuse.rt"
+old = "same_lines(&then.shared, &now.shared) && "
+new = ""
+
+[[bug]]
+name = "reuse_forgets_the_crates_below"
+meaning = "a change in a crate below doesn't run Bazel"
+file = "src/reuse.rt"
+old = "same_lines(&then.below, &now.below) && "
+new = ""
+
+[[bug]]
+name = "reuse_forgets_a_new_file"
+meaning = "a new file of the crate doesn't run Bazel"
+file = "src/reuse.rt"
+old = "    if then.len() != now.len() {\n"
+new = "    if then.len() > now.len() {\n"
+
+[[bug]]
+name = "reuse_takes_a_renamed_file"
+meaning = "a file under another name counts as the old one"
+file = "src/reuse.rt"
+old = "!is(before, path) || "
+new = ""
+
+[[bug]]
+name = "reuse_takes_any_change"
+meaning = "a change of BUILD.bazel doesn't run Bazel"
+file = "src/reuse.rt"
+old = " || !is_named(path, named)"
+new = ""
+
+[[bug]]
+name = "reuse_reads_a_prefix_as_the_line"
+meaning = "a line that only begins so counts as the same"
+file = "src/reuse.rt"
+old = "    text.len() == word.len() && begins(text, word)"
+new = "    begins(text, word)"
+
+[[bug]]
+name = "reuse_forgets_a_line_below"
+meaning = "one file more below doesn't run Bazel"
+file = "src/reuse.rt"
+old = "    if one.len() != other.len() {\n"
+new = "    if one.len() > other.len() {\n"

@@ -10,9 +10,10 @@ pub mod Tomls
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.judge.crate.proofs.Texts use begins_fits, has_next, nothing_left, places_next, something_left, too_long
-from Rattle.judge.crate.proofs.Reports use no_error_lost
+from Rattle.judge.crate.proofs.Reports use no_error_lost, other_count, other_length
 from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal, source-says_of-loop-i-preserved-goal,
-  report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal,
+  report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal, reuse-same_lines-returns-then-len-len-goal,
+  reuse-only_named-returns-then-len-len-goal,
   text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal, toml-read-loop-i-preserved-goal,
   toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal
 from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, front_is_taken, many_lines, pair_is
@@ -43,6 +44,15 @@ pub report-choose-returns-clause-no_error_lost {𝓁} : report-choose-returns-cl
 report-choose-returns-clause-no_error_lost known =
   let all : known.loop-i.out ≡ choose known.args.full false 0 known.args.lines.now = grind default_tactic in
   λ i line at_i found. ap (λ out. get_elem? out i) all ∙ no_error_lost known.args.full false 0 known.args.lines.now i line at_i found
+
+pub reuse-same_lines-returns-then-len-len {𝓁} : reuse-same_lines-returns-then-len-len-goal {𝓁}
+reuse-same_lines-returns-then-len-len known =
+  sym (other_length known.args.one.now known.args.other.now (λ equal. absurd (grind (default_tactic, equal))))
+
+pub reuse-only_named-returns-then-len-len {𝓁} : reuse-only_named-returns-then-len-len-goal {𝓁}
+reuse-only_named-returns-then-len-len known =
+  sym (other_count known.args.named.now known.args.then.now known.args.now.now
+    (λ equal. absurd (grind (default_tactic, equal))))
 
 -- ---- bugs.toml
 

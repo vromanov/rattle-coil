@@ -691,3 +691,30 @@ abbrev pub stands_on : Bool → List ℕ → Bool → Bool → Bool → source-S
 stands_on of_trait from declared beside says = cond (not of_trait) source-Stands.Header
   (cond beside (cond declared source-Stands.Trait (cond says source-Stands.Header source-Stands.Elsewhere))
     (cond (declared && is_local from) source-Stands.Trait source-Stands.Header))
+
+-- ---- when a built script may run again
+
+abbrev pub same_line : List ℕ → List ℕ → Bool
+same_line text word = eqb (length text) (length word) && begins word text
+
+abbrev pub same_lines : List (List ℕ) → List (List ℕ) → Bool
+same_lines [] [] = true
+same_lines [] (y ∷ ys) = false
+same_lines (x ∷ xs) [] = false
+same_lines (x ∷ xs) (y ∷ ys) = same_line x y && same_lines xs ys
+
+-- What a line of `sha256sum` has behind the digest.
+abbrev pub path_of : List ℕ → List ℕ
+path_of line = skip text-Kind.Blank (skip text-Kind.Word line)
+
+abbrev pub is_named : List (List ℕ) → List ℕ → Bool
+is_named [] path = false
+is_named (name ∷ rest) path = same_line path name || is_named rest path
+
+-- The same files in the same order, and each file whose line differs is one that the script names.
+abbrev pub only_named : List (List ℕ) → (then now : List (List ℕ)) → Bool
+only_named named [] [] = true
+only_named named [] (y ∷ ys) = false
+only_named named (x ∷ xs) [] = false
+only_named named (x ∷ xs) (y ∷ ys) =
+  (same_line x y || (same_line (path_of x) (path_of y) && is_named named (path_of y))) && only_named named xs ys

@@ -10,11 +10,14 @@
 //! plan ACTION CRATE WORKSPACE                         copies the crate there and prints what to run in the sandbox
 //! judge ACTION CRATE OUTPUT [--full]                  says what the sandbox's output means
 //!
-//! For `lazy` both take the names of functions behind these words.
+//! dev ACTION NOTES STATE [built]                     writes what the sandbox runs for `trial`, `bugs` and `lazy`
+//!
+//! For `lazy` both take the names of functions behind these words, and for `bugs` the names of bugs.
 
 mod audit;
 mod calls;
 mod crates;
+mod dev;
 mod files;
 mod lazy;
 mod library;
@@ -32,15 +35,20 @@ const HELP: &str = "Checks a Rattle crate on this machine.
 ~/.claude/skills/rattle/scripts/check show FILE:FROM-TO...  lines of a file that look, examples or docs named
 ~/.claude/skills/rattle/scripts/check docs [NAME]           the language's own documents: rattle, errors, lemmas, large, antt, guide, reference
 ~/.claude/skills/rattle/scripts/check promises CRATE_FOLDER which functions lack a promise that all code keeps
-~/.claude/skills/rattle/scripts/check trial CRATE_FOLDER    open goals, about 10 s
+~/.claude/skills/rattle/scripts/check trial CRATE_FOLDER    open goals, about 5 s after an edit
 ~/.claude/skills/rattle/scripts/check build CRATE_FOLDER    the verdict. \"proved, if these hold\" lists what it takes as given: axioms, foreign contracts
 ~/.claude/skills/rattle/scripts/check run   CRATE_FOLDER    builds a rattle_binary and runs it, for tests and timing. A status other than 0 is shown
 ~/.claude/skills/rattle/scripts/check exe   CRATE_FOLDER FILE.exe
                                                             proves a rattle_binary, and makes its Windows program from the proved MIR
 ~/.claude/skills/rattle/scripts/check extremes CRATE_FOLDER runs a rattle_binary on its worst inputs, up to a million items, each on a stack of 1 MB
-~/.claude/skills/rattle/scripts/check bugs  CRATE_FOLDER    breaks the crate as its bugs.toml says, and shows which bugs are refused
+~/.claude/skills/rattle/scripts/check bugs  CRATE_FOLDER [NAME...]
+                                                            breaks the crate as its bugs.toml says, and shows which bugs are refused
 ~/.claude/skills/rattle/scripts/check lazy  CRATE_FOLDER [FUNCTION...]
                                                             gives each function a lazy body without its proofs: HOLE if proved
+
+While you work on one function, run only its bugs: `bugs CRATE_FOLDER NAME...`. Run all of them once at the end.
+`trial`, `bugs` and `lazy` keep the built trial script and AnTT's cache for each crate folder, in `states` of the lab: at
+most 10 GB, and deleted after three days without use. So they rest on that cache, and only `build` gives a verdict.
 
 --full prints all that is known at each open goal. Exit code: 0 as wanted, 1 not, 2 the command is wrong.
 It runs in WSL and sees only the lab folder: no Windows drive, no home.
@@ -64,8 +72,16 @@ fn main() -> u8 {
         ["judge", "lazy", folder, output, asked @ ..] => {
             let full = asked.contains(&"--full");
             let asked: Vec<&str> = asked.iter().copied().filter(|&word| word != "--full").collect();
-            return !lazy::judge(folder, &files::read(output), &asked, full) as u8;
+            return !lazy::judge(folder, output, &asked, full) as u8;
         }
+        ["plan", "bugs", folder, workspace, asked @ ..] => outcome::plan_bugs(folder, workspace, asked),
+        ["judge", "bugs", folder, output, asked @ ..] => {
+            let full = asked.contains(&"--full");
+            let asked: Vec<&str> = asked.iter().copied().filter(|&word| word != "--full").collect();
+            return !outcome::judge_bugs(folder, output, &asked, full) as u8;
+        }
+        ["dev", action, notes, state] => dev::scripts(action, notes, state, false),
+        ["dev", action, notes, state, "built"] => dev::scripts(action, notes, state, true),
         ["plan", "exe", folder, workspace, out] => outcome::plan_exe(folder, workspace, out),
         ["plan", "compare"] => outcome::plan_compare(),
         ["plan", action, folder, workspace] => outcome::plan(action, folder, workspace),

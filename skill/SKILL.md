@@ -21,12 +21,12 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... examples PATTERN...` | how the authors' own tests and proofs write something, such as `is_parametric` | 5 s |
 | `... show FILE:FROM-TO` | lines of a file that the two before named | 1 s |
 | `... promises CRATE` | which functions lack a promise that all code keeps, and which loops have no counted bound on their steps | 1 s |
-| `... trial CRATE` | the open goals | 10 s |
-| `... trial CRATE --full` | what is known at each open goal | 10 s |
+| `... trial CRATE` | the open goals. The first trial of a crate folder takes 15 to 50 s | 5 s |
+| `... trial CRATE --full` | what is known at each open goal | 5 s |
 | `... build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
 | `... exe CRATE FILE.exe` | makes the Windows program of a `rattle_binary` from the proved MIR, and compares its functions with the proved Linux program. Not for one that calls foreign code | 40 s |
-| `... bugs CRATE` | which of the bugs in `CRATE/bugs.toml` are refused, which don't compile (`broken`), and which ended in an unknown way. Four at a time: 26 bugs took 28 s | 30 s |
-| `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false` or no change, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 10 answers took 30 s | 30 s |
+| `... bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml`, or of those named, are refused, which don't compile (`broken`), and which ended in an unknown way. Up to 8 at a time. 96 bugs took 70 to 280 s, by the load | 1 min |
+| `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false` or no change, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 3 answers took 15 s | 30 s |
 | `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
 | `... run CRATE` | the output of a `rattle_binary`, for tests and timing, and its status when that isn't 0. It has 3 GB: a program that needs more swaps, and its times mean nothing | 10 s |
 
@@ -56,6 +56,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
    A `broken` bug doesn't compile, so it tests nothing: fix its `new` and run `bugs` again.
+   While you work on one function, run only its bugs: `bugs CRATE NAME...`. Run all of them once at the end.
    "The proof doesn't fit" can hide a hole: show that the promise itself forbids the bug.
    A bug that adds a loop, or that breaks an `omega` inside an answer, is refused that way, so look whether `ensures fast` forbids it.
    Run `lazy` until it finds no hole: it asks of each contract whether it [forbids a lazy answer](references/practices.md#how-to-state-a-promise).
@@ -83,6 +84,8 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 ## The lab
 
 - The lab is in WSL `Ubuntu-24.04`, `~/lab`. `scripts/check` runs and finds everything there, so you need no `wsl` command.
+- `trial`, `bugs` and `lazy` keep each crate folder's trial script and AnTT cache in `lab/states`: at most 10 GB, gone after 3 days unused.
+  So they rest on that cache, AnTT's weakest part. Only `build` checks from scratch.
 - Never search from `/` or `C:/`: `find /` in Git Bash walks the whole disk for minutes. The authors' examples are not in your project.
   `examples PATTERN` prints a path and a line, and `show` takes that path as it is printed: `show rattle/tests/programs/allowing/proofs/Lib.antt:1-60`.
 - The tool is written in Rattle too: `tool/judge` decides and is proved, `tool/check` reads and prints, and `scripts/check` starts

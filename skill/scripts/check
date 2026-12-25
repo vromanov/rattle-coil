@@ -64,7 +64,8 @@ sandbox() {
   bazel='b() { local verb=$1; shift; /draft/bazel --output_user_root=/draft/bazel-root --host_jvm_args=-Xmx1000m "$verb" \
     --jobs=4 --color=no --curses=no --show_progress_rate_limit=20 --disk_cache=/draft/disk-cache --noremote_cache_async \
     "$@" 2>&1; }'
-  systemd-run --unit="$unit" --wait --pipe --collect --quiet \
+  # The script is text for bash: systemd would replace each `${...}` in it by itself.
+  systemd-run --unit="$unit" --wait --pipe --collect --quiet --expand-environment=no \
     -p User=user -p Group=user -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p PrivateTmp=yes -p PrivateDevices=yes \
     -p ProtectSystem=strict -p ProtectHome=tmpfs -p TemporaryFileSystem=/mnt:ro -p InaccessiblePaths=/run/WSL \
     -p BindReadOnlyPaths=/mnt/wsl/resolv.conf -p "BindPaths=$lab:/draft" -p "WorkingDirectory=/draft/work/$place" \
@@ -73,6 +74,58 @@ sandbox() {
     -p CPUAffinity=16-31 -p Nice=10 -p "RuntimeMaxSec=$2" \
     /bin/bash -c "$bazel
 $1" </dev/null 2>&1 8>&- 9>&-
+}
+
+# A line for each file below the folders: its digest and its path.
+digests() {
+  # Into a file first: a `find` that fails in a pipe would leave files out without a word.
+  find "$@" -type f -print0 >"$notes/found" && LC_ALL=C sort -z "$notes/found" | xargs -0 -r sha256sum
+}
+
+# One digest for the compiler's files, Bazel and the settings of the workspace. A file counts by its path, size and both
+# times, and the time of change of its state can't be set back.
+compiler() {
+  source=$(sed -n 's|.*path = "/draft/\([^"]*\)".*|\1|p' "$work/MODULE.bazel")
+  [ "$source" ] && [ -d "$lab/$source" ] || fail "$work/MODULE.bazel names no compiler below the lab"
+  {
+    find "$lab/$source" "$lab/bazel" ! -type d -printf '%p %l %s %T@ %C@\n' | LC_ALL=C sort
+    cat "$work/MODULE.bazel" "$work/.bazelversion"
+    for settings in "$work/.bazelrc" "$lab/home/.bazelrc"; do [ ! -f "$settings" ] || cat "$settings"; done
+  } | sha256sum
+}
+
+# What this run is made of, for the copies that `plan` listed in the notes.
+stamp_run() {
+  rm -rf "$state/now" && mkdir -p "$state/now/own" || fail "can't write below $state"
+  { sha256sum <"$program"; sha256sum <"$skill/scripts/check"; compiler; } >"$state/now/shared"
+  {
+    read -r name _
+    read -r below
+    # Without a folder, `find` would take the one it stands in.
+    (cd "$work" && if [ "$below" ]; then digests $below; fi) >"$state/now/below" || fail "can't read the crates below $name"
+    while read -r job folder _; do
+      (cd "$work/$folder" && digests .) >"$state/now/own/$job" || fail "can't read the copy $job"
+    done
+  } <"$notes/jobs"
+}
+
+# What `trial`, `bugs` and `lazy` keep of a crate lies in a folder of the lab: one for each crate of each worktree.
+# One that nobody used for three days is deleted, and all of them together stay below 10 GB, the longest unused first.
+# A check holds the lock of its crate's folder, so none is deleted under it, and two checks of one crate take turns.
+open_state() {
+  state=$lab/states/$(printf %s "$1" | sha256sum | cut -c1-16)
+  mkdir -p "$state" && touch "$state/used" && exec 7>"$state/lock" || fail "can't write below $lab/states"
+  # The sandbox puts into it what all kits share.
+  chown user:user "$lab/states"
+  flock -n 7 || { echo "another check of this crate is running, this one waits for its end" >&2; flock 7; }
+  find "$lab/states" -mindepth 2 -maxdepth 2 -name used -printf '%T@ %h\n' | sort -n >"$notes/states"
+  total=$(du -sk "$lab/states" | cut -f1)
+  old=$(($(date +%s) - 259200))
+  while read -r time folder; do
+    [ "${time%.*}" -lt $old ] || [ "$total" -gt 10485760 ] || break
+    size=$(du -sk "$folder" | cut -f1)
+    if flock -n "$folder/lock" rm -rf "$folder"; then total=$((total - size)); fi
+  done <"$notes/states"
 }
 
 # Builds and proves the program in ../tool, if that isn't done for its present source.
@@ -143,6 +196,8 @@ fi
 case $action in new | promises | trial | build | run | extremes | bugs | lazy)
   if [ "$action" = lazy ]; then
     [ $# -ge 1 ] || fail "lazy needs the folder of a crate, and then the functions, if not all are wanted"
+  elif [ "$action" = bugs ]; then
+    [ $# -ge 1 ] || fail "bugs needs the folder of a crate, and then the bugs, if not all are wanted"
   else
     [ $# = 1 ] || fail "$action needs the folder of one crate"
   fi
@@ -165,19 +220,41 @@ trial | build | run | extremes | bugs | lazy)
   [ -d "$lab/work/main" ] || fail "no Bazel workspace at $lab/work/main: set RATTLE_LAB"
   notes=$(mktemp -d)
   trap 'rm -rf "$notes"' EXIT
+  case $action in trial | bugs | lazy) open_state "$crate" ;; esac
   take_place "$action"
   # A shell that waits for a program in front hears a signal only when that program ends. `wait` hears it at once.
   trap 'systemctl stop "rattle-check-$(basename "$lab")-$place.service" >/dev/null 2>&1; exit 1' HUP INT TERM
-  "$program" plan "$action" "$crate" "$work" "$@" >"$notes/script" || exit
-  chown -R user:user "$work/crates" "$work"/bugs-* "$work"/lazy-* 2>/dev/null
   case $action in
     build) limits='3600 9' ;;
     trial | extremes) limits='600 3' ;;
     bugs | lazy) limits='900 6' ;;
     *) limits='900 3' ;;
   esac
-  sandbox "$(cat "$notes/script")" $limits >"$notes/output" &
-  wait $!
+  # Runs a script of the sandbox behind what it has printed so far.
+  run_script() {
+    sandbox "$1" $limits >>"$notes/output" 7>&- &
+    wait $!
+  }
+  : >"$notes/output"
+  case $action in
+  trial | bugs | lazy)
+    "$program" plan "$action" "$crate" "$work" "$@" >"$notes/jobs" || exit
+    if [ -s "$notes/jobs" ]; then
+      stamp_run
+      chown -R user:user "$work/crates" "$work"/bugs-* "$work"/lazy-* "$state" 2>/dev/null
+      "$program" dev "$action" "$notes" "$state" || exit
+      # The choice of what to run needs the files that the kit reads, so a new kit is made first.
+      if [ ! -f "$notes/run.sh" ]; then
+        run_script "$(cat "$notes/kit.sh")"
+        "$program" dev "$action" "$notes" "$state" built || exit
+      fi
+      [ ! -f "$notes/run.sh" ] || run_script "$(cat "$notes/kit.sh" "$notes/run.sh")"
+    fi ;;
+  *)
+    "$program" plan "$action" "$crate" "$work" >"$notes/script" || exit
+    chown -R user:user "$work/crates"
+    run_script "$(cat "$notes/script")" ;;
+  esac
   "$program" judge "$action" "$crate" "$notes/output" $full "$@"
   status=$?
   case $action in bugs | lazy)

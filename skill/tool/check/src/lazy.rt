@@ -3,8 +3,9 @@
 
 use crate::audit::{head, split, without_comment};
 use crate::crates::{place, place_alone, rule_name};
+use crate::dev;
 use crate::files::{cut, fail, first_word, has_word, in_word, name_of, pad, read, remove, sorted, write};
-use crate::outcome::{lines_of, script, show, PART};
+use crate::outcome::{below_of, lines_of, show, PART, RESTS_ON};
 use judge::report::{self, Lazy};
 use judge::source;
 
@@ -273,13 +274,12 @@ pub fn plan(folder: &str, workspace: &str, asked: &[&str]) {
     let functions = chosen(folder, asked);
     let tries = tries(&functions);
     if tries.is_empty() {
-        println!("true");
         return;
     }
-    place(workspace, folder, &format!("{group}/unbroken"));
-    let mut names = vec![String::from("unbroken")];
+    let name = name_of(folder);
+    place(workspace, folder, &format!("crates/{name}"));
     // The unbroken crate is checked whole, and each other one only in the goals of its function.
-    let mut asked_of = vec![String::from("unbroken")];
+    let mut copies = Vec::new();
     for (number, (function, body)) in tries.iter().enumerate() {
         let package = format!("{group}/{number}");
         place_alone(workspace, folder, &package);
@@ -296,11 +296,9 @@ pub fn plan(folder: &str, workspace: &str, asked: &[&str]) {
             let left = judge::cut::cut(&lines_of(&read(path)), function.name.as_bytes());
             write(path, &String::from_utf8_lossy(&left));
         }
-        names.push(format!("{number}"));
-        asked_of.push(format!("{number} --only {}", function.name));
+        copies.push((format!("{number}"), package, format!("--only {}", function.name)));
     }
-    let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
-    script(&group, &names, &rule, &asked_of);
+    dev::jobs(name, &rule, &below_of(folder), &copies);
 }
 
 /// What a line says about one lazy answer, from the part of the output that is about it.
@@ -323,7 +321,8 @@ fn told(verdict: Lazy, part: &str) -> String {
 
 /// Prints a line for each lazy answer and for each function without one. The answer is whether there is no hole.
 #[unconfined]
-pub fn judge(folder: &str, output: &str, asked: &[&str], full: bool) -> bool {
+pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> bool {
+    let output = &read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();
     let part_of = |name: &str| parts.iter().rev().find(|(known, _)| *known == name).map(|(_, part)| *part);
     let functions = chosen(folder, asked);
@@ -359,6 +358,7 @@ pub fn judge(folder: &str, output: &str, asked: &[&str], full: bool) -> bool {
         }
     }
     let tally = report::lazy_tally(&verdicts);
+    println!("{RESTS_ON}");
     println!("holes: {}. Of {} lazy answers {} are refused and {} not tried. Functions without one: {without}",
         tally.holes, verdicts.len(), tally.refused, tally.not_tried);
     tally.holes == 0

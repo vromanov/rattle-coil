@@ -2,20 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-survey-given,
+from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-survey-given, reuse-same_lines-given, reuse-is_named-given, reuse-only_named-given,
   report-tally-given, text-append-given, text-begins-given, text-has-given, text-replace_once-given, text-skip-given,
   report-lazy_tally-given, report-other_error-given, source-arrow-given, source-first_alone-given, source-join-given,
   source-lends-given, source-says-given, source-says_of-given, verdict-marked-given, verdict-ended-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
   steps-value-given, steps-loop_body-given, source-mentions-given,
   toml-quoted-given, toml-read-given
 from Rattle.judge.crate.proofs.Tomls use with_front
-from Rattle.judge.specs use any_has, arrow, begins, by_other_code, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, in_proof, has, holes, joined,
+from Rattle.judge.specs use any_has, is_named, only_named, same_lines, arrow, begins, by_other_code, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, in_proof, has, holes, joined,
   largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
   Reads
 from Rattle.judge.types use toml-Item
 from native.List use drop, length, take
 from native.Bool use ltb
-from std.Bool use cond, false, true
+from std.Bool use cond, false, true, ◌||◌
 from std.List use List, [], ◌++◌
 from std.Option use none
 from std.Path use ◌≡◌
@@ -82,6 +82,31 @@ report-survey = record {
     × (now.broken ≡ first_broken now.changed.now now.i (drop now.i now.lines.now))
     × (now.in_proof ≡ in_proof now.changed.now (drop now.i now.lines.now));
   loop-i-measure = λ now. now.i;
+}
+
+abbrev pub reuse-same_lines {𝓁} : reuse-same_lines-given {𝓁, _}
+reuse-same_lines = record {
+  loop-i = λ now.
+    (now.i ≤ length now.one.now) × (length now.one.now ≡ length now.other.now)
+    × (same_lines (drop now.i now.one.now) (drop now.i now.other.now) ≡ same_lines now.one.now now.other.now);
+  loop-i-measure = λ now. length now.one - now.i;
+}
+
+abbrev pub reuse-is_named {𝓁} : reuse-is_named-given {𝓁, _}
+reuse-is_named = record {
+  loop-i = λ now.
+    (now.i ≤ length now.named.now)
+    × (is_named (drop now.i now.named.now) now.path.now ≡ is_named now.named.now now.path.now);
+  loop-i-measure = λ now. length now.named - now.i;
+}
+
+abbrev pub reuse-only_named {𝓁} : reuse-only_named-given {𝓁, _}
+reuse-only_named = record {
+  loop-i = λ now.
+    (now.i ≤ length now.then.now) × (length now.then.now ≡ length now.now.now)
+    × (only_named now.named.now (drop now.i now.then.now) (drop now.i now.now.now)
+      ≡ only_named now.named.now now.then.now now.now.now);
+  loop-i-measure = λ now. length now.then - now.i;
 }
 
 abbrev pub report-tally {𝓁} : report-tally-given {𝓁, _}

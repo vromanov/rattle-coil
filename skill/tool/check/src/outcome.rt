@@ -1,6 +1,7 @@
 //! What the sandbox has to run for each command, and what its output means.
 
-use crate::crates::{bugs, closure, place, place_alone, place_broken, rule_name};
+use crate::crates::{bugs, closure, place, place_alone, place_broken, rule_name, Bug};
+use crate::dev;
 use crate::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
 use judge::growth::{self, Growth, Taken};
 use judge::report::{self, Verdict};
@@ -8,6 +9,8 @@ use judge::verdict;
 
 const PASSED: &str = "Build completed successfully";
 const SIZES: [&str; 4] = ["1,000", "10,000", "100,000", "1,000,000"];
+/// What `trial`, `bugs` and `lazy` say under their results.
+pub const RESTS_ON: &str = "Rests on AnTT's cache of earlier runs. Only `build` checks from scratch";
 /// The first words of a line that the scripts below print between the parts of the output.
 pub const PART: &str = "=== ";
 /// So many broken crates are tried at the same time. Bazel starts one `run` at a time, so it only writes a script for each.
@@ -44,32 +47,55 @@ pub fn plan(action: &str, folder: &str, workspace: &str) {
     let rule = rule_name(folder);
     let name = name_of(folder);
     let package = format!("crates/{name}");
-    if action != "bugs" {
-        place(workspace, folder, &package);
-    }
+    place(workspace, folder, &package);
     match action {
-        "trial" => println!("b run //{package}:{rule}.dev"),
+        "trial" => dev::jobs(name, &rule, &below_of(folder), &[]),
         "build" => build_script(folder, &package),
         "run" => println!("b run //{package}:{rule}\necho \"{PART}ended $?\""),
         "extremes" => {
             println!("b build //{package}:{rule} || exit 1\nbinary=bazel-bin/{package}/{rule}");
             say(EXTREMES);
         }
-        "bugs" => {
-            let known = bugs(folder);
-            let group = format!("bugs-{name}");
-            remove(&format!("{workspace}/{group}"));
-            place(workspace, folder, &format!("{group}/unbroken"));
-            let mut names = vec!["unbroken"];
-            for bug in &known {
-                place_broken(workspace, folder, &format!("{group}/{}", bug.name), bug);
-                names.push(&bug.name);
-            }
-            let asked: Vec<String> = names.iter().map(|name| String::from(*name)).collect();
-            script(&group, &names, &rule, &asked);
-        }
         _ => fail(&format!("no plan for {action}")),
     }
+}
+
+/// The bugs that were asked for by name, or all, and how many the crate has.
+#[unconfined]
+fn chosen(folder: &str, asked: &[&str]) -> (Vec<Bug>, usize) {
+    let all = bugs(folder);
+    for word in asked {
+        if !all.iter().any(|bug| bug.name == *word) {
+            let names: Vec<&str> = all.iter().map(|bug| bug.name.as_str()).collect();
+            fail(&format!("no bug {word} in bugs.toml. There are: {}", names.join(", ")));
+        }
+    }
+    let known = all.len();
+    (all.into_iter().filter(|bug| asked.is_empty() || asked.contains(&bug.name.as_str())).collect(), known)
+}
+
+/// The folders in the workspace of the crates below this one.
+#[unconfined]
+pub fn below_of(folder: &str) -> Vec<String> {
+    closure(folder, &format!("crates/{}", name_of(folder))).into_iter().skip(1).map(|(_, package)| package).collect()
+}
+
+/// Puts the crate into the workspace, and a broken copy for each bug that was asked for, and lists them.
+#[unconfined]
+pub fn plan_bugs(folder: &str, workspace: &str, asked: &[&str]) {
+    let rule = rule_name(folder);
+    let name = name_of(folder);
+    let group = format!("bugs-{name}");
+    let (known, _) = chosen(folder, asked);
+    remove(&format!("{workspace}/{group}"));
+    place(workspace, folder, &format!("crates/{name}"));
+    let mut copies = Vec::new();
+    for bug in &known {
+        let package = format!("{group}/{}", bug.name);
+        place_broken(workspace, folder, &package, bug);
+        copies.push((bug.name.clone(), package, String::new()));
+    }
+    dev::jobs(name, &rule, &below_of(folder), &copies);
 }
 
 /// Builds, and then marks what the verdict takes as given: the lines of the file of axioms that a program's verdict
@@ -237,23 +263,25 @@ fn judge_run(output: &str, full: bool) -> bool {
     false
 }
 
-/// The script that tries each broken crate of a group, and prints what each gave behind a line with its name.
+/// The script that builds and tries each broken crate of a group, and prints what each gave behind a line with its name.
+/// Only for a copy that the kit of the unbroken crate can't run.
 /// `asked` has a line for each crate: its name, and then what its trial is given. A pass with something given counts
 /// only if the whole trial passes too: `--only` takes each name that begins so, and what was given can be another
 /// function's beginning.
 #[unconfined]
-pub fn script(group: &str, names: &[&str], rule: &str, asked: &[String]) {
+pub fn script(group: &str, names: &[&str], rule: &str, asked: &[String]) -> String {
     let labels: Vec<String> = names.iter().map(|name| format!("//{group}/{name}:{rule}.dev")).collect();
-    println!("b build {} | tail -3\nmkdir /tmp/broken", labels.join(" "));
+    let mut script = format!("b build {} | tail -3\nmkdir /tmp/broken\n", labels.join(" "));
     for (name, label) in names.iter().zip(&labels) {
-        println!("b run --script_path=/tmp/broken/{name} {label} >/tmp/broken/{name}.out");
+        script.push_str(&format!("b run --script_path=/tmp/broken/{name} {label} >/tmp/broken/{name}.out\n"));
     }
     let asked: Vec<String> = asked.iter().map(|line| format!("'{line}'")).collect();
-    println!("cat >/tmp/broken/try <<'END'\n{TRY}END");
-    println!("printf '%s\\n' {} | xargs -P {AT_ONCE} -L 1 bash /tmp/broken/try", asked.join(" "));
+    script.push_str(&format!("cat >/tmp/broken/try <<'END'\n{TRY}END\n"));
+    script.push_str(&format!("printf '%s\\n' {} | xargs -P {AT_ONCE} -L 1 bash /tmp/broken/try\n", asked.join(" ")));
     for name in names {
-        println!("echo \"{PART}{name}\"; cat /tmp/broken/{name}.out");
+        script.push_str(&format!("echo \"{PART}{name}\"; cat /tmp/broken/{name}.out\n"));
     }
+    script
 }
 
 #[unconfined]
@@ -277,6 +305,7 @@ pub fn judge(action: &str, folder: &str, output: &str, full: bool) -> bool {
     match action {
         "trial" => {
             show(&output, full);
+            println!("{RESTS_ON}");
             output.contains("passes its trial")
         }
         "run" => judge_run(&output, full),
@@ -297,13 +326,14 @@ pub fn judge(action: &str, folder: &str, output: &str, full: bool) -> bool {
             proved
         }
         "extremes" => judge_extremes(&output),
-        "bugs" => judge_bugs(folder, &output, full),
         _ => fail(&format!("no judgement for {action}")),
     }
 }
 
+/// Prints a line for each bug that was asked for. The answer is whether each of them is refused.
 #[unconfined]
-fn judge_bugs(folder: &str, output: &str, full: bool) -> bool {
+pub fn judge_bugs(folder: &str, output_file: &str, asked: &[&str], full: bool) -> bool {
+    let output = &read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();
     let part_of = |name: &str| parts.iter().rev().find(|(known, _)| *known == name).map(|(_, part)| *part);
     let unbroken = part_of("unbroken");
@@ -311,7 +341,7 @@ fn judge_bugs(folder: &str, output: &str, full: bool) -> bool {
         show(unbroken.unwrap_or(output), full);
         fail("the unbroken crate doesn't pass, so the bugs say nothing");
     }
-    let known = bugs(folder);
+    let (known, total) = chosen(folder, asked);
     let width = known.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();
     for bug in &known {
@@ -353,6 +383,12 @@ fn judge_bugs(folder: &str, output: &str, full: bool) -> bool {
     }
     if tally.unknown > 0 {
         println!("unknown: {}. Nothing says that the bug is refused: `bugs --full` shows the output", tally.unknown);
+    }
+    println!("{RESTS_ON}");
+    if known.len() == total {
+        println!("all {total} bugs were run");
+    } else {
+        println!("ONLY {} of {total} bugs were run. Run all of them before you finish", known.len());
     }
     tally.refused == known.len()
 }
