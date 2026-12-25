@@ -1,0 +1,47 @@
+-- What the notions of a signature, a contract and a proof file say of their rest. Only lists and numbers are here.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.judge.specs use after, begins, belongs, empty_clause, front, owns, says, skip, unimport
+from Rattle.judge.specs.Words use COMMA, ENSURES
+from Rattle.judge.types use text-Kind
+from Rattle.judge.crate.proofs.Tomls use skip_is_shorter
+from native.List use drop, drop-drop, length, length-drop
+from std.Bool use cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub says_next : (text : List ℕ) (i : ℕ) → i < length text
+  → says (drop i text)
+    ≡ (begins ENSURES (drop i text) && not (empty_clause (drop 7 (drop i text)))) || says (drop (suc i) text)
+says_next [] i inside = absurd omega
+says_next (x ∷ rest) zero inside = refl
+says_next (x ∷ rest) (suc i) inside = says_next rest i omega
+
+-- The bytes that are still to be left out can be dropped at once.
+pub unimport_skips : (name : List ℕ) (k : ℕ) (text : List ℕ) → unimport name k text ≡ unimport name 0 (drop k text)
+unimport_skips name zero text = refl
+unimport_skips name (suc k) [] = refl
+unimport_skips name (suc k) (x ∷ rest) = unimport_skips name k rest
+
+-- What `skip` leaves is what comes after `front`.
+pub skip_is_drop : (kind : text-Kind) (text : List ℕ) → skip kind text ≡ drop (length (front kind text)) text
+skip_is_drop kind [] = refl
+skip_is_drop kind (x ∷ rest) = grind (auto, skip_is_drop kind rest)
+
+-- Where a word starts, it is kept or left out as a whole.
+pub unimport_word : (name text : List ℕ) → length (skip text-Kind.Word text) < length text
+  → unimport name 0 text
+    ≡ cond (owns name (front text-Kind.Word text))
+      (unimport name 0 (after COMMA (skip text-Kind.Word text)))
+      (front text-Kind.Word text ++ unimport name 0 (skip text-Kind.Word text))
+unimport_word name [] shorter = absurd (grind only shorter)
+unimport_word name (x ∷ rest) shorter =
+  let length_of : ℕ = length (front text-Kind.Word rest) in
+  let comma : ℕ = cond (begins COMMA (skip text-Kind.Word rest)) 1 0 in
+  grind (auto, skip_is_drop text-Kind.Word rest, unimport_skips name (length_of + comma) rest,
+    unimport_skips name length_of rest, drop-drop comma length_of rest)
+
+-- A byte that no name has is kept, and what comes after it is read on its own.
+pub unimport_other : (name : List ℕ) (x : ℕ) (rest : List ℕ) → skip text-Kind.Word (x ∷ rest) ≡ x ∷ rest
+  → unimport name 0 (x ∷ rest) ≡ x ∷ unimport name 0 rest
+unimport_other name x rest stays = grind (auto, skip_is_shorter text-Kind.Word rest)

@@ -1,10 +1,13 @@
 #![targets("x86_64-linux")]
 #![total]
 
-//! All that the tool decides: which lines it shows, which bugs are refused, what grows too fast, what `bugs.toml` says.
+//! All that the tool decides: which lines it shows, which bugs are refused, what grows too fast, what `bugs.toml` says,
+//! what a contract says, which lazy answers a function gets and what becomes of them.
 //! It reads no file and prints nothing.
 
+pub mod cut;
 pub mod growth;
 pub mod report;
+pub mod source;
 pub mod text;
 pub mod toml;

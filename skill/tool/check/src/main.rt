@@ -9,10 +9,13 @@
 //! examples PATTERN                                    prints the places that `grep` found, which come in at the input
 //! plan ACTION CRATE WORKSPACE                         copies the crate there and prints what to run in the sandbox
 //! judge ACTION CRATE OUTPUT [--full]                  says what the sandbox's output means
+//!
+//! For `lazy` both take the names of functions behind these words.
 
 mod audit;
 mod crates;
 mod files;
+mod lazy;
 mod library;
 mod outcome;
 
@@ -31,6 +34,8 @@ const HELP: &str = "Checks a Rattle crate on this machine.
 ~/.claude/skills/rattle/scripts/check run   CRATE_FOLDER    builds a rattle_binary and runs it, for tests and timing
 ~/.claude/skills/rattle/scripts/check extremes CRATE_FOLDER runs a rattle_binary on its worst inputs, up to a million items, each on a stack of 1 MB
 ~/.claude/skills/rattle/scripts/check bugs  CRATE_FOLDER    breaks the crate as its bugs.toml says, and shows which bugs are refused
+~/.claude/skills/rattle/scripts/check lazy  CRATE_FOLDER [FUNCTION...]
+                                                            gives each function a lazy body without its proofs: HOLE if proved
 
 --full prints all that is known at each open goal. Exit code: 0 as wanted, 1 not, 2 the command is wrong.
 It runs in WSL and sees only the lab folder: no Windows drive, no home.
@@ -50,6 +55,12 @@ fn main() -> u8 {
         ["show", places @ ..] => library::show(places),
         ["sources"] => library::sources(),
         ["examples", pattern] => library::examples(pattern),
+        ["plan", "lazy", folder, workspace, asked @ ..] => lazy::plan(folder, workspace, asked),
+        ["judge", "lazy", folder, output, asked @ ..] => {
+            let full = asked.contains(&"--full");
+            let asked: Vec<&str> = asked.iter().copied().filter(|&word| word != "--full").collect();
+            return !lazy::judge(folder, &files::read(output), &asked, full) as u8;
+        }
         ["plan", action, folder, workspace] => outcome::plan(action, folder, workspace),
         ["judge", action, folder, output] => return !outcome::judge(action, folder, output, false) as u8,
         ["judge", action, folder, output, "--full"] => return !outcome::judge(action, folder, output, true) as u8,

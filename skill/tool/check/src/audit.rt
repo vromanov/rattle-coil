@@ -27,7 +27,7 @@ fn shared_in(text: &str) -> Vec<String> {
 }
 
 #[unconfined]
-fn without_comment(line: &str) -> &str {
+pub fn without_comment(line: &str) -> &str {
     line.split_once("//").map_or(line, |(code, _)| code)
 }
 
@@ -36,9 +36,17 @@ fn after<'a>(text: &'a str, start: &str) -> &'a str {
     text.strip_prefix(start).unwrap_or(text)
 }
 
+/// A function's header, cut where its first clause or its `where` begins: the signature, and the contract.
+#[unconfined]
+pub fn split(header: &str) -> (String, String) {
+    let at = [" requires", " ensures", " spec ", " where "].iter().filter_map(|word| header.find(*word)).min();
+    let (signature, contract) = header.split_at(at.unwrap_or(header.len()));
+    (String::from(signature), String::from(contract))
+}
+
 /// The spaces before a function's head, and its name.
 #[unconfined]
-fn head(line: &str) -> Option<(&str, &str)> {
+pub fn head(line: &str) -> Option<(&str, &str)> {
     let start = line.trim_start();
     let mut rest = start;
     if let Some(open) = rest.strip_prefix("pub(") {
@@ -132,9 +140,10 @@ fn first_that_ends(lines: &[&str], from: usize, to: usize, wanted: &str) -> Opti
     (from..to).find(|&i| lines[i].trim_end() == wanted)
 }
 
-/// Prints a row for the function whose head is at `at`, and gives the number of its gaps.
+/// Prints a row for the function whose head is at `at`, and gives the number of its gaps, and of its bounds that only a
+/// comment says: nothing proves them.
 #[unconfined]
-fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, secrets: &[String]) -> usize {
+fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, secrets: &[String]) -> (usize, usize) {
     let above: Vec<&str> = lines[..at].iter().rev().map(|line| line.trim())
         .take_while(|line| line.starts_with("///") || line.starts_with("#[")).collect();
     let end = first_that_ends(lines, at, lines.len(), &format!("{indent}}}")).unwrap_or(lines.len() - 1);
@@ -153,20 +162,22 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
     let body = body.join("\n");
     if above.contains(&"#[unconfined]") {
         println!("  {}the edge: it does IO and promises nothing, so test it", pad(name, 20));
-        return 0;
+        return (0, 0);
     }
     let said = |word: &str| above.iter().any(|line| line.starts_with(&format!("/// {word}:")));
     let recurses = calls_itself(name, &body);
     let repeats = recurses || words(&body).any(|word| word == "while" || word == "loop" || word == "for");
+    let code: Vec<&str> = lines[at..opening + 1].iter().map(|line| without_comment(line).trim()).collect();
+    let (signature, clauses) = split(code.join(" ").trim_end_matches([' ', '{', ';']));
     let row = [
-        if contract.contains("ensures") { "yes" } else { MISSING },
+        if judge::source::answers(signature.as_bytes(), clauses.as_bytes()) { "yes" } else { MISSING },
         if is_total || above.contains(&"#[total]") { "yes" } else { MISSING },
         if !repeats {
             "once"
         } else if contract.contains("ensures fast") {
             "bounded"
         } else if said("Steps") {
-            "in words"
+            "unproved"
         } else {
             MISSING
         },
@@ -181,6 +192,7 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
         },
     ];
     let mut gaps = row.iter().filter(|&&cell| cell == MISSING).count();
+    let mut in_words = (row[2] == "unproved") as usize;
 
     let taken = lines[at..opening + 1].concat();
     let taken = taken.split_once("ensures").map_or(taken.as_str(), |(before, _)| before);
@@ -203,11 +215,16 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
     }
     let cells: Vec<String> = row.iter().map(|cell| pad(cell, 10)).collect();
     println!("  {}{}{kind}", pad(name, 20), cells.concat());
-    if recurses && !contract.contains("ensures depth") && !said("Depth") {
-        println!("  {}calls itself, and Rattle never asks how deep. Use a loop with a fixed array of what waits, or say it: `ensures depth`, `/// Depth:`", pad("", 20));
-        gaps += 1;
+    if recurses && !contract.contains("ensures depth") {
+        if said("Depth") {
+            println!("  {}calls itself, and how deep is only said in words: unproved", pad("", 20));
+            in_words += 1;
+        } else {
+            println!("  {}calls itself, and Rattle never asks how deep. Use a loop with a fixed array of what waits, or say it: `ensures depth`, `/// Depth:`", pad("", 20));
+            gaps += 1;
+        }
     }
-    gaps
+    (gaps, in_words)
 }
 
 /// Says whether every function has all its promises.
@@ -215,6 +232,7 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, is_total: bool, se
 pub fn promises(folder: &str) -> bool {
     let _ = rule_name(folder);
     let mut gaps = 0;
+    let mut in_words = 0;
     // A crate's root says it for all its modules.
     let is_total = ["lib.rt", "main.rt"].iter().map(|root| format!("{folder}/src/{root}"))
         .any(|root| is_file(&root) && read(&root).lines().any(|line| line == "#![total]"));
@@ -230,7 +248,9 @@ pub fn promises(folder: &str) -> bool {
                 gaps += 1;
             }
             if let Some((indent, name)) = head(lines[at]) {
-                gaps += audit(&lines, at, indent, name, is_total, &secrets);
+                let (missing, only_said) = audit(&lines, at, indent, name, is_total, &secrets);
+                gaps += missing;
+                in_words += only_said;
             }
         }
     }
@@ -238,6 +258,11 @@ pub fn promises(folder: &str) -> bool {
         println!("{gaps} gaps");
     } else {
         println!("every function says what it has to");
+    }
+    match in_words {
+        0 => {}
+        1 => println!("1 bound is only said in words"),
+        _ => println!("{in_words} bounds are only said in words"),
     }
     gaps == 0
 }

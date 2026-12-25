@@ -1,6 +1,6 @@
 ---
 name: rattle
-description: "'напиши на раттл', Rattle, AnTT, .rt files, обещания, контракты, доказательства: how to write, prove, break and measure Rattle code on this machine."
+description: "'напиши на раттл', Rattle, AnTT, .rt files, обещания, контракты, доказательства: write, prove, break and measure Rattle code here."
 ---
 
 # Rattle
@@ -25,6 +25,7 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... trial CRATE --full` | what is known at each open goal | 10 s |
 | `... build CRATE` | the verdict. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
 | `... bugs CRATE` | which of the bugs in `CRATE/bugs.toml` are refused. Four at a time: 26 bugs took 28 s | 30 s |
+| `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false` or no change, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 10 answers took 30 s | 30 s |
 | `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
 | `... run CRATE` | the output of a `rattle_binary`, for tests and timing | 10 s |
 
@@ -54,7 +55,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
    "The proof doesn't fit" can hide a hole: show that the promise itself forbids the bug.
-   Try each function that can refuse with a [lazy body](references/practices.md#how-to-state-a-promise).
+   Run `lazy` until it finds no hole: it asks of each contract whether it [forbids a lazy answer](references/practices.md#how-to-state-a-promise).
    Model the function and its bugs in a few lines of Python, and test them against the contract on all small inputs.
 6. Run the real code on all small inputs, count its steps, and look at the worst. Then add that shape to the crate's
    extremes and run `extremes`: a proof covers neither the stack, nor the time, nor how much memory `add` takes.

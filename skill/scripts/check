@@ -109,9 +109,14 @@ for word do
 done
 action=${1:-nothing}
 [ $# = 0 ] || shift
-case $action in new | promises | trial | build | run | extremes | bugs)
-  [ $# = 1 ] || fail "$action needs the folder of one crate"
+case $action in new | promises | trial | build | run | extremes | bugs | lazy)
+  if [ "$action" = lazy ]; then
+    [ $# -ge 1 ] || fail "lazy needs the folder of a crate, and then the functions, if not all are wanted"
+  else
+    [ $# = 1 ] || fail "$action needs the folder of one crate"
+  fi
   crate=$(folder "$1")
+  shift
   # While the tool itself is being changed, the last one that passed checks it.
   case $crate in "$skill"/tool/*) [ -x "$program" ] || prepare ;; *) prepare ;; esac ;;
 *) prepare ;;
@@ -125,26 +130,27 @@ examples)
     [ $? -lt 2 ] || fail "this is no regular expression: $pattern"
     "$program" sources | xargs -d '\n' grep -anHP -e "$pattern" | "$program" examples "$pattern"
   done ;;
-trial | build | run | extremes | bugs)
+trial | build | run | extremes | bugs | lazy)
   [ -d "$lab/work/main" ] || fail "no Bazel workspace at $lab/work/main: set RATTLE_LAB"
   notes=$(mktemp -d)
   trap 'rm -rf "$notes"' EXIT
   take_place "$action"
   # A shell that waits for a program in front hears a signal only when that program ends. `wait` hears it at once.
   trap 'systemctl stop "rattle-check-$(basename "$lab")-$place.service" >/dev/null 2>&1; exit 1' HUP INT TERM
-  "$program" plan "$action" "$crate" "$work" >"$notes/script" || exit
-  chown -R user:user "$work/crates" "$work"/bugs-* 2>/dev/null
+  "$program" plan "$action" "$crate" "$work" "$@" >"$notes/script" || exit
+  chown -R user:user "$work/crates" "$work"/bugs-* "$work"/lazy-* 2>/dev/null
   case $action in
     build) limits='3600 9' ;;
     trial | extremes) limits='600 3' ;;
-    bugs) limits='900 6' ;;
+    bugs | lazy) limits='900 6' ;;
     *) limits='900 3' ;;
   esac
   sandbox "$(cat "$notes/script")" $limits >"$notes/output" &
   wait $!
-  "$program" judge "$action" "$crate" "$notes/output" $full
+  "$program" judge "$action" "$crate" "$notes/output" $full "$@"
   status=$?
   [ "$action" != bugs ] || rm -rf "$work/bugs-$(basename "$crate")"
+  [ "$action" != lazy ] || rm -rf "$work/lazy-$(basename "$crate")"
   exit $status ;;
 *) exec "$program" "$action" "$@" ;;
 esac

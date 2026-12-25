@@ -1,0 +1,110 @@
+//! Takes out of a proof file what belongs to one function: its declarations, and their names in the imports.
+//! What belongs to `name` is called `name`, or begins with `name-`.
+
+use crate::text::{append, begins, has, skip, Kind};
+
+/// The place after `word`, if it stands at `from`. Otherwise `from`.
+fn past(text: &[u8], from: usize, word: &[u8]) -> usize
+    requires { from ≤ length text.now }
+    ensures inside { (from ≤ result) × (result ≤ length text.now) }
+    ensures passed { drop result text.now ≡ specs.after word.now (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if begins(&text[from..], word) { from + word.len() } else { from }
+}
+
+/// Whether a word of a proof file is a name of the function: its own, or one of its goals, invariants and sizes.
+pub fn owns(name: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.owns name.now word.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    begins(word, name) && (word.len() == name.len() || begins(&word[name.len()..], b"-"))
+}
+
+/// Whether the line begins a declaration, and doesn't go on with one. An `unfolding` line goes on with one.
+pub fn starts_block(line: &[u8]) -> bool
+    ensures { result ≡ specs.starts_block line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    line.len() > 0 && line[0] != 32 && line[0] != 9 && line[0] != 125 && line[0] != 41 && line[0] != 93
+        && line[0] != 123 && line[0] != 124 && !begins(line, b"--") && !begins(line, b"unfolding ")
+}
+
+/// Whether the line begins an import of what the compiler makes of the functions. Another module, such as `specs`,
+/// can have a name that is also a function's, and that one stays.
+fn is_import(line: &[u8]) -> bool
+    ensures { result ≡ specs.is_import line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    (begins(line, b"from ") || begins(line, b"pub from ")) && (has(line, b".crate.") || has(line, b".contracts "))
+}
+
+/// Whether the declaration that begins on this line is one of the function's.
+fn declares(line: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.owns name.now (specs.declared line.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    // `pub` stands before the other words or behind them.
+    let mut at = past(line, 0, b"pub ");
+    at = past(line, at, b"unfoldable ");
+    at = past(line, at, b"instance ");
+    at = past(line, at, b"abbrev ");
+    at = past(line, at, b"pub ");
+    at = past(line, at, b"data ");
+    at = past(line, at, b"record ");
+    let end = skip(line, at, Kind::Word);
+    owns(name, &line[at..end])
+}
+
+/// A line of an import without the function's names, each with the comma behind it.
+/// The checker takes a list that ends with a comma, and an empty one.
+/// Steps: one for each byte.
+/// Memory: the line.
+fn unimport(line: &[u8], name: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.unimport name.now 0 line.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < line.len() {
+        let end = skip(line, i, Kind::Word);
+        if end == i {
+            out.push(line[i]);
+            i += 1;
+        } else if owns(name, &line[i..end]) {
+            i = past(line, end, b",");
+        } else {
+            append(&mut out, &line[i..end]);
+            i = end;
+        }
+    }
+    out
+}
+
+/// The proof file without what belongs to the function.
+/// Steps: one look at each byte.
+/// Memory: the file.
+pub fn cut(lines: &[Vec<u8>], name: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.cut name.now false false lines.now }
+{
+    let mut out = Vec::new();
+    let mut dropped = false;
+    let mut import = false;
+    let mut i = 0;
+    while i < lines.len() {
+        if starts_block(&lines[i]) {
+            dropped = declares(&lines[i], name);
+            import = is_import(&lines[i]);
+        }
+        if !dropped {
+            if import {
+                let kept = unimport(&lines[i], name);
+                append(&mut out, &kept);
+            } else {
+                append(&mut out, &lines[i]);
+            }
+            out.push(10);
+        }
+        i += 1;
+    }
+    out
+}

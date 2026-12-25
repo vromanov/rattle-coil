@@ -8,7 +8,7 @@ use judge::report::{self, Verdict};
 const PASSED: &str = "Build completed successfully";
 const SIZES: [&str; 4] = ["1,000", "10,000", "100,000", "1,000,000"];
 /// The first words of a line that the scripts below print between the parts of the output.
-const PART: &str = "=== ";
+pub const PART: &str = "=== ";
 /// So many broken crates are tried at the same time. Bazel starts one `run` at a time, so it only writes a script for each.
 const AT_ONCE: u32 = 4;
 
@@ -27,6 +27,14 @@ set -o pipefail
   done
 done; } 2>/dev/null
 echo \"=== end $?\"
+";
+
+/// Tries one broken crate, which the first word names.
+const TRY: &str = "name=$1
+shift
+out=/tmp/broken/$name.out
+bash /tmp/broken/$name \"$@\" >>$out 2>&1
+if [ $# -gt 0 ] && grep -q 'passes its trial' $out; then bash /tmp/broken/$name >$out 2>&1; fi
 ";
 
 /// Puts the crate into the workspace and prints the script for the sandbox.
@@ -56,28 +64,40 @@ pub fn plan(action: &str, folder: &str, workspace: &str) {
                 place_broken(workspace, folder, &format!("{group}/{}", bug.name), bug);
                 names.push(&bug.name);
             }
-            let labels: Vec<String> = names.iter().map(|name| format!("//{group}/{name}:{rule}.dev")).collect();
-            println!("b build {} | tail -3\nmkdir /tmp/bugs", labels.join(" "));
-            for (name, label) in names.iter().zip(&labels) {
-                println!("b run --script_path=/tmp/bugs/{name} {label} >/tmp/bugs/{name}.out");
-            }
-            println!("printf '%s\\n' {} | xargs -P {AT_ONCE} -I@ bash -c 'bash /tmp/bugs/@ >>/tmp/bugs/@.out 2>&1'", names.join(" "));
-            for name in &names {
-                println!("echo \"{PART}{name}\"; cat /tmp/bugs/{name}.out");
-            }
+            let asked: Vec<String> = names.iter().map(|name| String::from(*name)).collect();
+            script(&group, &names, &rule, &asked);
         }
         _ => fail(&format!("no plan for {action}")),
     }
 }
 
+/// The script that tries each broken crate of a group, and prints what each gave behind a line with its name.
+/// `asked` has a line for each crate: its name, and then what its trial is given. A pass with something given counts
+/// only if the whole trial passes too: `--only` takes each name that begins so, and what was given can be another
+/// function's beginning.
 #[unconfined]
-fn lines_of(text: &str) -> Vec<Vec<u8>> {
+pub fn script(group: &str, names: &[&str], rule: &str, asked: &[String]) {
+    let labels: Vec<String> = names.iter().map(|name| format!("//{group}/{name}:{rule}.dev")).collect();
+    println!("b build {} | tail -3\nmkdir /tmp/broken", labels.join(" "));
+    for (name, label) in names.iter().zip(&labels) {
+        println!("b run --script_path=/tmp/broken/{name} {label} >/tmp/broken/{name}.out");
+    }
+    let asked: Vec<String> = asked.iter().map(|line| format!("'{line}'")).collect();
+    println!("cat >/tmp/broken/try <<'END'\n{TRY}END");
+    println!("printf '%s\\n' {} | xargs -P {AT_ONCE} -L 1 bash /tmp/broken/try", asked.join(" "));
+    for name in names {
+        println!("echo \"{PART}{name}\"; cat /tmp/broken/{name}.out");
+    }
+}
+
+#[unconfined]
+pub fn lines_of(text: &str) -> Vec<Vec<u8>> {
     text.lines().map(|line| line.as_bytes().to_vec()).collect()
 }
 
 /// The errors, and each open goal without what is known there. `judge` chooses the lines.
 #[unconfined]
-fn show(output: &str, full: bool) {
+pub fn show(output: &str, full: bool) {
     let chosen = report::choose(&lines_of(output), full);
     let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
         .map(|(line, _)| if full { line } else { cut(line, 400) }).collect();

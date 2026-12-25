@@ -97,3 +97,171 @@ MEMORY_IS_SHORT = [ 97, 110, 116, 116, 58, 32, 109, 101, 109, 111, 114, 121, 32,
 -- 'Unable to run'
 abbrev pub UNABLE : List ℕ
 UNABLE = [ 85, 110, 97, 98, 108, 101, 32, 116, 111, 32, 114, 117, 110 ]
+
+-- 'ensures'
+abbrev pub ENSURES : List ℕ
+ENSURES = [ 101, 110, 115, 117, 114, 101, 115 ]
+
+-- '()'
+abbrev pub UNIT : List ℕ
+UNIT = [ 40, 41 ]
+
+-- 'bool'
+abbrev pub BOOL : List ℕ
+BOOL = [ 98, 111, 111, 108 ]
+
+-- 'u8'
+abbrev pub U8 : List ℕ
+U8 = [ 117, 56 ]
+
+-- 'u16'
+abbrev pub U16 : List ℕ
+U16 = [ 117, 49, 54 ]
+
+-- 'u32'
+abbrev pub U32 : List ℕ
+U32 = [ 117, 51, 50 ]
+
+-- 'u64'
+abbrev pub U64 : List ℕ
+U64 = [ 117, 54, 52 ]
+
+-- 'u128'
+abbrev pub U128 : List ℕ
+U128 = [ 117, 49, 50, 56 ]
+
+-- 'usize'
+abbrev pub USIZE : List ℕ
+USIZE = [ 117, 115, 105, 122, 101 ]
+
+-- 'i8'
+abbrev pub I8 : List ℕ
+I8 = [ 105, 56 ]
+
+-- 'i16'
+abbrev pub I16 : List ℕ
+I16 = [ 105, 49, 54 ]
+
+-- 'i32'
+abbrev pub I32 : List ℕ
+I32 = [ 105, 51, 50 ]
+
+-- 'i64'
+abbrev pub I64 : List ℕ
+I64 = [ 105, 54, 52 ]
+
+-- 'i128'
+abbrev pub I128 : List ℕ
+I128 = [ 105, 49, 50, 56 ]
+
+-- 'isize'
+abbrev pub ISIZE : List ℕ
+ISIZE = [ 105, 115, 105, 122, 101 ]
+
+-- 'Option<'
+abbrev pub OPTION : List ℕ
+OPTION = [ 79, 112, 116, 105, 111, 110, 60 ]
+
+-- 'Vec<'
+abbrev pub VEC : List ℕ
+VEC = [ 86, 101, 99, 60 ]
+
+-- 'mut '
+abbrev pub MUT : List ℕ
+MUT = [ 109, 117, 116, 32 ]
+
+-- '{'
+abbrev pub OPEN : List ℕ
+OPEN = [ 123 ]
+
+-- '}'
+abbrev pub CLOSE : List ℕ
+CLOSE = [ 125 ]
+
+-- '⊤'
+abbrev pub TOP : List ℕ
+TOP = [ 226, 138, 164 ]
+
+-- 'pub '
+abbrev pub PUB : List ℕ
+PUB = [ 112, 117, 98, 32 ]
+
+-- 'abbrev '
+abbrev pub ABBREV : List ℕ
+ABBREV = [ 97, 98, 98, 114, 101, 118, 32 ]
+
+-- 'unfoldable '
+abbrev pub UNFOLDABLE : List ℕ
+UNFOLDABLE = [ 117, 110, 102, 111, 108, 100, 97, 98, 108, 101, 32 ]
+
+-- 'instance '
+abbrev pub INSTANCE : List ℕ
+INSTANCE = [ 105, 110, 115, 116, 97, 110, 99, 101, 32 ]
+
+-- 'data '
+abbrev pub DATA : List ℕ
+DATA = [ 100, 97, 116, 97, 32 ]
+
+-- 'record '
+abbrev pub RECORD : List ℕ
+RECORD = [ 114, 101, 99, 111, 114, 100, 32 ]
+
+-- 'from '
+abbrev pub FROM : List ℕ
+FROM = [ 102, 114, 111, 109, 32 ]
+
+-- 'pub from '
+abbrev pub PUB_FROM : List ℕ
+PUB_FROM = [ 112, 117, 98, 32, 102, 114, 111, 109, 32 ]
+
+-- '-'
+abbrev pub DASH : List ℕ
+DASH = [ 45 ]
+
+-- '--'
+abbrev pub DASHES : List ℕ
+DASHES = [ 45, 45 ]
+
+-- ','
+abbrev pub COMMA : List ℕ
+COMMA = [ 44 ]
+
+-- 'false'
+abbrev pub FALSE : List ℕ
+FALSE = [ 102, 97, 108, 115, 101 ]
+
+-- 'true'
+abbrev pub TRUE : List ℕ
+TRUE = [ 116, 114, 117, 101 ]
+
+-- 'None'
+abbrev pub NONE : List ℕ
+NONE = [ 78, 111, 110, 101 ]
+
+-- '0'
+abbrev pub ZERO : List ℕ
+ZERO = [ 48 ]
+
+-- 'Vec::new()'
+abbrev pub NEW_VEC : List ℕ
+NEW_VEC = [ 86, 101, 99, 58, 58, 110, 101, 119, 40, 41 ]
+
+-- 'Result<(),'
+abbrev pub DONE : List ℕ
+DONE = [ 82, 101, 115, 117, 108, 116, 60, 40, 41, 44 ]
+
+-- 'Ok(())'
+abbrev pub OK_UNIT : List ℕ
+OK_UNIT = [ 79, 107, 40, 40, 41, 41 ]
+
+-- '.contracts '
+abbrev pub CONTRACTS_PART : List ℕ
+CONTRACTS_PART = [ 46, 99, 111, 110, 116, 114, 97, 99, 116, 115, 32 ]
+
+-- '.crate.'
+abbrev pub CRATE_PART : List ℕ
+CRATE_PART = [ 46, 99, 114, 97, 116, 101, 46 ]
+
+-- 'unfolding '
+abbrev pub UNFOLDING : List ℕ
+UNFOLDING = [ 117, 110, 102, 111, 108, 100, 105, 110, 103, 32 ]

@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Lazy
 pub mod Reports
 pub mod Texts
 pub mod Tomls
@@ -9,17 +10,19 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.judge.crate.proofs.Texts use begins_fits, has_next, nothing_left, places_next, something_left, too_long
 from Rattle.judge.crate.proofs.Reports use no_error_lost
-from Rattle.judge.crate.needs use report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal,
+from Rattle.judge.crate.needs use cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal,
+  report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal,
   text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal, toml-read-loop-i-preserved-goal,
   toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal
-from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, many_lines, pair_is
+from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, front_is_taken, many_lines, pair_is
+from Rattle.judge.crate.proofs.Lazy use says_next, unimport_other, unimport_word
 from std.Bool use false, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.judge.specs use begins, choose, over, pair_of, rest_after, step, table, Reads
+from Rattle.judge.specs use begins, choose, front, over, pair_of, rest_after, skip, step, table, Reads
 from Rattle.judge.types use text-Kind, toml-Item
-from native.List use drop, drop-drop, drop-length, drop-take, get_elem?, length, take, elements, lengths
+from native.List use drop, drop-drop, drop-length, drop-take, get_elem?, length, length-drop, take, elements, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, drop-drop, lengths, drop_next, too_long, begins_fits, nothing_left, something_left)
@@ -124,3 +127,61 @@ toml-read-returns-clause-read known items is_ok =
   let at_end : [] ≡ drop known.loop-i.i text = grind default_tactic in
   let same : known.loop-i.items ++ [] ≡ items = grind default_tactic in
   subst (Reads text) same (holds.1 [] (subst (λ it. Reads it []) at_end Reads.ended))
+
+-- ---- lazy answers
+
+pub source-says-loop-i-preserved {𝓁} : source-says-loop-i-preserved-goal {𝓁}
+source-says-loop-i-preserved known =
+  let text = known.args.contract.now in
+  let i = known.loop-i.i in
+  grind (default_tactic, says_next text i, drop-drop 7 i text)
+
+pub cut-declares-returns {𝓁} : cut-declares-returns-goal {𝓁}
+cut-declares-returns known =
+  let line = known.args.line.now in
+  let at = known.past-at-7.result in
+  let end = known.skip-end.result in
+  let piece : known.index.result.now ≡ take (end - at) (drop at line) = known.index.ensures.value ∙ drop-take at end line in
+  let count : (end - at) + length (skip text-Kind.Word (drop at line)) ≡ length (drop at line) =
+    grind (length-drop, known.skip-end.ensures.passed, known.skip-end.ensures.inside) in
+  let word = front_is_taken text-Kind.Word (drop at line) (end - at) count in
+  grind (default_tactic, piece, word, known.owns.ensures.value, known.past-at.ensures.passed, known.past-at-2.ensures.passed,
+    known.past-at-3.ensures.passed, known.past-at-4.ensures.passed, known.past-at-5.ensures.passed,
+    known.past-at-6.ensures.passed, known.past-at-7.ensures.passed)
+
+pub cut-unimport-loop-i-preserved {𝓁} : cut-unimport-loop-i-preserved-goal {𝓁}
+cut-unimport-loop-i-preserved known =
+  let line = known.args.line.now in
+  let name = known.args.name.now in
+  let i = known.loop-i.i in
+  let end = known.skip-end.result in
+  elim known.if-end-i.branch [
+    | inl way ↦
+      let byte = way.element-line.value in
+      let here : drop i line ≡ byte ∷ drop (i + 1) line = drop_next line i way.element-line.is in
+      let stays : skip text-Kind.Word (byte ∷ drop (i + 1) line) ≡ byte ∷ drop (i + 1) line =
+        grind (known.skip-end.ensures.passed, way.if-end-i.is, here) in
+      let one = unimport_other name byte (drop (i + 1) line) stays in
+      grind (default_tactic, here, one, way.push.ensures.value)
+    | inr way ↦
+      let count : (end - i) + length (skip text-Kind.Word (drop i line)) ≡ length (drop i line) =
+        grind (length-drop, known.skip-end.ensures.passed, known.skip-end.ensures.inside, known.loop-i-test.is) in
+      let shorter : length (skip text-Kind.Word (drop i line)) < length (drop i line) =
+        omega (count, way.if-end-i.is, known.skip-end.ensures.inside.0) in
+      let word = front_is_taken text-Kind.Word (drop i line) (end - i) count in
+      let one = unimport_word name (drop i line) shorter in
+      elim way.if-owns.branch [
+        | inl owned ↦
+          let piece : way.index.result.now ≡ front text-Kind.Word (drop i line) =
+            way.index.ensures.value ∙ drop-take i end line ∙ word in
+          grind (default_tactic, one, piece, way.owns.ensures.value, owned.if-owns.is, owned.past-i.ensures.passed,
+            known.skip-end.ensures.passed)
+        | inr other ↦
+          let piece : way.index.result.now ≡ front text-Kind.Word (drop i line) =
+            way.index.ensures.value ∙ drop-take i end line ∙ word in
+          let again : other.index-else-owns.result.now ≡ front text-Kind.Word (drop i line) =
+            other.index-else-owns.ensures.value ∙ drop-take i end line ∙ word in
+          grind (default_tactic, one, piece, again, way.owns.ensures.value, other.if-owns.is, other.append.ensures.value,
+            known.skip-end.ensures.passed)
+      ]
+  ]

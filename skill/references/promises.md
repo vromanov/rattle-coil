@@ -15,6 +15,8 @@
 
 `check promises CRATE` shows which function lacks a promise. A gap is closed by a clause, or by a line that says why not:
 `/// Steps: ...` or `/// Memory: ...`. A clause is proved. A line is only read.
+So `promises` shows a bound of steps or of depth that only a line says as `unproved` and counts it: prove it with `ensures fast` or
+`ensures depth` on a counter, or report it as not proved.
 
 The last column says who refuses code that breaks the rule. "Tried" means that a deliberate bug was refused here.
 

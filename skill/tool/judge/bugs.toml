@@ -90,3 +90,108 @@ meaning = "each comparison of two texts copies one of them"
 file = "src/text.rt"
 old = "    if text.len() < start.len() {"
 new = "    let copy = text.to_vec();\n    if copy.len() < start.len() {"
+
+[[bug]]
+name = "lazy_verdict_is_blind"
+meaning = "the lazy judge: a proved answer is no hole"
+file = "src/report.rt"
+old = "        return Lazy::Hole;"
+new = "        return Lazy::Silent;"
+
+[[bug]]
+name = "broken_copy_is_refused"
+meaning = "an error of taking out counts as a refusal"
+file = "src/report.rt"
+old = "        Some(i) => Lazy::Broke(i),"
+new = "        Some(i) => Lazy::Refused(i),"
+
+[[bug]]
+name = "refusals_not_counted"
+meaning = "a refused answer counts as not tried"
+file = "src/report.rt"
+old = "            Lazy::Refused(_) => refused += 1,"
+new = "            Lazy::Refused(_) => not_tried += 1,"
+
+[[bug]]
+name = "takes_another_function"
+meaning = "the proofs of add_more go out with those of add"
+file = "src/cut.rt"
+old = "|| begins(&word[name.len()..], b\"-\"))"
+new = "|| true)"
+
+[[bug]]
+name = "import_stays"
+meaning = "a name of the function stays in an import"
+file = "src/cut.rt"
+old = "            i = past(line, end, b\",\");"
+new = "            append(&mut out, &line[i..end]);\n            i = end;"
+
+[[bug]]
+name = "half_a_declaration"
+meaning = "the lines that go on with a declaration stay"
+file = "src/cut.rt"
+old = "        if starts_block(&lines[i]) {"
+new = "        if lines[i].len() > 0 {"
+
+[[bug]]
+name = "true_is_a_promise"
+meaning = "ensures { ⊤ } counts as an answer"
+file = "src/source.rt"
+old = "&& !empty_clause(contract, i + 7) {"
+new = "{"
+
+[[bug]]
+name = "change_needs_no_word"
+meaning = "a function that changes its argument needs to say nothing"
+file = "src/source.rt"
+old = "        Returns::Nothing => !lends(signature) && has(contract, b\"ensures\"),"
+new = "        Returns::Nothing => has(contract, b\"ensures\"),"
+
+[[bug]]
+name = "only_false"
+meaning = "a bool is never tried with true"
+file = "src/source.rt"
+old = "            out.push(Body::True);\n"
+new = ""
+
+[[bug]]
+name = "brace_with_more"
+meaning = "a line that only begins with a brace counts as the brace"
+file = "src/source.rt"
+old = " && is_blank(&line[at + 1..])\n}"
+new = "\n}"
+
+[[bug]]
+name = "arrow_of_an_argument"
+meaning = "the -> of a function that is taken counts as the answer's"
+file = "src/source.rt"
+old = "        if depth == 0 && byte == 45"
+new = "        if byte == 45"
+
+[[bug]]
+name = "brace_lost"
+meaning = "the broken file loses the closing brace"
+file = "src/source.rt"
+old = "    join(&mut out, &lines[last..]);"
+new = "    if last < lines.len() {\n        join(&mut out, &lines[last + 1..]);\n    }"
+
+[[bug]]
+name = "done_is_unknown"
+meaning = "a function that only says it is done is never tried"
+file = "src/source.rt"
+old = "        return Returns::Done;"
+new = "        return Returns::Other;"
+
+[[bug]]
+name = "spec_name_goes"
+meaning = "a spec with the function's name is cut from its import"
+file = "src/cut.rt"
+old = " && (has(line, b\".crate.\") || has(line, b\".contracts \"))"
+new = ""
+
+[[bug]]
+name = "unfolding_splits"
+meaning = "an unfolding line ends the declaration that is taken out"
+file = "src/cut.rt"
+old = " && !begins(line, b\"unfolding \")"
+new = ""

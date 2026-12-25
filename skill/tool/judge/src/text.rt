@@ -12,6 +12,8 @@ pub enum Kind {
     Blank,
     /// All but the end of a line.
     InLine,
+    /// What can stand in a name of a proof file: all but a space, a tab and `( ) { } : ,`.
+    Word,
 }
 
 pub fn belongs(byte: u8, kind: Kind) -> bool
@@ -25,6 +27,9 @@ pub fn belongs(byte: u8, kind: Kind) -> bool
         Kind::Digit => 48 <= byte && byte <= 57,
         Kind::Blank => byte == 32 || byte == 9,
         Kind::InLine => byte != 10,
+        Kind::Word => {
+            byte != 32 && byte != 9 && byte != 40 && byte != 41 && byte != 123 && byte != 125 && byte != 58 && byte != 44
+        }
     }
 }
 

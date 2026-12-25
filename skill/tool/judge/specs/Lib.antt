@@ -1,12 +1,15 @@
 pub mod Words
 
-from Prim.Native.Nat use ◌*◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use
-  Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌||◌, ◌∷◌
+  Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
 from Rattle.judge.specs.Words use
   ANALYZING, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
-  FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING
-from Rattle.judge.types use growth-Growth, report-MOST_LINES, report-Verdict, text-Kind, toml-Item, toml-Quoted, toml-Step
+  FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
+  ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
+  CONTRACTS_PART, CRATE_PART, DONE, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
+from Rattle.judge.types use growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns,
+  text-Kind, toml-Item, toml-Quoted, toml-Step
 from native.List use drop
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -18,6 +21,8 @@ belongs text-Kind.Name x =
 belongs text-Kind.Digit x = leb 48 x && leb x 57
 belongs text-Kind.Blank x = eqb x 32 || eqb x 9
 belongs text-Kind.InLine x = not (eqb x 10)
+belongs text-Kind.Word x =
+  not (eqb x 32 || (eqb x 9 || (eqb x 40 || (eqb x 41 || (eqb x 123 || (eqb x 125 || (eqb x 58 || eqb x 44)))))))
 
 -- The second text begins with the first.
 abbrev pub begins : List ℕ → List ℕ → Bool
@@ -229,3 +234,193 @@ pub data Reads : List ℕ → List toml-Item → Type 0 where
     → Reads text (toml-Item.Table ∷ items)
   has_pair : (text key value rest : List ℕ) (items : List toml-Item) → step text ≡ pair_of key value rest
     → Reads rest items → Reads text (toml-Item.Pair key value ∷ items)
+
+-- ---- braces
+
+-- The byte stands alone on the line, after exactly this many spaces or tabs.
+abbrev pub alone : ℕ → ℕ → List ℕ → Bool
+alone byte indent line = eqb (length line) (indent + length (skip text-Kind.Blank line))
+  && (begins [ byte ] (skip text-Kind.Blank line) && blank (drop 1 (skip text-Kind.Blank line)))
+
+abbrev pub first_alone : ℕ → ℕ → ℕ → List (List ℕ) → Option ℕ
+first_alone byte indent i [] = None
+first_alone byte indent i (line ∷ rest) = cond (alone byte indent line) (Some i) (first_alone byte indent (i + 1) rest)
+
+-- ---- signatures
+
+-- How many `(` and `[` are open after one more byte.
+abbrev pub deeper : ℕ → ℕ → ℕ
+deeper depth x = cond (eqb x 40 || eqb x 91) (depth + 1) (cond (eqb x 41 || eqb x 93) (depth - 1) depth)
+
+-- What follows the first `->` that nothing holds.
+abbrev pub arrow : ℕ → List ℕ → Option (List ℕ)
+arrow depth [] = None
+arrow depth (x ∷ rest) =
+  cond (eqb depth 0 && (eqb x 45 && begins [ 62 ] rest)) (Some (drop 1 rest)) (arrow (deeper depth x) rest)
+
+-- The word, and then only spaces.
+abbrev pub is_last : List ℕ → List ℕ → Bool
+is_last word text = begins word text && blank (drop (length word) text)
+
+abbrev pub is_number : List ℕ → Bool
+is_number text = is_last U8 text || (is_last U16 text || (is_last U32 text || (is_last U64 text || (is_last U128 text
+  || (is_last USIZE text || (is_last I8 text || (is_last I16 text || (is_last I32 text || (is_last I64 text
+  || (is_last I128 text || is_last ISIZE text))))))))))
+
+abbrev pub type_of : List ℕ → source-Returns
+type_of text = cond (begins UNIT text) source-Returns.Nothing
+  (cond (is_last BOOL text) source-Returns.Truth
+    (cond (is_number text) source-Returns.Number
+      (cond (begins OPTION text) source-Returns.Maybe
+        (cond (begins VEC text) source-Returns.Many (cond (begins DONE text) source-Returns.Done source-Returns.Other)))))
+
+abbrev pub returns_of : Option (List ℕ) → source-Returns
+returns_of none = source-Returns.Nothing
+returns_of (some rest) = type_of (skip text-Kind.Blank rest)
+
+abbrev pub returns : List ℕ → source-Returns
+returns signature = returns_of (arrow 0 signature)
+
+abbrev pub bodies : source-Returns → List source-Body
+bodies source-Returns.Nothing = [ source-Body.Nothing ]
+bodies source-Returns.Truth = [ source-Body.False, source-Body.True ]
+bodies source-Returns.Number = [ source-Body.Zero ]
+bodies source-Returns.Maybe = [ source-Body.Absent ]
+bodies source-Returns.Many = [ source-Body.NoItems ]
+bodies source-Returns.Done = [ source-Body.Success ]
+bodies source-Returns.Other = []
+
+abbrev pub code_of : source-Body → List ℕ
+code_of source-Body.False = FALSE
+code_of source-Body.True = TRUE
+code_of source-Body.Absent = NONE
+code_of source-Body.Zero = ZERO
+code_of source-Body.NoItems = NEW_VEC
+code_of source-Body.Success = OK_UNIT
+code_of source-Body.Nothing = []
+
+-- Each line with its end.
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (line ∷ rest) = line ++ (10 ∷ joined rest)
+
+-- What stands after a `&`, past a lifetime if there is one.
+abbrev pub borrowed : List ℕ → List ℕ
+borrowed text =
+  cond (begins [ 39 ] text) (skip text-Kind.Blank (skip text-Kind.Name (drop 1 text))) text
+
+abbrev pub lends : List ℕ → Bool
+lends [] = false
+lends (x ∷ rest) = (eqb x 38 && begins MUT (borrowed rest)) || lends rest
+
+-- ---- contracts
+
+-- `⊤ }`
+abbrev pub top_and_close : List ℕ → Bool
+top_and_close text = begins TOP text && begins CLOSE (skip text-Kind.Blank (drop 3 text))
+
+-- `{ ⊤ }`
+abbrev pub empty_body : List ℕ → Bool
+empty_body text = begins OPEN text && top_and_close (skip text-Kind.Blank (drop 1 text))
+
+-- The same, with a name before it or without.
+abbrev pub empty_clause : List ℕ → Bool
+empty_clause text =
+  empty_body (skip text-Kind.Blank (skip text-Kind.Name (skip text-Kind.Blank text)))
+
+-- Some `ensures` says something.
+abbrev pub says : List ℕ → Bool
+says [] = false
+says (x ∷ rest) = (begins ENSURES (x ∷ rest) && not (empty_clause (drop 7 (x ∷ rest)))) || says rest
+
+abbrev pub gives_nothing : source-Returns → Bool
+gives_nothing source-Returns.Nothing = true
+gives_nothing source-Returns.Truth = false
+gives_nothing source-Returns.Number = false
+gives_nothing source-Returns.Maybe = false
+gives_nothing source-Returns.Many = false
+gives_nothing source-Returns.Done = false
+gives_nothing source-Returns.Other = false
+
+abbrev pub answers : List ℕ → List ℕ → Bool
+answers signature contract =
+  says contract || (gives_nothing (returns signature) && (not (lends signature) && has ENSURES contract))
+
+-- ---- proof files
+
+abbrev pub after : List ℕ → List ℕ → List ℕ
+after word text = cond (begins word text) (drop (length word) text) text
+
+-- A name of the function: its own, or one that begins with it and `-`.
+abbrev pub owns : List ℕ → List ℕ → Bool
+owns name word =
+  begins name word && (eqb (length word) (length name) || begins DASH (drop (length name) word))
+
+-- A declaration begins at the first column, with no closing mark and no comment.
+abbrev pub starts_block : List ℕ → Bool
+starts_block [] = false
+starts_block (x ∷ rest) = not (eqb x 32 || (eqb x 9 || (eqb x 125 || (eqb x 41 || (eqb x 93
+  || (eqb x 123 || (eqb x 124 || (begins DASHES (x ∷ rest) || begins UNFOLDING (x ∷ rest)))))))))
+
+abbrev pub is_import : List ℕ → Bool
+is_import line = (begins FROM line || begins PUB_FROM line) && (has CRATE_PART line || has CONTRACTS_PART line)
+
+-- The name that a line declares.
+abbrev pub declared : List ℕ → List ℕ
+declared line = front text-Kind.Word
+  (after RECORD (after DATA (after PUB (after ABBREV (after INSTANCE (after UNFOLDABLE (after PUB line)))))))
+
+-- A line without the function's names and the comma behind each. The number: so many bytes are still to be left out.
+abbrev pub unimport : List ℕ → ℕ → List ℕ → List ℕ
+unimport name k [] = []
+unimport name (suc k) (x ∷ rest) = unimport name k rest
+unimport name zero (x ∷ rest) = cond (belongs text-Kind.Word x)
+  (cond (owns name (x ∷ front text-Kind.Word rest))
+    (unimport name (length (front text-Kind.Word rest) + cond (begins COMMA (skip text-Kind.Word rest)) 1 0) rest)
+    ((x ∷ front text-Kind.Word rest) ++ unimport name (length (front text-Kind.Word rest)) rest))
+  (x ∷ unimport name 0 rest)
+
+abbrev pub kept : List ℕ → Bool → Bool → List ℕ → List ℕ
+kept name true import line = []
+kept name false true line = unimport name 0 line ++ [ 10 ]
+kept name false false line = line ++ [ 10 ]
+
+-- The lines that are left, if the line before them was left out, or was part of an import.
+abbrev pub cut : List ℕ → Bool → Bool → List (List ℕ) → List ℕ
+cut name dropped import [] = []
+cut name dropped import (line ∷ rest) =
+  kept name (cond (starts_block line) (owns name (declared line)) dropped)
+    (cond (starts_block line) (is_import line) import) line
+  ++ cut name (cond (starts_block line) (owns name (declared line)) dropped)
+    (cond (starts_block line) (is_import line) import) rest
+
+-- ---- what becomes of a lazy answer
+
+-- error: `NAME` has goals
+abbrev pub own_head : List ℕ → List ℕ
+own_head name = ERROR_IN ++ (name ++ HAS_GOALS)
+
+abbrev pub other_error : List ℕ → ℕ → List (List ℕ) → Option ℕ
+other_error own i [] = None
+other_error own i (line ∷ rest) =
+  cond (begins ERROR line && not (begins own line)) (Some i) (other_error own (i + 1) rest)
+
+abbrev pub lazy_of : Bool → Option ℕ → Option ℕ → report-Lazy
+lazy_of true other goal = report-Lazy.Hole
+lazy_of false (some i) goal = report-Lazy.Broke i
+lazy_of false none (some i) = report-Lazy.Refused i
+lazy_of false none none = report-Lazy.Silent
+
+abbrev pub lazy_verdict : List ℕ → List (List ℕ) → report-Lazy
+lazy_verdict name lines =
+  lazy_of (any_has PASSES lines) (other_error (own_head name) 0 lines) (first_goal 0 lines)
+
+abbrev pub holes : List report-Lazy → ℕ
+holes [] = 0
+holes (report-Lazy.Hole ∷ rest) = 1 + holes rest
+holes (_ ∷ rest) = holes rest
+
+abbrev pub refusals : List report-Lazy → ℕ
+refusals [] = 0
+refusals (report-Lazy.Refused i ∷ rest) = 1 + refusals rest
+refusals (_ ∷ rest) = refusals rest

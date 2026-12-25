@@ -37,13 +37,10 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   An inductive `data` in `specs/` that says how the whole is made from its parts closed that hole.
 - **Promise what makes the result good, not only valid.** The search for a cut had to promise "first item past the half".
 - **Beware of an empty promise.** `requires { false }`, or `length sizes ≡ 0 → ...` by mistake, proves anything.
-  Call the function from a proved caller, and break it with `bugs`. `ensures { ⊤ }` says nothing, and `promises` counts it as an answer.
+  Call the function from a proved caller, and break it with `bugs`. `ensures { ⊤ }` says nothing.
 - **Write an equation, or both directions.** `result ≡ specs.f input` has no hole. `result ≡ true → ...` alone accepts a function that
   always says `false`. A refusal needs a clause too: it happens only if the input is malformed, or there is no room.
-- **Try a lazy body without its proofs.** In a copy of the crate, replace the body by `false`, `None` or "nothing changed", take out the proofs,
-  the invariants and the imports that belong to this function, and run `build`. If it is proved, the contract has a hole. If it is
-  refused, the message names the clause. With the proofs left in, `bugs` only says "the proof doesn't fit". A listing parser had 30 of 30
-  bugs refused, and `false` was proved for it in 25 s.
+- **Try a lazy body without its proofs**: `check lazy CRATE` does it for each function, and says `HOLE` where one is proved.
 - **A name in a pattern binds a variable.** `Some LIMIT`, `Some 1u8`, `Some -1` and `Some 'a'` match any `Some`. Write
   `result ≡ Some types.LIMIT`. The authors list all such traps: `show rattle/docs/THREAT_MODEL_DETAILS.md:110-203`.
 - **Give each clause a name**: `ensures inside { ... }`. The open goal then says which one fails.

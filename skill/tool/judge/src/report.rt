@@ -1,6 +1,6 @@
 //! Which lines of the compiler's output are shown, and what they say about a deliberate bug.
 
-use crate::text::{begins, has, skip, stands, Kind};
+use crate::text::{append, begins, has, skip, stands, Kind};
 
 ghost { from native.List use get_elem? as item_at };
 
@@ -192,6 +192,86 @@ pub fn verdict(lines: &[Vec<u8>]) -> Verdict
         Some(i) => Verdict::Goal(i),
         None => if any_has(lines, b"which may do any IO") { Verdict::DoesIo } else { Verdict::OtherCode },
     }
+}
+
+/// What the check of a crate with a lazy answer says about the answer.
+#[derive(Clone, Copy)]
+pub enum Lazy {
+    /// The crate passes: the answer is proved.
+    Hole,
+    /// The answer leaves a goal of its function open, which the line with this number names.
+    Refused(usize),
+    /// Something else is wrong, which the line with this number says. That tells nothing of the contract.
+    Broke(usize),
+    /// Neither a pass nor an error.
+    Silent,
+}
+
+/// The first line with an error that isn't the head of the open goals that `own` heads.
+/// Steps: one look at each line.
+fn other_error(lines: &[Vec<u8>], own: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.other_error own.now 0 lines.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < lines.len() {
+        if begins(&lines[i], b"error") && !begins(&lines[i], own) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// What became of the lazy answer of the function `name`. An error that isn't a goal of this function comes first:
+/// with it, its open goals prove nothing.
+/// Memory: the head of the function's goals.
+pub fn lazy_verdict(lines: &[Vec<u8>], name: &[u8]) -> Lazy
+    ensures { result ≡ specs.lazy_verdict name.now lines.now }
+{
+    if any_has(lines, b"passes its trial") {
+        return Lazy::Hole;
+    }
+    let mut own = Vec::new();
+    append(&mut own, b"error: `");
+    append(&mut own, name);
+    append(&mut own, b"` has goals");
+    match other_error(lines, &own) {
+        Some(i) => Lazy::Broke(i),
+        None => match first_goal(lines) {
+            Some(i) => Lazy::Refused(i),
+            None => Lazy::Silent,
+        },
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct LazyTally {
+    pub holes: usize,
+    pub refused: usize,
+    pub not_tried: usize,
+}
+
+/// Steps: one for each verdict.
+pub fn lazy_tally(verdicts: &[Lazy]) -> LazyTally
+    ensures holes { result.holes ≡ specs.holes verdicts.now }
+    ensures refused { result.refused ≡ specs.refusals verdicts.now }
+    ensures all { result.holes + result.refused + result.not_tried ≡ length verdicts.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut holes = 0;
+    let mut refused = 0;
+    let mut not_tried = 0;
+    let mut i = 0;
+    while i < verdicts.len() {
+        match verdicts[i] {
+            Lazy::Hole => holes += 1,
+            Lazy::Refused(_) => refused += 1,
+            _ => not_tried += 1,
+        }
+        i += 1;
+    }
+    LazyTally { holes, refused, not_tried }
 }
 
 #[derive(Clone, Copy)]
