@@ -316,7 +316,7 @@ fn judge_bugs(folder: &str, output: &str, full: bool) -> bool {
     let mut verdicts = Vec::new();
     for bug in &known {
         let part = part_of(&bug.name).unwrap_or("");
-        let verdict = report::verdict(&lines_of(part));
+        let verdict = report::verdict(&lines_of(part), bug.file.as_bytes());
         let text = match verdict {
             Verdict::Missed => String::from("MISSED"),
             Verdict::Goal(line) => match part.lines().nth(line).unwrap_or("").trim_start().strip_prefix("goal ") {

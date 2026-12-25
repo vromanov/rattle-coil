@@ -171,113 +171,86 @@ fn any_has(lines: &[Vec<u8>], word: &[u8]) -> bool
     false
 }
 
-/// Steps: one look at each line.
-fn first_goal(lines: &[Vec<u8>]) -> Option<usize>
-    ensures { result ≡ specs.first_goal 0 lines.now }
-    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
-{
-    let mut i = 0;
-    while i < lines.len() {
-        if is_goal(&lines[i]) {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
+/// What the lines of an output hold: the number of the first line of each sort.
+#[derive(Clone, Copy)]
+pub struct Seen {
+    /// It names an open goal.
+    goal: Option<usize>,
+    /// It heads a function's open goals.
+    head: Option<usize>,
+    /// It begins an error.
+    error: Option<usize>,
+    /// It begins an error that says that the changed text itself is wrong.
+    broken: Option<usize>,
 }
 
-/// The first line that heads a function's open goals.
-/// Steps: one look at each line.
-fn first_head(lines: &[Vec<u8>]) -> Option<usize>
-    ensures { result ≡ specs.first_head 0 lines.now }
-    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
-{
-    let mut i = 0;
-    while i < lines.len() {
-        if opens_goals(&lines[i]) {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
-}
-
-/// The first line with an error.
-/// Steps: one look at each line.
-fn first_error(lines: &[Vec<u8>]) -> Option<usize>
-    ensures { result ≡ specs.first_error 0 lines.now }
-    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
-{
-    let mut i = 0;
-    while i < lines.len() {
-        if begins(&lines[i], b"error") {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
-}
-
-/// Whether the message before the line `from` has its place in a file of the proof. The place is the next `-->`.
-/// Steps: one look at each line up to it.
-fn in_proof(lines: &[Vec<u8>], from: usize) -> bool
-    requires { from ≤ length lines.now }
-    ensures { result ≡ specs.in_proof (drop from lines.now) }
+/// Looks from the last line to the first, so that at each message the place behind it is known already.
+/// A message's place is the next `-->`. An error is the changed text's own if it says nothing of IO, and its place is
+/// no file of the proof, or it is the file `changed`, which the bug rewrote.
+/// Steps: a few looks at each line.
+fn survey(lines: &[Vec<u8>], changed: &[u8]) -> Seen
+    ensures goal { result.goal ≡ specs.first_goal 0 lines.now }
+    ensures head { result.head ≡ specs.first_head 0 lines.now }
+    ensures error { result.error ≡ specs.first_error 0 lines.now }
+    ensures broken { result.broken ≡ specs.first_broken changed.now 0 lines.now }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
-    let mut i = from;
-    while i < lines.len() {
-        let start = skip(&lines[i], 0, Kind::Blank);
-        if begins(&lines[i][start..], b"-->") {
-            return has(&lines[i], b".antt:");
+    let mut goal = None;
+    let mut head = None;
+    let mut error = None;
+    let mut broken = None;
+    // Whether the message before the line at `i` has its place in a proof that the bug didn't write.
+    let mut in_proof = false;
+    let mut i = lines.len();
+    while i > 0 {
+        i -= 1;
+        if is_goal(&lines[i]) {
+            goal = Some(i);
+        }
+        if opens_goals(&lines[i]) {
+            head = Some(i);
         }
         if begins(&lines[i], b"error") {
-            return false;
+            error = Some(i);
+            if !has(&lines[i], b"which may do any IO") && !in_proof {
+                broken = Some(i);
+            }
         }
-        i += 1;
-    }
-    false
-}
-
-/// The first error that isn't about IO and isn't in the proof: the compiler refuses the changed code itself.
-/// Steps: two looks at each line.
-fn first_broken(lines: &[Vec<u8>]) -> Option<usize>
-    ensures { result ≡ specs.first_broken 0 lines.now }
-    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
-{
-    let mut i = 0;
-    while i < lines.len() {
-        if begins(&lines[i], b"error") && !has(&lines[i], b"which may do any IO") && !in_proof(lines, i + 1) {
-            return Some(i);
+        let start = skip(&lines[i], 0, Kind::Blank);
+        if begins(&lines[i][start..], b"-->") {
+            in_proof = has(&lines[i], b".antt:") && !has(&lines[i], changed);
+        } else if begins(&lines[i], b"error") {
+            in_proof = false;
         }
-        i += 1;
     }
-    None
+    Seen { goal, head, error, broken }
 }
 
 /// What the output of a crate with a bug says. A bug is refused only if a goal is open, or if a message says that
-/// the contract forbids what it does or that the proof doesn't fit the changed code.
-pub fn verdict(lines: &[Vec<u8>]) -> Verdict
-    ensures { result ≡ specs.verdict lines.now }
-    ensures only_said { specs.is_refused result ≡ true → specs.says_refused lines.now ≡ true }
-    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+/// the contract forbids what it does or that the proof doesn't fit the changed code. `changed` is the file that the bug
+/// rewrote.
+pub fn verdict(lines: &[Vec<u8>], changed: &[u8]) -> Verdict
+    ensures { result ≡ specs.verdict changed.now lines.now }
+    ensures only_said { specs.is_refused result ≡ true → specs.says_refused changed.now lines.now ≡ true }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     if any_has(lines, b"passes its trial") {
         return Verdict::Missed;
     }
-    if let Some(i) = first_goal(lines) {
+    let seen = survey(lines, changed);
+    if let Some(i) = seen.goal {
         return Verdict::Goal(i);
     }
-    if let Some(i) = first_head(lines) {
+    if let Some(i) = seen.head {
         return Verdict::Goal(i);
     }
-    if let Some(i) = first_broken(lines) {
+    if let Some(i) = seen.broken {
         return Verdict::Broken(i);
     }
     if any_has(lines, b"which may do any IO") {
         return Verdict::DoesIo;
     }
-    match first_error(lines) {
+    match seen.error {
         Some(_) => Verdict::OtherCode,
         None => Verdict::Unknown,
     }
@@ -327,7 +300,7 @@ pub fn lazy_verdict(lines: &[Vec<u8>], name: &[u8]) -> Lazy
     append(&mut own, b"` has goals");
     match other_error(lines, &own) {
         Some(i) => Lazy::Broke(i),
-        None => match first_goal(lines) {
+        None => match survey(lines, b"").goal {
             Some(i) => Lazy::Refused(i),
             None => Lazy::Silent,
         },

@@ -129,17 +129,20 @@ abbrev pub first_error : ℕ → List (List ℕ) → Option ℕ
 first_error i [] = None
 first_error i (line ∷ rest) = cond (begins ERROR line) (Some i) (first_error (i + 1) rest)
 
--- Of the lines after a message: the next `-->` comes before the next error, and names a file of AnTT.
-abbrev pub in_proof : List (List ℕ) → Bool
-in_proof [] = false
-in_proof (line ∷ rest) = cond (begins ARROW (skip text-Kind.Blank line)) (has ANTT_PLACE line)
-  (cond (begins ERROR line) false (in_proof rest))
+-- Of the lines after a message: the next `-->` comes before the next error, and names a file of AnTT that isn't the file
+-- that the bug rewrote.
+abbrev pub in_proof : List ℕ → List (List ℕ) → Bool
+in_proof changed [] = false
+in_proof changed (line ∷ rest) = cond (begins ARROW (skip text-Kind.Blank line))
+  (has ANTT_PLACE line && not (has changed line))
+  (cond (begins ERROR line) false (in_proof changed rest))
 
--- An error that says neither that the code does IO nor that the proof doesn't fit: the code itself is wrong.
-abbrev pub first_broken : ℕ → List (List ℕ) → Option ℕ
-first_broken i [] = None
-first_broken i (line ∷ rest) =
-  cond (begins ERROR line && (not (has ANY_IO line) && not (in_proof rest))) (Some i) (first_broken (i + 1) rest)
+-- An error that says neither that the code does IO nor that the proof doesn't fit: the changed text itself is wrong.
+abbrev pub first_broken : List ℕ → ℕ → List (List ℕ) → Option ℕ
+first_broken changed i [] = None
+first_broken changed i (line ∷ rest) =
+  cond (begins ERROR line && (not (has ANY_IO line) && not (in_proof changed rest))) (Some i)
+    (first_broken changed (i + 1) rest)
 
 -- A pass, the first goal, the first head of goals, the first error in the code, IO, the first error.
 abbrev pub verdict_of : Bool → Option ℕ → Option ℕ → Option ℕ → Bool → Option ℕ → report-Verdict
@@ -151,9 +154,9 @@ verdict_of false none none none true error = report-Verdict.DoesIo
 verdict_of false none none none false (some i) = report-Verdict.OtherCode
 verdict_of false none none none false none = report-Verdict.Unknown
 
-abbrev pub verdict : List (List ℕ) → report-Verdict
-verdict lines = verdict_of (any_has PASSES lines) (first_goal 0 lines) (first_head 0 lines) (first_broken 0 lines)
-  (any_has ANY_IO lines) (first_error 0 lines)
+abbrev pub verdict : List ℕ → List (List ℕ) → report-Verdict
+verdict changed lines = verdict_of (any_has PASSES lines) (first_goal 0 lines) (first_head 0 lines)
+  (first_broken changed 0 lines) (any_has ANY_IO lines) (first_error 0 lines)
 
 abbrev pub found : Option ℕ → Bool
 found none = false
@@ -166,9 +169,9 @@ is_refused report-Verdict.OtherCode = true
 is_refused _ = false
 
 -- A goal is open. Or each error says that the code does IO or that the proof doesn't fit, and there is such a message.
-abbrev pub says_refused : List (List ℕ) → Bool
-says_refused lines = found (first_goal 0 lines) || (found (first_head 0 lines)
-  || (not (found (first_broken 0 lines)) && (any_has ANY_IO lines || found (first_error 0 lines))))
+abbrev pub says_refused : List ℕ → List (List ℕ) → Bool
+says_refused changed lines = found (first_goal 0 lines) || (found (first_head 0 lines)
+  || (not (found (first_broken changed 0 lines)) && (any_has ANY_IO lines || found (first_error 0 lines))))
 
 abbrev pub refused_bugs : List report-Verdict → ℕ
 refused_bugs [] = 0

@@ -2,8 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-first_goal-given,
-  report-first_head-given, report-first_error-given, report-in_proof-given, report-first_broken-given,
+from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-survey-given,
   report-tally-given, text-append-given, text-begins-given, text-has-given, text-replace_once-given, text-skip-given,
   report-lazy_tally-given, report-other_error-given, source-arrow-given, source-first_alone-given, source-join-given,
   source-lends-given, source-says-given, source-says_of-given, verdict-marked-given, verdict-ended-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
@@ -73,40 +72,16 @@ report-any_has = record {
   loop-i-measure = λ now. length now.lines - now.i;
 }
 
-abbrev pub report-first_goal {𝓁} : report-first_goal-given {𝓁, _}
-report-first_goal = record {
+abbrev pub report-survey {𝓁} : report-survey-given {𝓁, _}
+report-survey = record {
   loop-i = λ now.
-    (now.i ≤ length now.lines.now) × (first_goal now.i (drop now.i now.lines.now) ≡ first_goal 0 now.lines.now);
-  loop-i-measure = λ now. length now.lines - now.i;
-}
-
-abbrev pub report-first_head {𝓁} : report-first_head-given {𝓁, _}
-report-first_head = record {
-  loop-i = λ now.
-    (now.i ≤ length now.lines.now) × (first_head now.i (drop now.i now.lines.now) ≡ first_head 0 now.lines.now);
-  loop-i-measure = λ now. length now.lines - now.i;
-}
-
-abbrev pub report-first_error {𝓁} : report-first_error-given {𝓁, _}
-report-first_error = record {
-  loop-i = λ now.
-    (now.i ≤ length now.lines.now) × (first_error now.i (drop now.i now.lines.now) ≡ first_error 0 now.lines.now);
-  loop-i-measure = λ now. length now.lines - now.i;
-}
-
-abbrev pub report-first_broken {𝓁} : report-first_broken-given {𝓁, _}
-report-first_broken = record {
-  loop-i = λ now.
-    (now.i ≤ length now.lines.now) × (first_broken now.i (drop now.i now.lines.now) ≡ first_broken 0 now.lines.now);
-  loop-i-measure = λ now. length now.lines - now.i;
-}
-
-abbrev pub report-in_proof {𝓁} : report-in_proof-given {𝓁, _}
-report-in_proof = record {
-  loop-i = λ now.
-    (now.args.from ≤ now.i) × (now.i ≤ length now.lines.now)
-    × (in_proof (drop now.i now.lines.now) ≡ in_proof (drop now.args.from now.lines.now));
-  loop-i-measure = λ now. length now.lines - now.i;
+    (now.i ≤ length now.lines.now)
+    × (now.goal ≡ first_goal now.i (drop now.i now.lines.now))
+    × (now.head ≡ first_head now.i (drop now.i now.lines.now))
+    × (now.error ≡ first_error now.i (drop now.i now.lines.now))
+    × (now.broken ≡ first_broken now.changed.now now.i (drop now.i now.lines.now))
+    × (now.in_proof ≡ in_proof now.changed.now (drop now.i now.lines.now));
+  loop-i-measure = λ now. now.i;
 }
 
 abbrev pub report-tally {𝓁} : report-tally-given {𝓁, _}

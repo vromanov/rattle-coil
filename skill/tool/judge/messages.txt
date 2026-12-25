@@ -1,5 +1,6 @@
 What the compiler says about a broken crate. Real outputs of the template's crate, cut after the place of the message.
-`report::verdict` reads them. A change that finds no place in its file never reaches it: `bugs` stops with exit 2 and
+`report::verdict` reads them. An error whose place is the file that the bug rewrote is
+Broken, also in a proof file: there it is a syntax or scope error of the bug's own text. A change that finds no place in its file never reaches it: `bugs` stops with exit 2 and
 `error: bugs.toml: the text of NAME occurs 0 times in src/lib.rt, not once`.
 A run that stopped before the compiler, such as `ERROR: no such package ...` of Bazel, is Unknown.
 IO that the contract forbids: `error: the function around this uses `...`, which may do any IO`.

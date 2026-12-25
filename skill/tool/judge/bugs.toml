@@ -480,15 +480,22 @@ new = "        None => Verdict::OtherCode,"
 name = "every_place_is_of_the_proof"
 meaning = "an error in the code counts as a proof that doesn't fit"
 file = "src/report.rt"
-old = "            return has(&lines[i], b\".antt:\");"
-new = "            return has(&lines[i], b\":\");"
+old = "has(&lines[i], b\".antt:\") && "
+new = "has(&lines[i], b\":\") && "
 
 [[bug]]
 name = "takes_the_next_place"
 meaning = "a message takes the place of the one after it"
 file = "src/report.rt"
-old = "        if begins(&lines[i], b\"error\") {\n            return false;\n        }\n        i += 1;"
-new = "        i += 1;"
+old = "        } else if begins(&lines[i], b\"error\") {\n            in_proof = false;\n        }"
+new = "        }"
+
+[[bug]]
+name = "own_text_of_the_bug_is_no_fit"
+meaning = "a syntax error that the bug wrote into a proof counts as a proof that doesn't fit"
+file = "src/report.rt"
+old = " && !has(&lines[i], changed);"
+new = ";"
 
 [[bug]]
 name = "goal_with_a_bang_is_unseen"
@@ -501,5 +508,5 @@ new = "    let name = skip(line, start + 5, Kind::Name);"
 name = "goals_without_a_name_are_broken"
 meaning = "a head of open goals without a goal line counts as code that doesn't compile"
 file = "src/report.rt"
-old = "    if let Some(i) = first_head(lines) {\n        return Verdict::Goal(i);\n    }\n"
+old = "    if let Some(i) = seen.head {\n        return Verdict::Goal(i);\n    }\n"
 new = ""
