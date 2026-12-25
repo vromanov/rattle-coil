@@ -81,6 +81,7 @@ Here `known.args` has the arguments, and `known.STEP.ensures.value` is what a ca
 | "`yes` is a constructor", "`no` is a constructor" | Name the variable otherwise |
 | `with` in a lemma | There is none. Match in a `where` function, or `elim value [ | inl a ↦ .. | inr b ↦ .. ]` |
 | "`lemma` is not in scope inside its own `where` block" | Make the recursive call outside, and pass its result in |
+| "`x` is not in scope", and `x` is defined lower in the same `where` block | A definition in a `where` block must stand before its use |
 | "`Levels` is already a name of this module" | A lemma file can't have the name of an imported notion |
 | `elim f x [` | Parentheses: `elim (f x) [` |
 | `eqb (suc i) 0` doesn't compute | `ap (λ yes. cond yes ..) ((eqb-eq-false_iff i 0).1 proof)` |

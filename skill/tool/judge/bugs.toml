@@ -454,3 +454,52 @@ meaning = "a function of a crate that the caller doesn't depend on counts"
 old = "takes && (same || depends && !passes)"
 new = "takes && (same || !passes)"
 file = "src/steps.rt"
+
+[[bug]]
+name = "broken_code_is_refused"
+meaning = "a bug that doesn't compile counts as refused by the proof"
+file = "src/report.rt"
+old = "        return Verdict::Broken(i);"
+new = "        return Verdict::OtherCode;"
+
+[[bug]]
+name = "broken_counts_as_refused"
+meaning = "the number of refused bugs takes in those that don't compile"
+file = "src/report.rt"
+old = "            Verdict::Broken(_) => broken += 1,"
+new = "            Verdict::Broken(_) => refused += 1,"
+
+[[bug]]
+name = "unknown_is_refused"
+meaning = "a run that says nothing of the crate counts as refused"
+file = "src/report.rt"
+old = "        None => Verdict::Unknown,"
+new = "        None => Verdict::OtherCode,"
+
+[[bug]]
+name = "every_place_is_of_the_proof"
+meaning = "an error in the code counts as a proof that doesn't fit"
+file = "src/report.rt"
+old = "            return has(&lines[i], b\".antt:\");"
+new = "            return has(&lines[i], b\":\");"
+
+[[bug]]
+name = "takes_the_next_place"
+meaning = "a message takes the place of the one after it"
+file = "src/report.rt"
+old = "        if begins(&lines[i], b\"error\") {\n            return false;\n        }\n        i += 1;"
+new = "        i += 1;"
+
+[[bug]]
+name = "goal_with_a_bang_is_unseen"
+meaning = "the goal of `todo!` isn't a goal"
+file = "src/report.rt"
+old = "    let name = skip(line, start + 5, Kind::Word);"
+new = "    let name = skip(line, start + 5, Kind::Name);"
+
+[[bug]]
+name = "goals_without_a_name_are_broken"
+meaning = "a head of open goals without a goal line counts as code that doesn't compile"
+file = "src/report.rt"
+old = "    if let Some(i) = first_head(lines) {\n        return Verdict::Goal(i);\n    }\n"
+new = ""

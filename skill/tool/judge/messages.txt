@@ -1,0 +1,32 @@
+What the compiler says about a broken crate. Real outputs of the template's crate, cut after the place of the message.
+`report::verdict` reads them. A change that finds no place in its file never reaches it: `bugs` stops with exit 2 and
+`error: bugs.toml: the text of NAME occurs 0 times in src/lib.rt, not once`.
+A run that stopped before the compiler, such as `ERROR: no such package ...` of Bazel, is Unknown.
+IO that the contract forbids: `error: the function around this uses `...`, which may do any IO`.
+
+== Broken: the code doesn't parse
+error: no token starts with this character
+  --> bugs-sample/literal_newline/src/lib.rt:59:21
+   |
+59 |         steps.one();\n        if items[i] == number {
+
+== Broken: a type error
+error: expected `Option<usize>`, found `usize`
+  --> bugs-sample/wrong_type/src/lib.rt:61:21
+   |
+61 |             return (i, steps);
+
+== Broken: a borrow error
+error: can't move from behind a reference or a pointer, or out of a static or an array
+  --> bugs-sample/use_after_move/src/lib.rt:35:19
+   |
+35 |         let all = self.items; self.items.push(number); drop(all);
+
+== OtherCode: the proof doesn't fit. Its place is a file of AnTT
+error: `loop-i` is not a field of record `find-given` (did you mean `loop-k`?) — its fields are `loop-k`, `loop-k-measure`
+  --> bugs-sample/renamed_variable/proofs/Invariants.antt:14:3
+   |
+
+== Goal: a goal is open. The line `goal ...` stands further down
+error: `find` has goals that its tactic doesn't prove
+  --> bugs-sample/open_goal/src/lib.rt:50:1

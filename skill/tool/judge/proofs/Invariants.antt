@@ -3,14 +3,15 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-first_goal-given,
+  report-first_head-given, report-first_error-given, report-in_proof-given, report-first_broken-given,
   report-tally-given, text-append-given, text-begins-given, text-has-given, text-replace_once-given, text-skip-given,
   report-lazy_tally-given, report-other_error-given, source-arrow-given, source-first_alone-given, source-join-given,
   source-lends-given, source-says-given, source-says_of-given, verdict-marked-given, verdict-ended-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
   steps-value-given, steps-loop_body-given, source-mentions-given,
   toml-quoted-given, toml-read-given
 from Rattle.judge.crate.proofs.Tomls use with_front
-from Rattle.judge.specs use any_has, arrow, begins, by_other_code, choose, cut, first_alone, first_goal, has, holes, joined,
-  largest, lends, loops, measures, missed, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
+from Rattle.judge.specs use any_has, arrow, begins, by_other_code, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, in_proof, has, holes, joined,
+  largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
   Reads
 from Rattle.judge.types use toml-Item
 from native.List use drop, length, take
@@ -79,11 +80,44 @@ report-first_goal = record {
   loop-i-measure = λ now. length now.lines - now.i;
 }
 
+abbrev pub report-first_head {𝓁} : report-first_head-given {𝓁, _}
+report-first_head = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (first_head now.i (drop now.i now.lines.now) ≡ first_head 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-first_error {𝓁} : report-first_error-given {𝓁, _}
+report-first_error = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (first_error now.i (drop now.i now.lines.now) ≡ first_error 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-first_broken {𝓁} : report-first_broken-given {𝓁, _}
+report-first_broken = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (first_broken now.i (drop now.i now.lines.now) ≡ first_broken 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-in_proof {𝓁} : report-in_proof-given {𝓁, _}
+report-in_proof = record {
+  loop-i = λ now.
+    (now.args.from ≤ now.i) × (now.i ≤ length now.lines.now)
+    × (in_proof (drop now.i now.lines.now) ≡ in_proof (drop now.args.from now.lines.now));
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
 abbrev pub report-tally {𝓁} : report-tally-given {𝓁, _}
 report-tally = record {
   loop-i = λ now.
-    (now.i ≤ length now.verdicts.now) × (now.by_other_code ≤ now.refused) × (now.refused ≤ now.i)
-    × (now.refused + missed now.verdicts.now ≡ now.i + missed (drop now.i now.verdicts.now))
+    (now.i ≤ length now.verdicts.now) × (now.by_other_code ≤ now.refused)
+    × (now.refused + now.broken + now.unknown ≤ now.i)
+    × (now.refused + now.broken + now.unknown + missed now.verdicts.now ≡ now.i + missed (drop now.i now.verdicts.now))
+    × (now.refused + refused_bugs (drop now.i now.verdicts.now) ≡ refused_bugs now.verdicts.now)
+    × (now.broken + broken_bugs (drop now.i now.verdicts.now) ≡ broken_bugs now.verdicts.now)
+    × (now.unknown + unknown_bugs (drop now.i now.verdicts.now) ≡ unknown_bugs now.verdicts.now)
     × (now.by_other_code + by_other_code (drop now.i now.verdicts.now) ≡ by_other_code now.verdicts.now);
   loop-i-measure = λ now. length now.verdicts - now.i;
 }

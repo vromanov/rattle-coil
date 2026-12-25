@@ -25,7 +25,7 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... trial CRATE --full` | what is known at each open goal | 10 s |
 | `... build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
 | `... exe CRATE FILE.exe` | makes the Windows program of a `rattle_binary` from the proved MIR, and compares its functions with the proved Linux program. Not for one that calls foreign code | 40 s |
-| `... bugs CRATE` | which of the bugs in `CRATE/bugs.toml` are refused. Four at a time: 26 bugs took 28 s | 30 s |
+| `... bugs CRATE` | which of the bugs in `CRATE/bugs.toml` are refused, which don't compile (`broken`), and which ended in an unknown way. Four at a time: 26 bugs took 28 s | 30 s |
 | `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false` or no change, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 10 answers took 30 s | 30 s |
 | `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
 | `... run CRATE` | the output of a `rattle_binary`, for tests and timing, and its status when that isn't 0 | 10 s |
@@ -55,6 +55,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 4. Run `build`. Only its verdict counts, `trial` checks less.
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
+   A `broken` bug doesn't compile, so it tests nothing: fix its `new` and run `bugs` again.
    "The proof doesn't fit" can hide a hole: show that the promise itself forbids the bug.
    A bug that adds a loop, or that breaks an `omega` inside an answer, is refused that way, so look whether `ensures fast` forbids it.
    Run `lazy` until it finds no hole: it asks of each contract whether it [forbids a lazy answer](references/practices.md#how-to-state-a-promise).
@@ -77,7 +78,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 | "fast" | you measured it. A promise can bound the steps, never the seconds |
 | "the fastest" | never: no proof here says that other code can't be faster |
 | "pure" | the audit agrees. Rattle accepts a hidden change of a `static` or a `Cell` |
-| "refused" | the bug broke a goal. "The proof doesn't fit" only shows that the proof is for other code |
+| "refused" | a goal is open, or the contract forbids its IO. "The proof doesn't fit" only shows that the proof is for other code. `broken` and `unknown` are never refused |
 
 ## The lab
 

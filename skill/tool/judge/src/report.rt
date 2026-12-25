@@ -79,10 +79,11 @@ pub fn is_goal(line: &[u8]) -> bool
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
     let start = skip(line, 0, Kind::Blank);
-    if !stands(line, 0, Kind::Blank) || !begins(&line[start..], b"goal ") || !stands(line, start + 5, Kind::Name) {
+    if !stands(line, 0, Kind::Blank) || !begins(&line[start..], b"goal ") || !stands(line, start + 5, Kind::Word) {
         return false;
     }
-    let name = skip(line, start + 5, Kind::Name);
+    // A goal's name can hold more than a name of the code: `todo!abort-allowed`.
+    let name = skip(line, start + 5, Kind::Word);
     if !begins(&line[name..], b", line ") || !stands(line, name + 7, Kind::Digit) {
         return false;
     }
@@ -149,6 +150,10 @@ pub enum Verdict {
     DoesIo,
     /// The proof doesn't fit the changed code. That says little about the promise.
     OtherCode,
+    /// The changed crate doesn't compile, so the bug tests nothing. The line with this number says why.
+    Broken(usize),
+    /// Neither a pass, nor an open goal, nor a message that says anything about the crate.
+    Unknown,
 }
 
 /// Steps: one look at each line.
@@ -181,16 +186,100 @@ fn first_goal(lines: &[Vec<u8>]) -> Option<usize>
     None
 }
 
+/// The first line that heads a function's open goals.
+/// Steps: one look at each line.
+fn first_head(lines: &[Vec<u8>]) -> Option<usize>
+    ensures { result ≡ specs.first_head 0 lines.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < lines.len() {
+        if opens_goals(&lines[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The first line with an error.
+/// Steps: one look at each line.
+fn first_error(lines: &[Vec<u8>]) -> Option<usize>
+    ensures { result ≡ specs.first_error 0 lines.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < lines.len() {
+        if begins(&lines[i], b"error") {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Whether the message before the line `from` has its place in a file of the proof. The place is the next `-->`.
+/// Steps: one look at each line up to it.
+fn in_proof(lines: &[Vec<u8>], from: usize) -> bool
+    requires { from ≤ length lines.now }
+    ensures { result ≡ specs.in_proof (drop from lines.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = from;
+    while i < lines.len() {
+        let start = skip(&lines[i], 0, Kind::Blank);
+        if begins(&lines[i][start..], b"-->") {
+            return has(&lines[i], b".antt:");
+        }
+        if begins(&lines[i], b"error") {
+            return false;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The first error that isn't about IO and isn't in the proof: the compiler refuses the changed code itself.
+/// Steps: two looks at each line.
+fn first_broken(lines: &[Vec<u8>]) -> Option<usize>
+    ensures { result ≡ specs.first_broken 0 lines.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < lines.len() {
+        if begins(&lines[i], b"error") && !has(&lines[i], b"which may do any IO") && !in_proof(lines, i + 1) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// What the output of a crate with a bug says. A bug is refused only if a goal is open, or if a message says that
+/// the contract forbids what it does or that the proof doesn't fit the changed code.
 pub fn verdict(lines: &[Vec<u8>]) -> Verdict
     ensures { result ≡ specs.verdict lines.now }
+    ensures only_said { specs.is_refused result ≡ true → specs.says_refused lines.now ≡ true }
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
     if any_has(lines, b"passes its trial") {
         return Verdict::Missed;
     }
-    match first_goal(lines) {
-        Some(i) => Verdict::Goal(i),
-        None => if any_has(lines, b"which may do any IO") { Verdict::DoesIo } else { Verdict::OtherCode },
+    if let Some(i) = first_goal(lines) {
+        return Verdict::Goal(i);
+    }
+    if let Some(i) = first_head(lines) {
+        return Verdict::Goal(i);
+    }
+    if let Some(i) = first_broken(lines) {
+        return Verdict::Broken(i);
+    }
+    if any_has(lines, b"which may do any IO") {
+        return Verdict::DoesIo;
+    }
+    match first_error(lines) {
+        Some(_) => Verdict::OtherCode,
+        None => Verdict::Unknown,
     }
 }
 
@@ -279,21 +368,30 @@ pub struct Tally {
     pub refused: usize,
     /// Of those that are refused.
     pub by_other_code: usize,
+    pub broken: usize,
+    pub unknown: usize,
 }
 
 /// Steps: one for each verdict.
 pub fn tally(verdicts: &[Verdict]) -> Tally
-    ensures refused { result.refused + specs.missed verdicts.now ≡ length verdicts.now }
+    ensures refused { result.refused ≡ specs.refused_bugs verdicts.now }
+    ensures broken { result.broken ≡ specs.broken_bugs verdicts.now }
+    ensures unknown { result.unknown ≡ specs.unknown_bugs verdicts.now }
+    ensures all { result.refused + specs.missed verdicts.now + result.broken + result.unknown ≡ length verdicts.now }
     ensures by_other_code { result.by_other_code ≡ specs.by_other_code verdicts.now }
     ensures of_them { result.by_other_code ≤ result.refused }
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
     let mut refused = 0;
     let mut by_other_code = 0;
+    let mut broken = 0;
+    let mut unknown = 0;
     let mut i = 0;
     while i < verdicts.len() {
         match verdicts[i] {
             Verdict::Missed => {}
+            Verdict::Broken(_) => broken += 1,
+            Verdict::Unknown => unknown += 1,
             Verdict::OtherCode => {
                 refused += 1;
                 by_other_code += 1;
@@ -302,5 +400,5 @@ pub fn tally(verdicts: &[Verdict]) -> Tally
         }
         i += 1;
     }
-    Tally { refused, by_other_code }
+    Tally { refused, by_other_code, broken, unknown }
 }

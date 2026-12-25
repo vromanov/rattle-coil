@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, zero, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use
   Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
 from Rattle.judge.specs.Words use
-  ANALYZING, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
+  ANALYZING, ANTT_PLACE, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
   FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
   ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
   CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
@@ -82,10 +82,10 @@ opens_goals line = begins ERROR_IN line
 
 -- NAME, line NUMBER :
 abbrev pub names_goal : List ℕ → Bool
-names_goal text = starts text-Kind.Name text
-  && (begins AT_LINE (skip text-Kind.Name text)
-    && (starts text-Kind.Digit (drop 7 (skip text-Kind.Name text))
-      && begins COLON (skip text-Kind.Digit (drop 7 (skip text-Kind.Name text)))))
+names_goal text = starts text-Kind.Word text
+  && (begins AT_LINE (skip text-Kind.Word text)
+    && (starts text-Kind.Digit (drop 7 (skip text-Kind.Word text))
+      && begins COLON (skip text-Kind.Digit (drop 7 (skip text-Kind.Word text)))))
 
 -- The same after spaces and the word `goal`.
 abbrev pub is_goal : List ℕ → Bool
@@ -120,13 +120,69 @@ abbrev pub first_goal : ℕ → List (List ℕ) → Option ℕ
 first_goal i [] = None
 first_goal i (line ∷ rest) = cond (is_goal line) (Some i) (first_goal (i + 1) rest)
 
-abbrev pub verdict_of : Bool → Option ℕ → Bool → report-Verdict
-verdict_of true goal does_io = report-Verdict.Missed
-verdict_of false (some i) does_io = report-Verdict.Goal i
-verdict_of false none does_io = cond does_io report-Verdict.DoesIo report-Verdict.OtherCode
+-- The number of the first line that heads open goals, if the first of these lines has the number `i`.
+abbrev pub first_head : ℕ → List (List ℕ) → Option ℕ
+first_head i [] = None
+first_head i (line ∷ rest) = cond (opens_goals line) (Some i) (first_head (i + 1) rest)
+
+abbrev pub first_error : ℕ → List (List ℕ) → Option ℕ
+first_error i [] = None
+first_error i (line ∷ rest) = cond (begins ERROR line) (Some i) (first_error (i + 1) rest)
+
+-- Of the lines after a message: the next `-->` comes before the next error, and names a file of AnTT.
+abbrev pub in_proof : List (List ℕ) → Bool
+in_proof [] = false
+in_proof (line ∷ rest) = cond (begins ARROW (skip text-Kind.Blank line)) (has ANTT_PLACE line)
+  (cond (begins ERROR line) false (in_proof rest))
+
+-- An error that says neither that the code does IO nor that the proof doesn't fit: the code itself is wrong.
+abbrev pub first_broken : ℕ → List (List ℕ) → Option ℕ
+first_broken i [] = None
+first_broken i (line ∷ rest) =
+  cond (begins ERROR line && (not (has ANY_IO line) && not (in_proof rest))) (Some i) (first_broken (i + 1) rest)
+
+-- A pass, the first goal, the first head of goals, the first error in the code, IO, the first error.
+abbrev pub verdict_of : Bool → Option ℕ → Option ℕ → Option ℕ → Bool → Option ℕ → report-Verdict
+verdict_of true goal head broken does_io error = report-Verdict.Missed
+verdict_of false (some i) head broken does_io error = report-Verdict.Goal i
+verdict_of false none (some i) broken does_io error = report-Verdict.Goal i
+verdict_of false none none (some i) does_io error = report-Verdict.Broken i
+verdict_of false none none none true error = report-Verdict.DoesIo
+verdict_of false none none none false (some i) = report-Verdict.OtherCode
+verdict_of false none none none false none = report-Verdict.Unknown
 
 abbrev pub verdict : List (List ℕ) → report-Verdict
-verdict lines = verdict_of (any_has PASSES lines) (first_goal 0 lines) (any_has ANY_IO lines)
+verdict lines = verdict_of (any_has PASSES lines) (first_goal 0 lines) (first_head 0 lines) (first_broken 0 lines)
+  (any_has ANY_IO lines) (first_error 0 lines)
+
+abbrev pub found : Option ℕ → Bool
+found none = false
+found (some i) = true
+
+abbrev pub is_refused : report-Verdict → Bool
+is_refused (report-Verdict.Goal i) = true
+is_refused report-Verdict.DoesIo = true
+is_refused report-Verdict.OtherCode = true
+is_refused _ = false
+
+-- A goal is open. Or each error says that the code does IO or that the proof doesn't fit, and there is such a message.
+abbrev pub says_refused : List (List ℕ) → Bool
+says_refused lines = found (first_goal 0 lines) || (found (first_head 0 lines)
+  || (not (found (first_broken 0 lines)) && (any_has ANY_IO lines || found (first_error 0 lines))))
+
+abbrev pub refused_bugs : List report-Verdict → ℕ
+refused_bugs [] = 0
+refused_bugs (verdict ∷ rest) = cond (is_refused verdict) 1 0 + refused_bugs rest
+
+abbrev pub broken_bugs : List report-Verdict → ℕ
+broken_bugs [] = 0
+broken_bugs (report-Verdict.Broken i ∷ rest) = 1 + broken_bugs rest
+broken_bugs (_ ∷ rest) = broken_bugs rest
+
+abbrev pub unknown_bugs : List report-Verdict → ℕ
+unknown_bugs [] = 0
+unknown_bugs (report-Verdict.Unknown ∷ rest) = 1 + unknown_bugs rest
+unknown_bugs (_ ∷ rest) = unknown_bugs rest
 
 abbrev pub missed : List report-Verdict → ℕ
 missed [] = 0

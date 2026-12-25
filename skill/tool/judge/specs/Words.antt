@@ -38,6 +38,10 @@ COLON = [ 32, 58, 32 ]
 abbrev pub ARROW : List ℕ
 ARROW = [ 45, 45, 62 ]
 
+-- '.antt:'
+abbrev pub ANTT_PLACE : List ℕ
+ANTT_PLACE = [ 46, 97, 110, 116, 116, 58 ]
+
 -- 'passes its trial'
 abbrev pub PASSES : List ℕ
 PASSES = [ 112, 97, 115, 115, 101, 115, 32, 105, 116, 115, 32, 116, 114, 105, 97, 108 ]

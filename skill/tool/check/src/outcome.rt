@@ -319,15 +319,25 @@ fn judge_bugs(folder: &str, output: &str, full: bool) -> bool {
         let verdict = report::verdict(&lines_of(part));
         let text = match verdict {
             Verdict::Missed => String::from("MISSED"),
-            Verdict::Goal(line) => {
-                let goal = part.lines().nth(line).unwrap_or("").trim_start();
-                let goal = goal.strip_prefix("goal ").unwrap_or(goal);
-                format!("refused: {}", goal.split_once(',').map_or(goal, |(name, _)| name))
-            }
+            Verdict::Goal(line) => match part.lines().nth(line).unwrap_or("").trim_start().strip_prefix("goal ") {
+                Some(goal) => format!("refused: {}", goal.split_once(',').map_or(goal, |(name, _)| name)),
+                None => String::from("refused: open goals"),
+            },
             Verdict::DoesIo => String::from("refused: does IO"),
             Verdict::OtherCode => String::from("refused: the proof doesn't fit"),
+            Verdict::Broken(_) => String::from("broken: the bug doesn't compile"),
+            Verdict::Unknown => String::from("unknown: no goal and no known message"),
         };
         println!("{}{}{}", pad(&bug.name, width), pad(cut(&text, 45), 46), bug.meaning);
+        // What the compiler said first, so that the bug can be fixed without `--full`.
+        let said = match verdict {
+            Verdict::Broken(line) => part.lines().nth(line),
+            Verdict::Unknown => part.lines().find(|line| line.starts_with("ERROR")),
+            _ => None,
+        };
+        if let Some(said) = said {
+            println!("    {}", cut(said, 150));
+        }
         if full {
             show(part, false);
         }
@@ -337,6 +347,12 @@ fn judge_bugs(folder: &str, output: &str, full: bool) -> bool {
     println!("{} of {} bugs are refused", tally.refused, known.len());
     if tally.by_other_code > 0 {
         println!("{} of them only because the proof is for other code: read whether a promise forbids each", tally.by_other_code);
+    }
+    if tally.broken > 0 {
+        println!("broken: {}. The changed crate doesn't compile, so the bug tests nothing: fix its `new`", tally.broken);
+    }
+    if tally.unknown > 0 {
+        println!("unknown: {}. Nothing says that the bug is refused: `bugs --full` shows the output", tally.unknown);
     }
     tally.refused == known.len()
 }
