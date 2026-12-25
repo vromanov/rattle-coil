@@ -120,6 +120,8 @@ for &item in items {
 - **Put the count into the loop's invariant.** For `while i < ..`: `now.steps ≡ now.i`. For `for &item in items`:
   `now.steps + length now.item-iterator ≡ length now.items.now`. For halving: `(now.high - now.low) * 2 ^ now.steps ≤ length now.items.now`.
   `known.none-steps.ensures.value` says that it starts at 0, and `ap (λ steps. 2 ^ steps) known.none-steps.ensures.value` that the power starts at 1.
+- **A bound that is worse than you thought is a finding.** The parser of a listing had `length ^ 2`, since the names of a broken chain can overlap.
+  Don't write the large bound: refuse the overlap, and the bound is the length.
 - **Give the smallest bound that is true.** The loop's measure gives one for nothing, and it can be useless: a search had `high - low`, which is a million
   rounds for a million items, and a scan had `2 ^ 32`. A slow search with the right answer passes until `fast` says log2.
 - **A function without a loop can be slow too.** If it calls one that has a loop, it passes the steps on: until then `promises` shows a gap.

@@ -138,6 +138,10 @@ A function with a line `ghost change: { ℕ → ℕ };` takes an argument that o
 `impl-Steps-add = record { update-ghosts = λ now. record { change = λ count. count + now.more }; }`. Keep such a field in a `ManuallyDrop`, or the goal
 `drop-..-allowed` stays open under `no_effects`. Its number is then `mine.value`. `Element` takes an algebra of your own.
 
+A generic function that uses `Steps` needs a binder in its invariant and in each lemma of its goals, or the names don't fit. It comes from the library's
+contracts: `from Rattle.steps.contracts use Steps-read-Hidden`, and then
+`list {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → list-given {𝓁, _} generics`. `rattle/listing` of the disk map has both.
+
 ## A type with a parameter and an invariant
 
 `struct Queue<T>` with a `ghost` field asks for `Queue-is_parametric` in `proofs/Invariants.antt`: the invariant must not look at
