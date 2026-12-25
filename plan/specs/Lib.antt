@@ -1,7 +1,8 @@
 from Prim.Native.Nat use suc, zero, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use
-  Bool, List, [], eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
-from native.List use get_or
+  Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
+from native.List use get_elem?, get_or
+from Rattle.plan.types use Library, Step, Tools
 
 -- The number is in the list.
 abbrev pub has : List ℕ → ℕ → Bool
@@ -59,3 +60,83 @@ linked deps (x ∷ y ∷ rest) = has (get_or deps x []) y && linked deps (y ∷ 
 abbrev pub circle : List (List ℕ) → List ℕ → Bool
 circle deps [] = false
 circle deps (x ∷ rest) = linked deps (x ∷ rest ++ [ x ])
+
+-- The dependencies of each library.
+abbrev pub deps : List Library → List (List ℕ)
+deps [] = []
+deps (l ∷ rest) = l.deps ∷ deps rest
+
+-- The names of the libraries with these numbers.
+abbrev pub named : Option Library → List (List ℕ)
+named None = []
+named (Some l) = [ l.name ]
+
+abbrev pub names : List Library → List ℕ → List (List ℕ)
+names libraries [] = []
+names libraries (x ∷ rest) = named (get_elem? libraries x) ++ names libraries rest
+
+-- `folder/file`
+abbrev pub join : List ℕ → List ℕ → List ℕ
+join folder file = folder ++ [ 47 ] ++ file
+
+abbrev pub joined : List ℕ → List (List ℕ) → List (List ℕ)
+joined folder [] = []
+joined folder (file ∷ rest) = join folder file ∷ joined folder rest
+
+abbrev pub files_of : List Library → List (List ℕ)
+files_of [] = []
+files_of (l ∷ rest) = joined l.folder l.sources ++ joined l.folder l.specs ++ joined l.folder l.proofs ++ files_of rest
+
+-- Every file that no step makes.
+abbrev pub sources : List Library → Tools → List (List ℕ)
+sources libraries tools = [ tools.rattle ] ++ tools.logic_files ++ tools.linux_files ++ files_of libraries
+
+-- The same bytes.
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same [] (y ∷ ys) = false
+same (x ∷ xs) [] = false
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+
+abbrev pub listed : List (List ℕ) → List ℕ → Bool
+listed [] path = false
+listed (p ∷ rest) path = same p path || listed rest path
+
+abbrev pub all_listed : List (List ℕ) → List (List ℕ) → Bool
+all_listed [] known = true
+all_listed (p ∷ rest) known = listed known p && all_listed rest known
+
+-- None of the new paths is known, and none comes twice.
+abbrev pub fresh : List (List ℕ) → List (List ℕ) → Bool
+fresh known [] = true
+fresh known (p ∷ rest) = not (listed known p) && fresh (known ++ [ p ]) rest
+
+-- What the steps write.
+abbrev pub made : List Step → List (List ℕ)
+made [] = []
+made (s ∷ rest) = s.outputs ++ made rest
+
+-- Each input of each step is a source or an output of a step before it, and no file is written twice.
+abbrev pub sound : List (List ℕ) → List Step → Bool
+sound known [] = true
+sound known (s ∷ rest) = all_listed s.inputs known && fresh known s.outputs && sound (known ++ s.outputs) rest
+
+-- The order from the first place that has this library.
+abbrev pub from_library : ℕ → List ℕ → List ℕ
+from_library x [] = []
+from_library x (y ∷ rest) = cond (eqb y x) (y ∷ rest) (from_library x rest)
+
+abbrev pub empty : List ℕ → Bool
+empty [] = true
+empty (x ∷ rest) = false
+
+-- The library of each step, of those that have one.
+abbrev pub libraries_of : List Step → List (Option ℕ)
+libraries_of [] = []
+libraries_of (s ∷ rest) = s.library ∷ libraries_of rest
+
+-- The libraries come in the order given.
+abbrev pub follows : List (Option ℕ) → List ℕ → Bool
+follows [] order = true
+follows (None ∷ rest) order = follows rest order
+follows (Some x ∷ rest) order = not (empty (from_library x order)) && follows rest (from_library x order)

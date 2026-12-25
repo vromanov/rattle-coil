@@ -1,0 +1,146 @@
+//! What a list of steps has to keep, looked at after it was written. A plan that fails here is never given out.
+
+use crate::Step;
+
+ghost { from Rattle.plan.types use Step as Planned };
+
+ghost { from native.List use drop, get_elem?, take };
+
+/// Whether the two are the same bytes. It looks from their ends, where two paths differ soonest.
+/// Steps: at most one for each byte.
+fn same(one: &[u8], other: &[u8]) -> bool
+    ensures { result ≡ specs.same one.now other.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut i = one.len();
+    while i > 0 {
+        i -= 1;
+        if one[i] != other[i] {
+            return false;
+        }
+    }
+    true
+}
+
+/// Steps: at most one comparison with each path.
+fn listed(paths: &[Vec<u8>], path: &[u8]) -> bool
+    ensures { result ≡ specs.listed paths.now path.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < paths.len() {
+        if same(&paths[i], path) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether one of the first `count` steps writes the path.
+/// Steps: at most one comparison with each of their outputs.
+fn made_before(steps: &[Step], count: usize, path: &[u8]) -> bool
+    requires { count ≤ length steps.now }
+    ensures { result ≡ specs.listed (specs.made (take count steps.now)) path.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < count {
+        if listed(&steps[i].outputs, path) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether each input of step `at` is a source or an output of a step before it.
+/// Steps: at most one comparison for each input with each path before it.
+fn reads_known(sources: &[Vec<u8>], steps: &[Step], at: usize) -> bool
+    requires { at < length steps.now }
+    ensures {
+        (step : Planned) → get_elem? steps.now at ≡ Some step
+        → result ≡ specs.all_listed step.inputs (sources.now ++ specs.made (take at steps.now))
+    }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let inputs = &steps[at].inputs;
+    let mut i = 0;
+    while i < inputs.len() {
+        if !listed(sources, &inputs[i]) && !made_before(steps, at, &inputs[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether no output of step `at` is a source, an output of a step before it, or written twice by the step.
+/// Steps: at most one comparison for each output with each path before it.
+fn writes_new(sources: &[Vec<u8>], steps: &[Step], at: usize) -> bool
+    requires { at < length steps.now }
+    ensures {
+        (step : Planned) → get_elem? steps.now at ≡ Some step
+        → result ≡ specs.fresh (sources.now ++ specs.made (take at steps.now)) step.outputs
+    }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let outputs = &steps[at].outputs;
+    let mut i = 0;
+    while i < outputs.len() {
+        if listed(sources, &outputs[i]) || made_before(steps, at, &outputs[i]) {
+            return false;
+        }
+        let mut j = 0;
+        while j < i {
+            if same(&outputs[j], &outputs[i]) {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The first step that reads a file that isn't there, or writes one that is.
+/// Steps: at most one comparison of each file of a step with each path before it.
+pub fn first_unsound(sources: &[Vec<u8>], steps: &[Step]) -> Option<usize>
+    ensures { result ≡ None → specs.sound sources.now steps.now ≡ true }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < steps.len() {
+        if !reads_known(sources, steps, i) || !writes_new(sources, steps, i) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The first step that isn't where the order of the libraries puts it: the steps of one library stand together with
+/// no other between them, and a library's after those of the libraries before it in the order.
+/// Steps: at most one for each step and each library.
+pub fn first_astray(steps: &[Step], order: &[usize]) -> Option<usize>
+    ensures { result ≡ None → specs.follows (specs.libraries_of steps.now) order.now ≡ true }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    let mut place = 0;
+    while i < steps.len() {
+        if let Some(library) = steps[i].library {
+            while place < order.len() && order[place] != library {
+                place += 1;
+            }
+            if place >= order.len() {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}

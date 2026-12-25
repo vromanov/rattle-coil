@@ -2,6 +2,140 @@
 #![total]
 
 //! Which steps check the libraries of a project, in which order, and what each step reads and writes.
-//! It reads no file and starts nothing.
+//! It reads no file and starts nothing. A path is the bytes of its text, with `/` between the folders.
 
+pub mod check;
+pub mod make;
 pub mod order;
+
+ghost { from Rattle.plan.types use Plan };
+
+
+/// A library or a program, as its rule declares it. Its files are named from its folder, sorted as Bazel sorts them.
+#[derive(Drop)]
+pub struct Library {
+    pub name: Vec<u8>,
+    /// Where its sources are.
+    pub folder: Vec<u8>,
+    /// Where its steps write.
+    pub out: Vec<u8>,
+    /// The numbers of the libraries that it depends on, as the rule lists them, the standard `core` first.
+    pub deps: Vec<usize>,
+    pub root: Vec<u8>,
+    pub sources: Vec<Vec<u8>>,
+    /// The files of its specs/ and lemmas/.
+    pub specs: Vec<Vec<u8>>,
+    pub proofs: Vec<Vec<u8>>,
+    pub unproved: Vec<Vec<u8>>,
+    /// Its `needs_type_depth`, or nothing.
+    pub depth: Vec<u8>,
+    /// Whether it is one of the standard library.
+    pub standard: bool,
+    pub program: bool,
+    pub const_eval: bool,
+    pub sliced: bool,
+    /// Whether its tests are proved too.
+    pub tests: bool,
+}
+
+/// What the compiler and its logic are.
+#[derive(Drop)]
+pub struct Tools {
+    pub rattle: Vec<u8>,
+    pub hashes: Vec<u8>,
+    pub checked: Vec<u8>,
+    pub linux_hashes: Vec<u8>,
+    pub linux_checked: Vec<u8>,
+    /// `name=folder` of each library of the logic.
+    pub logic: Vec<Vec<u8>>,
+    /// The same for the logic of a verdict, which has Linux in it.
+    pub linux_logic: Vec<Vec<u8>>,
+    /// The sources of the logic, and those that only the logic of a verdict has.
+    pub logic_files: Vec<Vec<u8>>,
+    pub linux_files: Vec<Vec<u8>>,
+    /// Threads of a proving step, as text.
+    pub threads: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub enum Kind {
+    /// The list of the logic's libraries with their digests. The driver writes it itself, so it has no words.
+    Hashes,
+    Logic,
+    Interface,
+    Bodies,
+    Contracts,
+    Theorem,
+    Typing,
+    Tests,
+    Verdict,
+}
+
+#[derive(Drop)]
+pub struct Step {
+    pub kind: Kind,
+    /// The library that it belongs to, if it belongs to one.
+    pub library: Option<usize>,
+    /// What to start, with the compiler first.
+    pub words: Vec<Vec<u8>>,
+    pub inputs: Vec<Vec<u8>>,
+    pub outputs: Vec<Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct Plan {
+    pub order: Vec<usize>,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Drop)]
+pub enum Error {
+    /// This library depends on a number that no library has.
+    Unknown(usize),
+    /// Each of these depends on the next one, and the last one on the first.
+    Circle(Vec<Vec<u8>>),
+    /// The step of this number reads a file that nothing made, or writes one that is there already,
+    /// or the steps aren't in the order of the libraries, or they are more than libraries can have.
+    Unsound(usize),
+}
+
+/// The steps that check all the libraries, or why there are none.
+/// Steps: see `order::order`, `make::steps` and `check::first_unsound`.
+/// Memory: the plan.
+pub fn plan(libraries: &[Library], tools: &Tools) -> Result<Plan, Error>
+    ensures sound {
+        (p : Plan) → result ≡ Ok p
+        → specs.sound (specs.sources libraries.now tools.now) p.steps ≡ true
+    }
+    ensures sorted { (p : Plan) → result ≡ Ok p → specs.ordered (specs.deps libraries.now) [] p.order ≡ true }
+    ensures every {
+        (p : Plan) → result ≡ Ok p → (x : ℕ) → x < length libraries.now → specs.has p.order x ≡ true
+    }
+    ensures grouped { (p : Plan) → result ≡ Ok p → specs.follows (specs.libraries_of p.steps) p.order ≡ true }
+    ensures bounded { (p : Plan) → result ≡ Ok p → length p.steps ≤ 6 * length libraries.now + 4 }
+    ensures circle {
+        (names : List (List ℕ)) → result ≡ Err (types.Error.Circle names)
+        → (c : List ℕ) × (specs.circle (specs.deps libraries.now) c ≡ true) × (names ≡ specs.names libraries.now c)
+    }
+{
+    let deps = make::deps(libraries);
+    if !order::in_range(&deps) {
+        return Err(Error::Unknown(make::first_unknown(&deps)));
+    }
+    let order = match order::order(&deps) {
+        Ok(order) => order,
+        Err(circle) => return Err(Error::Circle(make::names(libraries, &circle))),
+    };
+    let steps = make::steps(libraries, tools, &order);
+    let sources = make::sources(libraries, tools);
+    if let Some(at) = check::first_unsound(&sources, &steps) {
+        return Err(Error::Unsound(at));
+    }
+    if let Some(at) = check::first_astray(&steps, &order) {
+        return Err(Error::Unsound(at));
+    }
+    if steps.len() > 4 && (steps.len() - 4).div_ceil(6) > libraries.len() {
+        return Err(Error::Unsound(steps.len() - 1));
+    }
+    Ok(Plan { order, steps })
+}

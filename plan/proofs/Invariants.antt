@@ -4,11 +4,15 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.plan.crate.given use
   order-in_range-given, order-all_below-given, order-first_open-given, order-open_dependency-given, order-end_from-given,
-  order-walk-given, order-place_of-given, order-order-given
+  order-walk-given, order-place_of-given, order-order-given, check-same-given, check-listed-given,
+  check-made_before-given, check-reads_known-given, check-writes_new-given, check-first_unsound-given,
+  check-first_astray-given, make-add-given, make-copy-given, make-join-given, make-deps-given, make-numbers-given,
+  make-names-given, make-sources-given, make-append-given, make-append_in-given, make-holds-given, make-inside-given
 from Rattle.plan.specs use
-  has, all_below, in_range, all_true, unmarked, all_placed, all_open, all_in, ordered, linked, circle
-from RattleGenerated.Prelude use Bool, List, [], false, true, ◌≡◌, ◌++◌
-from native.List use drop, get_or, length
+  has, all_below, in_range, all_true, unmarked, all_placed, all_open, all_in, ordered, linked, circle, same, listed,
+  all_listed, fresh, made, sound, from_library, libraries_of, follows, deps, names, files_of, joined
+from RattleGenerated.Prelude use Bool, List, Some, [], false, true, ◌≡◌, ◌++◌, ◌∷◌
+from native.List use drop, get_elem?, get_or, length, take
 
 abbrev pub order-in_range {𝓁} : order-in_range-given {𝓁, _}
 order-in_range = record {
@@ -78,4 +82,146 @@ order-order = record {
     × ((x : ℕ) → get_or now.placed x false ≡ true → has now.order x ≡ true)
     × ((x : ℕ) → has now.order x ≡ true → get_or now.placed x false ≡ true);
   placing-measure = λ now. unmarked now.placed;
+}
+
+abbrev pub check-same {𝓁} : check-same-given {𝓁, _}
+check-same = record {
+  loop-i = λ now.
+    (now.i ≤ length now.one.now) × (length now.one.now ≡ length now.other.now)
+    × (same now.one.now now.other.now ≡ same (take now.i now.one.now) (take now.i now.other.now));
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub check-listed {𝓁} : check-listed-given {𝓁, _}
+check-listed = record {
+  loop-i = λ now.
+    (now.i ≤ length now.paths.now) × (listed (drop now.i now.paths.now) now.path.now ≡ listed now.paths.now now.path.now);
+  loop-i-measure = λ now. length now.paths - now.i;
+}
+
+abbrev pub check-made_before {𝓁} : check-made_before-given {𝓁, _}
+check-made_before = record {
+  loop-i = λ now.
+    (now.i ≤ now.count)
+    × (listed (made (drop now.i (take now.count now.steps.now))) now.path.now
+      ≡ listed (made (take now.count now.steps.now)) now.path.now);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub check-reads_known {𝓁} : check-reads_known-given {𝓁, _}
+check-reads_known = record {
+  loop-i = λ now.
+    (now.i ≤ length now.inputs.now)
+    × (all_listed (drop now.i now.inputs.now) (now.sources.now ++ made (take now.at now.steps.now))
+      ≡ all_listed now.inputs.now (now.sources.now ++ made (take now.at now.steps.now)));
+  loop-i-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub check-writes_new {𝓁} : check-writes_new-given {𝓁, _}
+check-writes_new = record {
+  loop-i = λ now.
+    (now.i ≤ length now.outputs.now)
+    × (fresh ((now.sources.now ++ made (take now.at now.steps.now)) ++ take now.i now.outputs.now) (drop now.i now.outputs.now)
+      ≡ fresh (now.sources.now ++ made (take now.at now.steps.now)) now.outputs.now);
+  loop-i-measure = λ now. length now.outputs - now.i;
+  loop-j = λ now.
+    (now.j ≤ now.i) × (now.i < length now.outputs.now)
+    × ((x : List ℕ) → get_elem? now.outputs.now now.i ≡ Some x
+      → listed (drop now.j (take now.i now.outputs.now)) x ≡ listed (take now.i now.outputs.now) x);
+  loop-j-measure = λ now. now.i - now.j;
+}
+
+abbrev pub check-first_unsound {𝓁} : check-first_unsound-given {𝓁, _}
+check-first_unsound = record {
+  loop-i = λ now.
+    (now.i ≤ length now.steps.now)
+    × (sound (now.sources.now ++ made (take now.i now.steps.now)) (drop now.i now.steps.now)
+      ≡ sound now.sources.now now.steps.now);
+  loop-i-measure = λ now. length now.steps - now.i;
+}
+
+abbrev pub check-first_astray {𝓁} : check-first_astray-given {𝓁, _}
+check-first_astray = record {
+  loop-i = λ now.
+    (now.i ≤ length now.steps.now) × (now.place ≤ length now.order.now)
+    × (follows (libraries_of (drop now.i now.steps.now)) (drop now.place now.order.now)
+      ≡ follows (libraries_of now.steps.now) now.order.now);
+  loop-i-measure = λ now. length now.steps - now.i;
+  loop-place = λ now.
+    (now.place-initial ≤ now.place) × (now.place ≤ length now.order.now)
+    × (from_library now.library (drop now.place now.order.now)
+      ≡ from_library now.library (drop now.place-initial now.order.now));
+  loop-place-measure = λ now. length now.order - now.place;
+}
+
+abbrev pub make-add {𝓁} : make-add-given {𝓁, _}
+make-add = record {
+  loop-byte = λ now. now.to.old ++ now.byte-iterator ≡ now.args.to.old ++ now.text.now;
+}
+
+abbrev pub make-copy {𝓁} : make-copy-given {𝓁, _}
+make-copy = record {
+  loop-i = λ now. (now.i ≤ length now.text.now) × (now.copied ≡ take now.i now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub make-join {𝓁} : make-join-given {𝓁, _}
+make-join = record {
+  loop-i = λ now.
+    (now.i ≤ length now.file.now) × (now.path ≡ (now.folder.now ++ [ 47 ]) ++ take now.i now.file.now);
+  loop-i-measure = λ now. length now.file - now.i;
+}
+
+abbrev pub make-deps {𝓁} : make-deps-given {𝓁, _}
+make-deps = record {
+  loop-i = λ now. (now.i ≤ length now.libraries.now) × (now.all ≡ deps (take now.i now.libraries.now));
+  loop-i-measure = λ now. length now.libraries - now.i;
+}
+
+abbrev pub make-numbers {𝓁} : make-numbers-given {𝓁, _}
+make-numbers = record {
+  loop-i = λ now. (now.i ≤ length now.list.now) × (now.copied ≡ take now.i now.list.now);
+  loop-i-measure = λ now. length now.list - now.i;
+}
+
+abbrev pub make-names {𝓁} : make-names-given {𝓁, _}
+make-names = record {
+  loop-i = λ now.
+    (now.i ≤ length now.numbers.now) × (now.named ≡ names now.libraries.now (take now.i now.numbers.now));
+  loop-i-measure = λ now. length now.numbers - now.i;
+}
+
+abbrev pub make-sources {𝓁} : make-sources-given {𝓁, _}
+make-sources = record {
+  loop-i = λ now.
+    (now.i ≤ length now.libraries.now)
+    × (now.all ≡ [ now.tools.now.rattle ] ++ now.tools.now.logic_files ++ now.tools.now.linux_files
+      ++ files_of (take now.i now.libraries.now));
+  loop-i-measure = λ now. length now.libraries - now.i;
+}
+
+abbrev pub make-append {𝓁} : make-append-given {𝓁, _}
+make-append = record {
+  loop-i = λ now. (now.i ≤ length now.paths.now) × (now.to.old ≡ now.args.to.old ++ take now.i now.paths.now);
+  loop-i-measure = λ now. length now.paths - now.i;
+}
+
+abbrev pub make-append_in {𝓁} : make-append_in-given {𝓁, _}
+make-append_in = record {
+  loop-i = λ now.
+    (now.i ≤ length now.files.now)
+    × (now.to.old ≡ now.args.to.old ++ joined now.folder.now (take now.i now.files.now));
+  loop-i-measure = λ now. length now.files - now.i;
+}
+
+abbrev pub make-holds {𝓁} : make-holds-given {𝓁, _}
+make-holds = record {
+  loop-i = λ now. (now.i ≤ length now.list.now) × (has (drop now.i now.list.now) now.x ≡ has now.list.now now.x);
+  loop-i-measure = λ now. length now.list - now.i;
+}
+
+abbrev pub make-inside {𝓁} : make-inside-given {𝓁, _}
+make-inside = record {
+  loop-i = λ now. (now.i ≤ length now.folder.now) × (length now.folder.now ≤ length now.file.now);
+  loop-i-measure = λ now. length now.folder - now.i;
 }

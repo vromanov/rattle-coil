@@ -1,0 +1,119 @@
+-- Lemmas about lists of paths and of steps.
+from RattleGenerated.Prelude use ThisTarget
+mod Paths ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use
+  Bool, List, None, Option, Some, [], cond, eqb, false, length, not, refl, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use drop, get_elem?, replicate, take
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.plan.types use Library, Step
+from Rattle.plan.specs use
+  same, listed, all_listed, fresh, made, sound, deps, names, named, files_of, joined, join, has
+
+pub drop_past : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → drop i xs ≡ []
+drop_past [] i past = grind (drop)
+drop_past (x ∷ rest) zero past = absurd (grind only past)
+drop_past (x ∷ rest) (suc i) past = drop_past rest i (grind only past)
+
+pub take_all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → take i xs ≡ xs
+take_all [] i past = grind (take)
+take_all (x ∷ rest) zero past = absurd (grind only past)
+take_all (x ∷ rest) (suc i) past = grind (take, take_all rest i (grind only past))
+
+pub read_take : {A : Type 0} (xs : List A) (n i : ℕ) → i < n → get_elem? (take n xs) i ≡ get_elem? xs i
+read_take [] n i less = grind (take)
+read_take (x ∷ rest) zero i less = absurd (grind only less)
+read_take (x ∷ rest) (suc n) zero less = grind (take)
+read_take (x ∷ rest) (suc n) (suc i) less = grind (take, read_take rest n i (grind only less))
+
+pub length_deps : (libraries : List Library) → length (deps libraries) ≡ length libraries
+length_deps [] = grind (deps)
+length_deps (l ∷ rest) = grind (deps, length_deps rest)
+
+pub deps_snoc : (libraries : List Library) (l : Library) → deps (libraries ++ [ l ]) ≡ deps libraries ++ [ l.deps ]
+deps_snoc [] l = grind (deps)
+deps_snoc (x ∷ rest) l = grind (deps, deps_snoc rest l)
+
+pub names_snoc : (libraries : List Library) (xs : List ℕ) (x : ℕ)
+  → names libraries (xs ++ [ x ]) ≡ names libraries xs ++ named (get_elem? libraries x)
+names_snoc libraries [] x = grind (names, append-nil)
+names_snoc libraries (y ∷ rest) x = grind (names, names_snoc libraries rest x, append_assoc)
+
+pub joined_snoc : (folder : List ℕ) (files : List (List ℕ)) (file : List ℕ)
+  → joined folder (files ++ [ file ]) ≡ joined folder files ++ [ join folder file ]
+joined_snoc folder [] file = grind (joined)
+joined_snoc folder (f ∷ rest) file = grind (joined, joined_snoc folder rest file)
+
+-- What a library adds to the sources.
+abbrev pub own_files : Library → List (List ℕ)
+own_files l = joined l.folder l.sources ++ joined l.folder l.specs ++ joined l.folder l.proofs
+
+pub files_snoc : (libraries : List Library) (l : Library) → files_of (libraries ++ [ l ]) ≡ files_of libraries ++ own_files l
+files_snoc [] l = grind (files_of, own_files, append-nil)
+files_snoc (x ∷ rest) l = grind (files_of, own_files, files_snoc rest l, append_assoc)
+
+pub listed_append : (one other : List (List ℕ)) (path : List ℕ)
+  → listed (one ++ other) path ≡ (listed one path || listed other path)
+listed_append [] other path = grind (listed)
+listed_append (p ∷ rest) other path = grind (listed, listed_append rest other path)
+
+pub made_snoc : (steps : List Step) (step : Step) → made (steps ++ [ step ]) ≡ made steps ++ step.outputs
+made_snoc [] step = grind (made, append-nil)
+made_snoc (s ∷ rest) step = grind (made, made_snoc rest step, append_assoc)
+
+pub made_next : (steps : List Step) (i : ℕ) (step : Step) → get_elem? steps i ≡ Some step
+  → made (take (i + 1) steps) ≡ made (take i steps) ++ step.outputs
+made_next steps i step found =
+  grind (take_next steps i found, made_snoc (take i steps) step)
+
+pub same_length : (one other : List ℕ) → length one ≢ length other → same one other ≡ false
+same_length [] [] differ = absurd (differ refl)
+same_length [] (y ∷ ys) differ = grind (same)
+same_length (x ∷ xs) [] differ = grind (same)
+same_length (x ∷ xs) (y ∷ ys) differ =
+  grind (same, same_length xs ys (λ equal. differ (ap suc equal)))
+
+-- Two lists of the same length, one place longer.
+pub same_snoc : (one other : List ℕ) (x y : ℕ) → length one ≡ length other
+  → same (one ++ [ x ]) (other ++ [ y ]) ≡ (same one other && eqb x y)
+same_snoc [] [] x y equal = grind (same)
+same_snoc [] (b ∷ bs) x y equal = absurd (grind only equal)
+same_snoc (a ∷ ones) [] x y equal = absurd (grind only equal)
+same_snoc (a ∷ ones) (b ∷ bs) x y equal =
+  grind (same, same_snoc ones bs x y (grind only equal))
+
+pub taken_length : {A : Type 0} (xs : List A) (i : ℕ) → i ≤ length xs → length (take i xs) ≡ i
+taken_length [] i inside = grind (take)
+taken_length (x ∷ rest) zero inside = grind (take)
+taken_length (x ∷ rest) (suc i) inside = grind (take, taken_length rest i (grind only inside))
+
+-- A difference at a place is a difference of the whole lists.
+pub same_differ : (one other : List ℕ) (i x y : ℕ)
+  → get_elem? one i ≡ Some x → get_elem? other i ≡ Some y → x ≢ y → same one other ≡ false
+same_differ [] other i x y at_one at_other differ = absurd (grind only at_one)
+same_differ (a ∷ ones) [] i x y at_one at_other differ = absurd (grind only at_other)
+same_differ (a ∷ ones) (b ∷ bs) zero x y at_one at_other differ = grind (same, at_one, at_other, differ)
+same_differ (a ∷ ones) (b ∷ bs) (suc i) x y at_one at_other differ =
+  grind (same, same_differ ones bs i x y (grind only at_one) (grind only at_other) differ)
+
+-- One path that isn't known is enough.
+pub unlisted : (paths known : List (List ℕ)) (i : ℕ) (path : List ℕ)
+  → get_elem? paths i ≡ Some path → listed known path ≡ false → all_listed paths known ≡ false
+unlisted [] known i path found absent = absurd (grind only found)
+unlisted (p ∷ rest) known zero path found absent = grind (all_listed, found, absent)
+unlisted (p ∷ rest) known (suc i) path found absent =
+  grind (all_listed, unlisted rest known i path (grind only found) absent)
+
+pub past_end : (libraries : List Library) (i : ℕ) → length libraries ≤ i → get_elem? libraries i ≡ None
+past_end [] i past = grind (get_elem?)
+past_end (l ∷ rest) zero past = absurd (grind only past)
+past_end (l ∷ rest) (suc i) past = past_end rest i (grind only past)
+
+-- A path that is among some of the known is among all.
+pub fresh_step : (known : List (List ℕ)) (path : List ℕ) (rest : List (List ℕ))
+  → fresh known (path ∷ rest) ≡ (not (listed known path) && fresh (known ++ [ path ]) rest)
+fresh_step known path rest = grind (fresh)
