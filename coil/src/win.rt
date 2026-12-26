@@ -157,6 +157,9 @@ pub struct Entry {
     pub name: String,
     pub file: u64,
     pub attributes: u32,
+    pub size: u64,
+    /// The time of the last write, as `stat` gives it.
+    pub written: u64,
 }
 
 /// Each name in the folder, or nothing if there is no such folder. It opens the folder once, and no file in it.
@@ -181,8 +184,8 @@ pub fn list(api: &Api, folder: &str) -> Result<Vec<Entry>, String> {
             break;
         }
         class = 10;
-        // FILE_ID_BOTH_DIR_INFO: the next one's offset at 0, the attributes at 56, the name's length in bytes at 60,
-        // the file's number at 96, and the name at 104.
+        // FILE_ID_BOTH_DIR_INFO: the next one's offset at 0, the time of the last write at 24, the size at 40, the
+        // attributes at 56, the name's length in bytes at 60, the file's number at 96, and the name at 104.
         let mut start = 0;
         loop {
             let number = |offset: usize| (data[(start + offset) / 8] >> (8 * ((start + offset) % 8))) as u32;
@@ -193,7 +196,8 @@ pub fn list(api: &Api, folder: &str) -> Result<Vec<Entry>, String> {
             }
             let name = text(&name);
             if name != "." && name != ".." {
-                entries.push(Entry { name, file: data[(start + 96) / 8], attributes: number(56) });
+                let [written, size, file] = [24, 40, 96].map(|offset| data[(start + offset) / 8]);
+                entries.push(Entry { name, file, attributes: number(56), size, written });
             }
             let next = number(0) as usize;
             if next == 0 {

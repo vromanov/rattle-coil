@@ -23,9 +23,24 @@ no verdict: only a build checks the rest.
 | `THREADS` | threads of a proving step |
 | `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` beside the folder of `coil.exe`. `tests/toolchain.sh FOLDER` lays one out |
 | `COIL_STATE` | the folder that keeps outputs and AnTT's cache. Without it: `%LOCALAPPDATA%\coil\<hash of the project folder>` |
-| `COIL_TIMES` | set it, and each phase and step prints its seconds |
+| `COIL_TIMES` | set it, and each phase and step prints its seconds. They are written to `logs/times.log` of the state either way |
 
 The first trial after a new compiler also proves the standard library. That takes a few minutes, once.
+
+## What a state keeps
+
+- A state belongs to one project folder, so two worktrees have their own. With one `COIL_STATE` for both, each run finds
+  the other's text: it takes the kept outputs of its own, or runs its steps again.
+- Of each step of a library of the project, the outputs of its last 4 texts are kept. Going back to one of them, as
+  `git switch` does, runs no step.
+- A new `rattle.exe` or `antt.dll` empties the state: every step runs again, and no output, cache, stage or grant of the
+  old one stays. To replace the toolchain, put the new files in its folder.
+
+## A slow run
+
+`logs/times.log` has each part of each run. The line of a step's program says how long it ran and how long it was on a
+processor. Much less on a processor than in all means that it waited, for a processor or for the disk. The program runs
+at the priority of `coil`: below the normal one it waited 89 s for 5 s of work, while others computed on its processors.
 
 ## Parts
 

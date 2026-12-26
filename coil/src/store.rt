@@ -70,11 +70,16 @@ pub struct Store {
     stages: String,
     /// The file that keeps the digests of the store's files between runs.
     cache: String,
-    /// Every file of the logic, as the plan names it.
-    logic: Vec<String>,
+    /// Every file of the logic, as the plan names it. Each is the toolchain's: `coil` writes none.
+    logic: BTreeSet<String>,
     digests: BTreeMap<String, String>,
     /// Of a file: its size, the time of its last write, and its digest then.
     hashed: BTreeMap<String, (u64, u64, String)>,
+    /// The size and the time of the last write of each file of the toolchain's folders that were listed. `coil` writes
+    /// none of them, so what was listed holds for the run.
+    listed: BTreeMap<String, BTreeMap<String, (u64, u64)>>,
+    /// How many files were read for their digests.
+    pub files_read: usize,
 }
 
 /// The names of the folders that were listed, each with its file's number and attributes.
@@ -97,9 +102,11 @@ impl Store {
             stage: String::new(),
             stages: format!("{state}/stage/{library}"),
             cache: format!("{state}/digests"),
-            logic,
+            logic: logic.into_iter().collect(),
             digests: BTreeMap::new(),
             hashed: BTreeMap::new(),
+            listed: BTreeMap::new(),
+            files_read: 0,
         };
         for folder in [&store.store, &store.checked, &format!("{}/external", store.store), &store.stages] {
             store.folder(folder)?;
@@ -189,7 +196,7 @@ impl Store {
     #[unconfined]
     pub fn place(&self, name: &str) -> String {
         let stored = self.home(name);
-        if self.exists(&stored) { stored } else { format!("{}/{name}", self.toolchain) }
+        if !self.logic.contains(name) && self.exists(&stored) { stored } else { format!("{}/{name}", self.toolchain) }
     }
 
     /// The digest of a file, or of a folder's names and files. A file of the store that has the size and the time of
@@ -199,11 +206,20 @@ impl Store {
         if let Some(known) = self.digests.get(name) {
             return Ok(known.clone());
         }
-        let digest = if name.ends_with('/') || self.is_folder(&self.place(name)) {
+        let digest = if name.ends_with('/') || !self.logic.contains(name) && self.is_folder(&self.place(name)) {
             let mut listing = String::new();
-            for file in self.files_in(name)? {
-                let digest = self.file_digest(&file)?;
-                listing.push_str(&format!("{file} {digest}\n"));
+            if name.ends_with('/') {
+                for file in self.files_in(name)? {
+                    let digest = self.file_digest(&file)?;
+                    listing.push_str(&format!("{file} {digest}\n"));
+                }
+            } else {
+                let root = self.place(name);
+                for (file, size, written) in self.walk(name)? {
+                    let place = format!("{root}{}", &file[name.len()..]);
+                    let digest = self.digest_of(&file, &place, size, written)?;
+                    listing.push_str(&format!("{file} {digest}\n"));
+                }
             }
             hex_digest(&self.api, listing.as_bytes())?
         } else {
@@ -213,18 +229,43 @@ impl Store {
         Ok(digest)
     }
 
+    /// The size and the time of the last write of the file. Those of the toolchain come from the list of their folder:
+    /// asking for each of its thousands of files took 0.8 s, and under load 9 s.
+    #[unconfined]
+    fn stamp(&mut self, path: &str) -> Result<Option<(u64, u64)>, String> {
+        let parts = path.rsplit_once('/').filter(|_| path.starts_with(&self.toolchain));
+        let Some((folder, name)) = parts else {
+            return Ok(stat(&self.api, path).map(|(_, size, written)| (size, written)));
+        };
+        if !self.listed.contains_key(folder) {
+            let mut files = BTreeMap::new();
+            for entry in list(&self.api, folder)? {
+                files.insert(entry.name, (entry.size, entry.written));
+            }
+            self.listed.insert(String::from(folder), files);
+        }
+        Ok(self.listed.get(folder).and_then(|files| files.get(name)).copied())
+    }
+
     #[unconfined]
     fn file_digest(&mut self, name: &str) -> Result<String, String> {
         let place = self.place(name);
-        let Some((_, size, written)) = stat(&self.api, &place) else {
+        let Some((size, written)) = self.stamp(&place)? else {
             return Err(format!("{place} isn't there"));
         };
+        self.digest_of(name, &place, size, written)
+    }
+
+    /// The digest of the file of this name, which is at `place` with this size and time of its last write.
+    #[unconfined]
+    fn digest_of(&mut self, name: &str, place: &str, size: u64, written: u64) -> Result<String, String> {
         if let Some((then_size, then_written, digest)) = self.hashed.get(name) {
             if *then_size == size && *then_written == written {
                 return Ok(digest.clone());
             }
         }
-        let digest = hex_digest(&self.api, &read(&place)?)?;
+        let digest = hex_digest(&self.api, &read(place)?)?;
+        self.files_read += 1;
         self.hashed.insert(String::from(name), (size, written, digest.clone()));
         Ok(digest)
     }
@@ -249,8 +290,28 @@ impl Store {
         if name.ends_with('/') {
             return Ok(self.logic.iter().filter(|file| file.starts_with(name)).cloned().collect());
         }
-        let found = crate::rules::files(&self.place(name), ".", "")?;
-        Ok(found.iter().map(|file| format!("{name}/{}", &file[2..])).collect())
+        Ok(self.walk(name)?.into_iter().map(|(file, _, _)| file).collect())
+    }
+
+    /// The files of a folder that a step wrote, in the order of their names, each with its size and the time of its
+    /// last write: each folder in it is listed once, and no file is asked for by itself.
+    #[unconfined]
+    fn walk(&self, name: &str) -> Result<Vec<(String, u64, u64)>, String> {
+        let root = self.place(name);
+        let mut found = Vec::new();
+        let mut waiting = vec![String::from(name)];
+        while let Some(folder) = waiting.pop() {
+            for entry in list(&self.api, &format!("{root}{}", &folder[name.len()..]))? {
+                let file = format!("{folder}/{}", entry.name);
+                if entry.attributes & IS_FOLDER != 0 {
+                    waiting.push(file);
+                } else {
+                    found.push((file, entry.size, entry.written));
+                }
+            }
+        }
+        found.sort();
+        Ok(found)
     }
 
     /// The number and the attributes of what is at this path. Its folder is listed once.

@@ -180,15 +180,17 @@ impl Run {
 
     /// What the step is made from, as `keep` writes it.
     #[unconfined]
-    fn text_of(&mut self, step: &Step) -> Result<Vec<u8>, String> {
+    fn text_of(&mut self, step: &Step, name: &str) -> Result<Vec<u8>, String> {
         let started = Instant::now();
+        let read_before = self.store.files_read;
         let mut inputs = Vec::new();
         for input in &step.inputs {
             let digest = self.store.digest(&text(input))?;
             inputs.push(Read { name: input.clone(), digest: digest.into_bytes() });
         }
         let text = keep::text(&self.program, &step.words, &inputs);
-        self.clock.phase("the inputs' digests", started);
+        let read = self.store.files_read - read_before;
+        self.clock.phase(&format!("the digests of the inputs of {name}, {read} files read"), started);
         Ok(text)
     }
 
@@ -275,7 +277,7 @@ impl Run {
             return Ok(Ok(()));
         };
         let kept = format!("{}/kept/{first}", self.state);
-        let now = self.text_of(step)?;
+        let now = self.text_of(step, name)?;
         // A step's cache of AnTT is no output that anything reads: only a trial's is kept.
         let wanted: Vec<&String> = outputs.iter().filter(|output| !output.ends_with(".cache")).collect();
         let made = wanted.iter().all(|output| self.store.exists(&self.store.home(output)));
@@ -320,7 +322,7 @@ impl Run {
         };
         let kept = format!("{}/kept/{theorem}", self.state);
         let said_before = format!("{}/said/{theorem}", self.state);
-        let now = self.text_of(step)?;
+        let now = self.text_of(step, name)?;
         if self.store.exists(&kept) && self.store.exists(&said_before)
             && !keep::has_to_run(&store::read(&kept)?, &now)
         {
