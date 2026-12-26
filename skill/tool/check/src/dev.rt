@@ -96,13 +96,28 @@ if [ "$stale" = 1 ] || [ ! -d "$S/kit/runfiles" ] || [ "$(find -L "$S/kit/runfil
 fi
 "#;
 
+/// A second state from the one that stays, without a second copy on the disk: a file of AnTT's cache becomes a second
+/// name of the first. AnTT writes such a file whole beside it and renames it into place (`atomic_write.rs`), so the first
+/// stays as it is. What it or the script writes in place is copied. The first's files can't be written, so a write in
+/// place that I don't know of fails, and spoils no state.
+const TWIN: &str = r#"
+shared_files() { find "$1/theorem.cache" -type f -name '*.oantt' ! -path '*/carried/*' "${@:2}"; }
+twin() {
+  cp -al "$1" "$2" || return
+  (cd "$1" && find . -type f \( ! -name '*.oantt' -o -path '*/carried/*' -o ! -path './theorem.cache/*' \) -print0) |
+    (cd "$2" && xargs -0 -r -I{} cp -a --remove-destination "$1/{}" {})
+}
+"#;
+
+const ONLY_READ: &str = "shared_files \"$S/state\" -exec chmod a-w {} + || exit\n";
+
 /// Puts the crate's present text into the kit, and runs it. `$1` is the folder of a kit, `$2` that of the copy of the
 /// crate, `$3` the state, and the rest the words for the trial.
 const TRIAL: &str = r#"
 trial() {
   local kit=$1 copy=$2 state=$3
   shift 3
-  while read -r file; do cp -f "$copy/$file" "$kit/_main/crates/$name/$file" || return; done <"$S/kit/named"
+  while read -r file; do cp -f --remove-destination "$copy/$file" "$kit/_main/crates/$name/$file" || return; done <"$S/kit/named"
   (cd "$kit/_main" && RATTLE_DEV_STATE=$state /usr/bin/time -a -o /tmp/peaks -f %M "./crates/$name/$rule.dev" "$@" 2>&1)
 }
 "#;
@@ -120,9 +135,9 @@ const WORKER: &str = r#"
 job=$1 copy=$2
 shift 2
 worker=$S/workers/$SLOT
-[ -d "$worker/kit" ] || { mkdir -p "$worker" && cp -a "$S/kit/runfiles" "$worker/kit"; } || exit
+[ -d "$worker/kit" ] || { mkdir -p "$worker" && cp -al "$S/kit/runfiles" "$worker/kit"; } || exit
 rm -rf "$worker/state"
-cp -a "$S/state" "$worker/state" || exit
+twin "$S/state" "$worker/state" || exit
 trial "$worker/kit" "$work/$copy" "$worker/state" "$@" >"/tmp/$job.out"
 if [ $# -gt 0 ] && grep -q 'passes its trial' "/tmp/$job.out"; then
   trial "$worker/kit" "$work/$copy" "$worker/state" >"/tmp/$job.out"
@@ -134,9 +149,9 @@ print_part "$job" "/tmp/$job.out"
 const PROBE: &str = r#"
 job=$1
 worker=$S/workers/$SLOT
-[ -d "$worker/kit" ] || { mkdir -p "$worker" && cp -a "$S/kit/runfiles" "$worker/kit"; } || exit
+[ -d "$worker/kit" ] || { mkdir -p "$worker" && cp -al "$S/kit/runfiles" "$worker/kit"; } || exit
 rm -rf "$worker/state"
-cp -a "$S/state" "$worker/state" || exit
+twin "$S/state" "$worker/state" || exit
 started=$(date +%s%N)
 trial "$worker/kit" "$work/needless-$name/$job" "$worker/state" >"/tmp/needless/$job.out"
 echo $((($(date +%s%N) - started) / 1000000)) >"/tmp/needless/$job.time"
@@ -150,7 +165,8 @@ fn needless_script() -> String {
     let program = format!("/draft/bin/{}", name_of(&program));
     let mut run = format!("{TRIAL}{UNBROKEN}{PRINT_PART}");
     run.push_str("grep -q 'passes its trial' /tmp/unbroken.out || { print_part unbroken /tmp/unbroken.out; exit 0; }\n");
-    run.push_str(&format!("cat >/tmp/probe <<'END'\n{TRIAL}{PROBE}END\n"));
+    run.push_str(&format!("{TWIN}{ONLY_READ}"));
+    run.push_str(&format!("cat >/tmp/probe <<'END'\n{TWIN}{TRIAL}{PROBE}END\n"));
     run.push_str("chmod -R u+w \"$S/workers\" 2>/dev/null; rm -rf \"$S/workers\"\nexport S name rule work\nmkdir /tmp/needless\n");
     run.push_str(WORKERS);
     run.push_str("threads=$((($(nproc) + workers - 1) / workers + 1))\n");
@@ -234,7 +250,8 @@ pub fn scripts(action: &str, notes: &str, state: &str, built: bool) {
     let mut run = format!("{TRIAL}{UNBROKEN}{PRINT_PART}print_part unbroken /tmp/unbroken.out\n");
     run.push_str("grep -q 'passes its trial' /tmp/unbroken.out || exit 0\n");
     if !kept.is_empty() {
-        run.push_str(&format!("cat >/tmp/worker <<'END'\n{TRIAL}{PRINT_PART}{WORKER}END\ncat >/tmp/list <<'END'\n"));
+        run.push_str(&format!("{TWIN}{ONLY_READ}"));
+        run.push_str(&format!("cat >/tmp/worker <<'END'\n{TWIN}{TRIAL}{PRINT_PART}{WORKER}END\ncat >/tmp/list <<'END'\n"));
         for job in &kept {
             run.push_str(&format!("{}\n", format!("{} {} {}", job.name, job.folder, job.words).trim_end()));
         }
