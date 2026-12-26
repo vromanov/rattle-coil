@@ -146,3 +146,20 @@ pub fn stands(text: &[u8], at: usize, kind: Kind) -> bool
 {
     at < text.len() && belongs(text[at], kind)
 }
+
+/// At how many places `old` is in `text`, also where two of them overlap.
+/// Steps: at most one for each byte of `old` at each place.
+pub fn places(text: &[u8], old: &[u8]) -> usize
+    ensures { result ≡ specs.places old.now text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut count = 0;
+    let mut i = 0;
+    while i < text.len() {
+        if begins(&text[i..], old) {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}

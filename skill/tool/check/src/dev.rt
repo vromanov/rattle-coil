@@ -10,7 +10,7 @@
 //! its name, its folder and the words for its trial.
 
 use crate::files::{fail, is_file, name_of, read, write};
-use crate::outcome::{lines_of, script, PART};
+use crate::outcome::{lines_of, script, PART, PRINT_PART};
 use judge::reuse::{self, Inputs};
 
 /// How many broken crates are checked at the same time, each with a state of its own, by what the largest prover of this
@@ -127,6 +127,7 @@ trial "$worker/kit" "$work/$copy" "$worker/state" "$@" >"/tmp/$job.out"
 if [ $# -gt 0 ] && grep -q 'passes its trial' "/tmp/$job.out"; then
   trial "$worker/kit" "$work/$copy" "$worker/state" >"/tmp/$job.out"
 fi
+print_part "$job" "/tmp/$job.out"
 "#;
 
 /// A copy of the crate that is checked.
@@ -193,10 +194,10 @@ pub fn scripts(action: &str, notes: &str, state: &str, built: bool) {
     // A copy that differs in more than the text of files that the kit reads needs Bazel.
     let (kept, other): (Vec<&Job>, Vec<&Job>) = jobs.iter().skip(1)
         .partition(|job| reuse::reusable(&unbroken, &inputs(&now, &format!("own/{}", job.name)), &named));
-    let mut run = format!("{TRIAL}{UNBROKEN}echo \"{PART}unbroken\"; cat /tmp/unbroken.out\n");
+    let mut run = format!("{TRIAL}{UNBROKEN}{PRINT_PART}print_part unbroken /tmp/unbroken.out\n");
     run.push_str("grep -q 'passes its trial' /tmp/unbroken.out || exit 0\n");
     if !kept.is_empty() {
-        run.push_str(&format!("cat >/tmp/worker <<'END'\n{TRIAL}{WORKER}END\ncat >/tmp/list <<'END'\n"));
+        run.push_str(&format!("cat >/tmp/worker <<'END'\n{TRIAL}{PRINT_PART}{WORKER}END\ncat >/tmp/list <<'END'\n"));
         for job in &kept {
             run.push_str(&format!("{}\n", format!("{} {} {}", job.name, job.folder, job.words).trim_end()));
         }
@@ -208,9 +209,6 @@ pub fn scripts(action: &str, notes: &str, state: &str, built: bool) {
         run.push_str("chmod -R u+w \"$S/workers\"; rm -rf \"$S/workers\"\n");
         // The largest so far: a run of two bugs says less than one of all.
         run.push_str("{ cat \"$S/peak\" 2>/dev/null; grep -x '[0-9]*' /tmp/peaks; } | sort -n | tail -1 >/tmp/peak && cp /tmp/peak \"$S/peak\"\n");
-        for job in &kept {
-            run.push_str(&format!("echo \"{PART}{}\"; cat /tmp/{}.out\n", job.name, job.name));
-        }
     }
     if !other.is_empty() {
         let group = other[0].folder.rsplit_once('/').map_or("", |(group, _)| group);

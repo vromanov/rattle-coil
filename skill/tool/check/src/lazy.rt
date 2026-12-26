@@ -4,10 +4,11 @@
 use crate::audit::{head, split, without_comment};
 use crate::crates::{place, place_alone, rule_name};
 use crate::dev;
-use crate::files::{cut, fail, first_word, has_word, in_word, name_of, pad, read, remove, sorted, write};
+use crate::files::{cut, fail, first_word, has_word, in_word, is_dir, name_of, pad, read, remove, sorted, write};
 use crate::outcome::{below_of, lines_of, show, PART, RESTS_ON};
+use judge::answers;
 use judge::report::{self, Lazy};
-use judge::source;
+use judge::source::{self, Returns};
 
 /// A function with a body, and what to try it with.
 struct Function {
@@ -150,20 +151,61 @@ pub fn says_clause(text: &str) -> bool {
     ["requires", "ensures", "spec"].iter().any(|word| has_word(text, word))
 }
 
+/// The code of each variant without data of the crate's enum that is written as `written`. `self_type` is the type of the
+/// block around the function, for a result `Self`.
+#[unconfined]
+fn variants_of(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+    let written = written.split_once(" where ").map_or(written, |(before, _)| before);
+    let path = written.split('<').next().unwrap_or("").trim();
+    if path.is_empty() || !path.chars().all(|letter| in_word(letter) || letter == ':') {
+        return Vec::new();
+    }
+    let name = path.rsplit("::").next().unwrap_or(path);
+    let name = if name == "Self" { self_type } else { name };
+    for lines in sources {
+        let variants = source::unit_variants(lines, name.as_bytes());
+        if !variants.is_empty() {
+            return variants.iter().map(|variant| source::variant_code(path.as_bytes(), variant)).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// The code of each lazy answer of a type.
+#[unconfined]
+fn codes_of(kind: Returns, written: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+    match kind {
+        Returns::Other => variants_of(&String::from_utf8_lossy(written), self_type, sources),
+        _ => source::bodies(kind).into_iter().map(source::code_of).collect(),
+    }
+}
+
 /// The code of each lazy answer for a signature. Beside `Steps`, it answers for the other half.
 #[unconfined]
-fn answers_of(signature: &[u8]) -> Vec<Vec<u8>> {
+fn answers_of(signature: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
     match source::beside_steps(signature) {
-        Some(inner) => source::bodies(source::kind_of(&inner, 0)).into_iter()
-            .map(|body| source::with_steps(&source::code_of(body))).collect(),
-        None => source::bodies(source::returns(signature)).into_iter().map(source::code_of).collect(),
+        Some(inner) => codes_of(source::kind_of(&inner, 0), &inner, self_type, sources).into_iter()
+            .map(|code| source::with_steps(&code)).collect(),
+        None => {
+            let written = source::arrow(signature).map_or(&signature[..0], |after| &signature[after..]);
+            codes_of(source::returns(signature), written, self_type, sources)
+        }
     }
+}
+
+/// The lines of each file of the crate's source, without comments.
+#[unconfined]
+fn sources_of(folder: &str) -> Vec<Vec<Vec<u8>>> {
+    sorted(&format!("{folder}/src")).iter().filter(|path| path.ends_with(".rt"))
+        .map(|path| read(path).lines().map(|line| without_comment(line).trim_end().as_bytes().to_vec()).collect())
+        .collect()
 }
 
 /// Every function of the crate that has a body.
 #[unconfined]
 fn functions(folder: &str) -> Vec<Function> {
     let rule = read(&format!("{folder}/BUILD.bazel"));
+    let sources = sources_of(folder);
     let mut found = Vec::new();
     // What a trait declares with a contract holds for its impls too. And the traits that the crate declares.
     let (mut declared, mut traits) = (Vec::new(), Vec::new());
@@ -196,7 +238,10 @@ fn functions(folder: &str) -> Vec<Function> {
                 }
                 continue;
             };
-            let answers = answers_of(header.signature.as_bytes());
+            // `impl-TYPE-` or `impl-TRAIT-for-TYPE-`.
+            let block = owner.strip_prefix("impl-").unwrap_or("");
+            let self_type = block.split_once("-for-").map_or(block, |(_, of)| of).split('-').next().unwrap_or("");
+            let answers = answers_of(header.signature.as_bytes(), self_type, &sources);
             let mut why = String::new();
             if !is_known {
                 why = String::from("what it stands in isn't understood");
@@ -292,7 +337,9 @@ pub fn plan(folder: &str, workspace: &str, asked: &[&str]) {
         let text = source::with_body(&lines, function.open, function.close, body);
         write(&file, &String::from_utf8_lossy(&text));
         let proofs = format!("{target}/proofs");
-        for path in sorted(&proofs).iter().filter(|path| path.ends_with(".antt")) {
+        // A crate that the default tactic proves has no `proofs/`.
+        let files = if is_dir(&proofs) { sorted(&proofs) } else { Vec::new() };
+        for path in files.iter().filter(|path| path.ends_with(".antt")) {
             let left = judge::cut::cut(&lines_of(&read(path)), function.name.as_bytes());
             write(path, &String::from_utf8_lossy(&left));
         }
@@ -328,7 +375,16 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> boo
     let functions = chosen(folder, asked);
     let tries = tries(&functions);
     let unbroken = part_of("unbroken");
+    let lines = lines_of(output);
+    let seconds = answers::time_limit(&lines);
     if !tries.is_empty() && !unbroken.is_some_and(|part| part.contains("passes its trial")) {
+        if !seconds.is_empty() && !answers::has_ended(&lines, b"unbroken") {
+            // A function has as many tries as it has answers, and is named once.
+            let mut names: Vec<Vec<u8>> = tries.iter().map(|(function, _)| function.name.as_bytes().to_vec()).collect();
+            names.dedup();
+            println!("{}", String::from_utf8_lossy(&answers::unanswered(&seconds, &names)));
+            return false;
+        }
         show(unbroken.unwrap_or(output), full);
         fail("the unbroken crate doesn't pass, so lazy answers say nothing");
     }
@@ -338,6 +394,7 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> boo
     let mut verdicts = Vec::new();
     let mut without = 0;
     let mut number = 0;
+    let mut left: Vec<Vec<u8>> = Vec::new();
     for function in &functions {
         if !function.why.is_empty() {
             without += 1;
@@ -346,11 +403,17 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> boo
         }
         for body in &function.answers {
             let part = part_of(&format!("{number}")).unwrap_or("");
+            let has_ended = answers::has_ended(&lines, format!("{number}").as_bytes());
             number += 1;
             let verdict = report::lazy_verdict(&lines_of(part), function.name.as_bytes());
             let code = String::from_utf8_lossy(body);
             let code = if code.is_empty() { "nothing" } else { &code };
-            println!("{}{}{}", pad(&function.name, width), pad(code, code_width), told(verdict, part));
+            let answered = answers::is_lazy_answered(has_ended, !seconds.is_empty(), verdict);
+            let said = if answered { told(verdict, part) } else { String::from("not tried: no answer came") };
+            if !answered {
+                left.push(function.name.as_bytes().to_vec());
+            }
+            println!("{}{}{}", pad(&function.name, width), pad(code, code_width), said);
             if full {
                 show(part, false);
             }
@@ -359,7 +422,11 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> boo
     }
     let tally = report::lazy_tally(&verdicts);
     println!("{RESTS_ON}");
+    left.dedup();
+    if !left.is_empty() {
+        println!("{}", String::from_utf8_lossy(&answers::unanswered(&seconds, &left)));
+    }
     println!("holes: {}. Of {} lazy answers {} are refused and {} not tried. Functions without one: {without}",
         tally.holes, verdicts.len(), tally.refused, tally.not_tried);
-    tally.holes == 0
+    tally.holes == 0 && left.is_empty()
 }

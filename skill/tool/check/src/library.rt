@@ -2,6 +2,7 @@
 
 use crate::crates::lab;
 use crate::files::{cut, fail, first_word, folder_of, has_word, in_word, is_file, pad, pad_left, read, say, sorted, walk};
+use judge::source;
 use std::fs;
 
 const DOCS: [(&str, &str); 7] = [
@@ -113,12 +114,6 @@ fn definition(line: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// Whether a line goes on with the statement above it.
-#[unconfined]
-fn goes_on(line: &str) -> bool {
-    line.starts_with(' ') && line.trim_start_matches(' ').starts_with(['→', '×', ':'])
-}
-
 /// Each statement of the file whose name has the word, and in `near` each that has all the parts of the word somewhere.
 #[unconfined]
 fn statements_in(module: &str, text: &str, word: &str, parts: &[String], found: &mut Vec<String>, near: &mut Vec<String>) {
@@ -129,7 +124,7 @@ fn statements_in(module: &str, text: &str, word: &str, parts: &[String], found: 
             continue;
         };
         let mut whole = String::from(rest);
-        for line in lines[at + 1..].iter().take_while(|line| goes_on(line)) {
+        for line in lines[at + 1..].iter().take_while(|line| source::goes_on(lines[at].as_bytes(), line.as_bytes())) {
             whole.push('\n');
             whole.push_str(line);
         }

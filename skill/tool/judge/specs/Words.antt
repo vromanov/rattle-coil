@@ -441,3 +441,59 @@ SELF_WORD = [ 115, 101, 108, 102 ]
 -- 'super'
 abbrev pub SUPER_WORD : List ℕ
 SUPER_WORD = [ 115, 117, 112, 101, 114 ]
+
+-- '=== time '
+abbrev pub TIME_PART : List ℕ
+TIME_PART = [ 61, 61, 61, 32, 116, 105, 109, 101, 32 ]
+
+-- '=== end '
+abbrev pub ENDED_PART : List ℕ
+ENDED_PART = [ 61, 61, 61, 32, 101, 110, 100, 32 ]
+
+-- 'time ran out after '
+abbrev pub TIME_RAN : List ℕ
+TIME_RAN = [ 116, 105, 109, 101, 32, 114, 97, 110, 32, 111, 117, 116, 32, 97, 102, 116, 101, 114, 32 ]
+
+-- ' s'
+abbrev pub SECONDS : List ℕ
+SECONDS = [ 32, 115 ]
+
+-- 'the run stopped before its end'
+abbrev pub STOPPED : List ℕ
+STOPPED = [ 116, 104, 101, 32, 114, 117, 110, 32, 115, 116, 111, 112, 112, 101, 100, 32, 98, 101, 102, 111, 114, 101, 32, 105, 116, 115, 32, 101, 110, 100 ]
+
+-- '. No answer for:'
+abbrev pub NO_ANSWER : List ℕ
+NO_ANSWER = [ 46, 32, 78, 111, 32, 97, 110, 115, 119, 101, 114, 32, 102, 111, 114, 58 ]
+
+-- '\nRun these by name.'
+abbrev pub BY_NAME : List ℕ
+BY_NAME = [ 10, 82, 117, 110, 32, 116, 104, 101, 115, 101, 32, 98, 121, 32, 110, 97, 109, 101, 46 ]
+
+-- 'the `old` of '
+abbrev pub OLD_OF : List ℕ
+OLD_OF = [ 116, 104, 101, 32, 96, 111, 108, 100, 96, 32, 111, 102, 32 ]
+
+-- ' is not in '
+abbrev pub NOT_IN : List ℕ
+NOT_IN = [ 32, 105, 115, 32, 110, 111, 116, 32, 105, 110, 32 ]
+
+-- ' stands more than once in '
+abbrev pub MORE_THAN_ONCE : List ℕ
+MORE_THAN_ONCE = [ 32, 115, 116, 97, 110, 100, 115, 32, 109, 111, 114, 101, 32, 116, 104, 97, 110, 32, 111, 110, 99, 101, 32, 105, 110, 32 ]
+
+-- '#![dialect(Rust)]'
+abbrev pub DIALECT : List ℕ
+DIALECT = [ 35, 33, 91, 100, 105, 97, 108, 101, 99, 116, 40, 82, 117, 115, 116, 41, 93 ]
+
+-- 'enum '
+abbrev pub ENUM_WORD : List ℕ
+ENUM_WORD = [ 101, 110, 117, 109, 32 ]
+
+-- 'pub'
+abbrev pub PUB_START : List ℕ
+PUB_START = [ 112, 117, 98 ]
+
+-- '}'
+abbrev pub CLOSE_BRACE : List ℕ
+CLOSE_BRACE = [ 125 ]

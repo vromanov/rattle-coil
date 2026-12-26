@@ -559,3 +559,122 @@ meaning = "one file more below doesn't run Bazel"
 file = "src/reuse.rt"
 old = "    if one.len() != other.len() {\n"
 new = "    if one.len() > other.len() {\n"
+
+[[bug]]
+name = "answers_stop_unseen"
+meaning = "a stop by time is overlooked"
+file = "src/answers.rt"
+old = "begins(&lines[i], b\"=== time \")"
+new = "begins(&lines[i], b\"=== Time \")"
+
+[[bug]]
+name = "answers_longer_name_ends"
+meaning = "the end of a longer name counts for a shorter one"
+file = "src/answers.rt"
+old = "        if is(&lines[i], &mark) {"
+new = "        if begins(&lines[i], &mark) {"
+
+[[bug]]
+name = "answers_stopped_prover_counts"
+meaning = "a prover that the time stopped counts as an answer"
+file = "src/answers.rt"
+old = "Verdict::Unknown => ended && !timed_out,"
+new = "Verdict::Unknown => ended,"
+
+[[bug]]
+name = "answers_silent_lazy_counts"
+meaning = "a lazy answer that the time stopped counts as given"
+file = "src/answers.rt"
+old = "Lazy::Silent => ended && !timed_out,"
+new = "Lazy::Silent => ended,"
+
+[[bug]]
+name = "answers_left_unnamed"
+meaning = "the cases without an answer aren't named"
+file = "src/answers.rt"
+old = "        out.push(32);\n        append(out, name);\n"
+new = "        out.push(32);\n"
+
+[[bug]]
+name = "answers_first_bad_text_only"
+meaning = "only the first bad `old` is named"
+file = "src/answers.rt"
+old = "        if bug.places != 1 {\n"
+new = "        if bug.places != 1 && out.len() == 0 {\n"
+
+[[bug]]
+name = "answers_twice_is_fine"
+meaning = "an `old` that stands twice isn't named"
+file = "src/answers.rt"
+old = "        if bug.places != 1 {\n"
+new = "        if bug.places == 0 {\n"
+
+[[bug]]
+name = "places_counts_once"
+meaning = "an `old` that stands twice is counted once"
+file = "src/text.rt"
+old = "            count += 1;\n        }\n"
+new = "            count = 1;\n        }\n"
+
+[[bug]]
+name = "statement_takes_the_next"
+meaning = "a line at the same indent goes on the statement above"
+file = "src/source.rt"
+old = "indent(head) < depth"
+new = "indent(head) <= depth"
+
+[[bug]]
+name = "unchecked_calls_proved"
+meaning = "a proved module is said to be unchecked"
+file = "src/source.rt"
+old = "    if !unproved {\n        return false;\n    }\n"
+new = ""
+
+[[bug]]
+name = "unchecked_misses_the_dialect"
+meaning = "a module in the dialect is said to be unchecked"
+file = "src/source.rt"
+old = "begins(&lines[i], b\"#![dialect(Rust)]\")"
+new = "begins(&lines[i], b\"#[dialect(Rust)]\")"
+
+[[bug]]
+name = "enum_takes_data_variants"
+meaning = "a variant with data is answered without it"
+file = "src/source.rt"
+old = "text[next] != 44 && text[next] != 125 && text[next] != 61 {"
+new = "text[next] != 44 && text[next] != 125 && text[next] != 61 && text[next] != 40 {"
+
+[[bug]]
+name = "enum_takes_fields"
+meaning = "a type inside a variant is taken for a variant"
+file = "src/source.rt"
+old = "} else if depth == 0 && is_next && 65 <= byte"
+new = "} else if is_next && 65 <= byte"
+
+[[bug]]
+name = "enum_runs_past_its_end"
+meaning = "what stands behind the enum is read as its body"
+file = "src/source.rt"
+old = "            if depth == 0 {\n                return out;\n            }\n            depth -= 1;\n"
+new = "            if depth > 0 {\n                depth -= 1;\n            }\n"
+
+[[bug]]
+name = "enum_one_variant_a_line"
+meaning = "of the variants on one line only the first is read"
+file = "src/source.rt"
+old = "} else if depth == 0 && byte == 44 {"
+new = "} else if depth == 0 && byte == 10 {"
+
+[[bug]]
+name = "enum_needs_a_comma"
+meaning = "the last variant without a comma is not read"
+file = "src/source.rt"
+old = "text[next] != 44 && text[next] != 125 && "
+new = "text[next] != 44 && "
+
+[[bug]]
+name = "enum_of_a_longer_name"
+meaning = "an enum whose name only begins so is read"
+file = "src/source.rt"
+old = "&& mentions(line, word)"
+new = "&& has(line, word)"

@@ -25,8 +25,8 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... trial CRATE --full` | what is known at each open goal | 5 s |
 | `... build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
 | `... exe CRATE FILE.exe` | makes the Windows program of a `rattle_binary` from the proved MIR, and compares its functions with the proved Linux program. Not for one that calls foreign code | 40 s |
-| `... bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml`, or of those named, are refused, which don't compile (`broken`), and which ended in an unknown way. Up to 8 at a time. 96 bugs took 70 to 280 s, by the load | 1 min |
-| `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false` or no change, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 3 answers took 15 s | 30 s |
+| `... bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml`, or of those named, are refused, which don't compile (`broken`), and which ended in an unknown way. Up to 8 at a time. 96 bugs took 70 to 280 s, by the load. After 15 min it stops, and names the bugs without an answer | 1 min |
+| `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false`, no change or a variant of the crate's enum, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 3 answers took 15 s | 30 s |
 | `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
 | `... run CRATE` | the output of a `rattle_binary`, for tests and timing, and its status when that isn't 0. It has 3 GB: a program that needs more swaps, and its times mean nothing | 10 s |
 

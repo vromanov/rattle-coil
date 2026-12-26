@@ -9,8 +9,9 @@ from Rattle.judge.specs.Words use
   ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
   CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
   CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
-  STEPS_BEHIND, UNDROPPED, LET_MUT, CRATE_WORD, SELF_WORD, SUPER_WORD, CODE_SAME, SHOWN_SAME, CODE_LAYER_CALLS, SHOWN_LAYER_CALLS, CODE_LAYER, SHOWN_LAYER, CODE_DIFFERENT, SHOWN_DIFFERENT, LINUX_SAME, COMPARED, NONE_DIFFERENT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
-from Rattle.judge.types use growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, text-Kind, toml-Item, toml-Quoted, toml-Step
+  STEPS_BEHIND, UNDROPPED, LET_MUT, CRATE_WORD, SELF_WORD, SUPER_WORD, CODE_SAME, SHOWN_SAME, CODE_LAYER_CALLS, SHOWN_LAYER_CALLS, CODE_LAYER, SHOWN_LAYER, CODE_DIFFERENT, SHOWN_DIFFERENT, LINUX_SAME, COMPARED, NONE_DIFFERENT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, TIME_PART, TIME_RAN, SECONDS, STOPPED, NO_ANSWER, BY_NAME, OLD_OF, NOT_IN, MORE_THAN_ONCE,
+  DIALECT, ENUM_WORD, PUB_START, CLOSE_BRACE, ENDED_PART, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
+from Rattle.judge.types use answers-Found, growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, text-Kind, toml-Item, toml-Quoted, toml-Step
 from native.List use drop, take
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -718,3 +719,122 @@ only_named named [] (y ∷ ys) = false
 only_named named (x ∷ xs) [] = false
 only_named named (x ∷ xs) (y ∷ ys) =
   (same_line x y || (same_line (path_of x) (path_of y) && is_named named (path_of y))) && only_named named xs ys
+
+-- ---- what a run answered
+
+-- The number of seconds in the first line that says that the time ran out, and nothing if no line does.
+abbrev pub time_limit : List (List ℕ) → List ℕ
+time_limit [] = []
+time_limit (line ∷ rest) = cond (begins TIME_PART line) (drop 9 line) (time_limit rest)
+
+abbrev pub has_line : List ℕ → List (List ℕ) → Bool
+has_line word [] = false
+has_line word (line ∷ rest) = same_line line word || has_line word rest
+
+abbrev pub is_answered : Bool → Bool → report-Verdict → Bool
+is_answered finished timed_out report-Verdict.Unknown = finished && not timed_out
+is_answered finished timed_out report-Verdict.Missed = finished
+is_answered finished timed_out (report-Verdict.Goal at) = finished
+is_answered finished timed_out report-Verdict.DoesIo = finished
+is_answered finished timed_out report-Verdict.OtherCode = finished
+is_answered finished timed_out (report-Verdict.Broken at) = finished
+
+abbrev pub is_lazy_answered : Bool → Bool → report-Lazy → Bool
+is_lazy_answered finished timed_out report-Lazy.Silent = finished && not timed_out
+is_lazy_answered finished timed_out report-Lazy.Hole = finished
+is_lazy_answered finished timed_out (report-Lazy.Refused at) = finished
+is_lazy_answered finished timed_out (report-Lazy.Broke at) = finished
+
+abbrev pub spaced : List (List ℕ) → List ℕ
+spaced [] = []
+spaced (name ∷ rest) = 32 ∷ (name ++ spaced rest)
+
+abbrev pub why_stopped : List ℕ → List ℕ
+why_stopped [] = STOPPED
+why_stopped (x ∷ rest) = TIME_RAN ++ ((x ∷ rest) ++ SECONDS)
+
+abbrev pub unanswered : List ℕ → List (List ℕ) → List ℕ
+unanswered seconds left = why_stopped seconds ++ (NO_ANSWER ++ (spaced left ++ BY_NAME))
+
+abbrev pub between : ℕ → List ℕ
+between places = cond (eqb places 0) NOT_IN MORE_THAN_ONCE
+
+abbrev pub misplaced_line : answers-Found → List ℕ
+misplaced_line bug = OLD_OF ++ (bug.name ++ (between bug.places ++ (bug.file ++ [ 10 ])))
+
+-- A line for each bug whose `old` isn't at exactly one place.
+abbrev pub misplaced : List answers-Found → List ℕ
+misplaced [] = []
+misplaced (bug ∷ rest) = cond (eqb bug.places 1) (misplaced rest) (misplaced_line bug ++ misplaced rest)
+
+-- ---- lines of a source
+
+abbrev pub indent : List ℕ → ℕ
+indent line = length line - length (skip text-Kind.Blank line)
+
+abbrev pub after_blank : List ℕ → List ℕ
+after_blank line = skip text-Kind.Blank line
+
+abbrev pub continues : List ℕ → List ℕ → Bool
+continues head line = ltb (indent line) (length line) && ltb (indent head) (indent line)
+
+abbrev pub any_begins : List ℕ → List (List ℕ) → Bool
+any_begins word [] = false
+any_begins word (line ∷ rest) = begins word line || any_begins word rest
+
+abbrev pub unchecked : Bool → List (List ℕ) → Bool
+unchecked unproved lines = unproved && not (any_begins DIALECT lines)
+
+abbrev pub capital : List ℕ → Bool
+capital [] = false
+capital (x ∷ rest) = leb 65 x && leb x 90
+
+abbrev pub ends_variant : List ℕ → Bool
+ends_variant text = empty text || (begins COMMA text || (begins CLOSE_BRACE text || begins EQUALS text))
+
+abbrev pub unit_of : List ℕ → Option (List ℕ)
+unit_of text = cond (capital text && ends_variant (skip text-Kind.Space (skip text-Kind.Name text)))
+  (Some (front text-Kind.Name text)) None
+
+abbrev pub declares : List ℕ → List ℕ → Bool
+declares word line =
+  (begins ENUM_WORD (skip text-Kind.Blank line) || begins PUB_START (skip text-Kind.Blank line))
+  && mentions word false line
+
+abbrev pub put_first : Option (List ℕ) → List (List ℕ) → List (List ℕ)
+put_first None rest = rest
+put_first (Some x) rest = x ∷ rest
+
+-- What stands behind the first `{`.
+abbrev pub after_brace : List ℕ → List ℕ
+after_brace [] = []
+after_brace (x ∷ rest) = cond (eqb x 123) rest (after_brace rest)
+
+abbrev pub opens_bracket : ℕ → Bool
+opens_bracket x = eqb x 40 || (eqb x 91 || eqb x 123)
+
+abbrev pub shuts_bracket : ℕ → Bool
+shuts_bracket x = eqb x 41 || (eqb x 93 || eqb x 125)
+
+-- The variants without data in an enum's body, `depth` brackets deep, and with the next variant's name still to come.
+abbrev pub variants_in : ℕ → Bool → List ℕ → List (List ℕ)
+variants_in depth is_next [] = []
+variants_in depth is_next (x ∷ rest) =
+  cond (opens_bracket x) (variants_in (suc depth) is_next rest)
+    (cond (shuts_bracket x) (cond (eqb depth 0) [] (variants_in (depth - 1) is_next rest))
+      (cond (eqb depth 0 && eqb x 44) (variants_in depth true rest)
+        (cond (eqb depth 0 && (is_next && (leb 65 x && leb x 90)))
+          (put_first (unit_of (x ∷ rest)) (variants_in depth false rest))
+          (variants_in depth is_next rest))))
+
+abbrev pub unit_variants : List ℕ → List (List ℕ) → List (List ℕ)
+unit_variants name [] = []
+unit_variants name (line ∷ rest) =
+  cond (declares (ENUM_WORD ++ name) line) (variants_in 0 true (after_brace (joined (line ∷ rest))))
+    (unit_variants name rest)
+
+abbrev pub ended_line : List ℕ → List ℕ
+ended_line name = ENDED_PART ++ name
+
+abbrev pub variant_path : List ℕ → List ℕ → List ℕ
+variant_path path name = path ++ (PATH_MARK ++ name)

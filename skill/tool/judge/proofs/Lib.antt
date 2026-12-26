@@ -15,15 +15,17 @@ from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-decl
   report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal, reuse-same_lines-returns-then-len-len-goal,
   reuse-only_named-returns-then-len-len-goal,
   text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal, toml-read-loop-i-preserved-goal,
-  toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal
+  toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal, answers-has_ended-returns-goal,
+  text-places-loop-i-preserved-goal, source-unit_of-returns-goal, source-unit_variants-returns-then-open-len-goal
 from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, front_is_taken, many_lines, pair_is
 from Rattle.judge.crate.proofs.Steps use part_grows
 from Rattle.judge.crate.proofs.Lazy use says_next, says_of_next, unimport_other, unimport_word
 from std.Bool use false, true, ◌||◌
+from RattleGenerated.Prelude use leb
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
-from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.judge.specs use says_here, says_of, begins, choose, front, over, pair_of, measures, rest_after, skip, step, table, Reads
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.judge.specs use capital, front, says_here, says_of, begins, choose, front, over, pair_of, measures, rest_after, skip, step, table, Reads
 from Rattle.judge.types use text-Kind, toml-Item
 from native.List use drop, drop-drop, drop-length, drop-take, get_elem?, length, length-drop, take, elements, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -235,3 +237,48 @@ steps-measures-loop-i-preserved known =
       let grows = part_grows text from i byte (grind only known.loop-i.invariant) known.element-record.is in
       grind (default_tactic, here, grows)
   ]
+
+-- ---- what a run answered, and enums
+
+pub answers-has_ended-returns {𝓁} : answers-has_ended-returns-goal {𝓁}
+answers-has_ended-returns known =
+  let done : known.loop-i.i ≡ length known.args.lines.now =
+    omega (known.loop-i-test.is, known.len.ensures.value, known.loop-i.invariant.0) in
+  grind (default_tactic, done, drop-length known.args.lines.now)
+
+pub text-places-loop-i-preserved {𝓁} : text-places-loop-i-preserved-goal {𝓁}
+text-places-loop-i-preserved known =
+  grind (default_tactic, places_next known.args.old.now known.args.text.now known.loop-i.i)
+
+pub source-unit_of-returns {𝓁} : source-unit_of-returns-goal {𝓁}
+source-unit_of-returns known =
+  let text = known.args.text.now in
+  let from = known.args.from in
+  let rest = drop from text in
+  let end = known.skip-end.result in
+  let next = known.skip-next.result in
+  let count : (end - from) + length (skip text-Kind.Name rest) ≡ length rest =
+    grind (length-drop, known.skip-end.ensures.passed, known.skip-end.ensures.inside) in
+  let word = front_is_taken text-Kind.Name rest (end - from) count in
+  let piece : known.index.result.now ≡ front text-Kind.Name rest = known.index.ensures.value ∙ drop-take from end text ∙ word in
+  let first : capital rest ≡ true = grind (default_tactic, drop_next text from known.element-text.is) in
+  elim known.not-then-next-len.branch [
+    | inl way ↦ grind (default_tactic, piece, first, known.skip-end.ensures.passed, known.skip-next.ensures.passed)
+    | inr way ↦ elim way [
+        | inl comma ↦ grind (default_tactic, piece, first, known.skip-end.ensures.passed, known.skip-next.ensures.passed,
+                drop_next text next comma.element-text-2.is)
+        | inr more ↦ elim more [
+            | inl brace ↦ grind (default_tactic, piece, first, known.skip-end.ensures.passed, known.skip-next.ensures.passed,
+                drop_next text next brace.element-text-2.is)
+            | inr equals ↦ grind (default_tactic, piece, first, known.skip-end.ensures.passed, known.skip-next.ensures.passed,
+                drop_next text next equals.element-text-2.is)
+          ]
+      ]
+  ]
+
+pub source-unit_variants-returns-then-open-len {𝓁} : source-unit_variants-returns-then-open-len-goal {𝓁}
+source-unit_variants-returns-then-open-len known =
+  let text = known.borrow-join.new in
+  let done : known.loop-open.open ≡ length text =
+    omega (known.if-open-len-2.is, known.loop-open.invariant.0, known.len-4.ensures.value) in
+  grind (default_tactic, done, drop-length text)

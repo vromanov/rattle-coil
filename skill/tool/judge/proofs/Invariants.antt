@@ -7,11 +7,13 @@ from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, re
   report-lazy_tally-given, report-other_error-given, source-arrow-given, source-first_alone-given, source-join-given,
   source-lends-given, source-says-given, source-says_of-given, verdict-marked-given, verdict-ended-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
   steps-value-given, steps-loop_body-given, source-mentions-given,
-  toml-quoted-given, toml-read-given
+  toml-quoted-given, toml-read-given, answers-time_limit-given, answers-has_ended-given, answers-spaced-given,
+  answers-list_misplaced-given, source-unchecked-given, source-unit_variants-given, source-variants_in-given, text-places-given
 from Rattle.judge.crate.proofs.Tomls use with_front
 from Rattle.judge.specs use any_has, is_named, only_named, same_lines, arrow, begins, by_other_code, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, in_proof, has, holes, joined,
   largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
-  Reads
+  Reads, any_begins, ended_line, has_line, misplaced, spaced, time_limit, after_brace, unit_variants, variants_in
+from Rattle.judge.specs.Words use DIALECT
 from Rattle.judge.types use toml-Item
 from native.List use drop, length, take
 from native.Bool use ltb
@@ -279,5 +281,61 @@ source-mentions = record {
   loop-i = λ now.
     (now.i ≤ length now.text.now)
     × (mentions now.word.now now.inside (drop now.i now.text.now) ≡ mentions now.word.now false now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub answers-time_limit {𝓁} : answers-time_limit-given {𝓁, _}
+answers-time_limit = record {
+  loop-i = λ now. (now.i ≤ length now.lines.now) × (time_limit (drop now.i now.lines.now) ≡ time_limit now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub answers-has_ended {𝓁} : answers-has_ended-given {𝓁, _}
+answers-has_ended = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (has_line (ended_line now.name.now) (drop now.i now.lines.now) ≡ has_line (ended_line now.name.now) now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub answers-spaced {𝓁} : answers-spaced-given {𝓁, _}
+answers-spaced = record {
+  loop-name = λ now. now.out.old ++ spaced now.name-iterator ≡ now.args.out.old ++ spaced now.args.names.now;
+}
+
+abbrev pub answers-list_misplaced {𝓁} : answers-list_misplaced-given {𝓁, _}
+answers-list_misplaced = record {
+  loop-bug = λ now. now.out.old ++ misplaced now.bug-iterator ≡ now.args.out.old ++ misplaced now.args.found.now;
+}
+
+abbrev pub source-unchecked {𝓁} : source-unchecked-given {𝓁, _}
+source-unchecked = record {
+  loop-i = λ now. (now.i ≤ length now.lines.now) × (any_begins DIALECT (drop now.i now.lines.now) ≡ any_begins DIALECT now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub source-unit_variants {𝓁} : source-unit_variants-given {𝓁, _}
+source-unit_variants = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (unit_variants now.name.now (drop now.i now.lines.now) ≡ unit_variants now.name.now now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+  loop-open = λ now. (now.open ≤ length now.text) × (after_brace (drop now.open now.text) ≡ after_brace now.text);
+  loop-open-measure = λ now. length now.text - now.open;
+}
+
+abbrev pub source-variants_in {𝓁} : source-variants_in-given {𝓁, _}
+source-variants_in = record {
+  loop-i = λ now.
+    (now.i ≤ length now.body.now) × (now.depth ≤ now.i)
+    × (now.out ++ variants_in now.depth now.is_next (drop now.i now.body.now) ≡ variants_in 0 true now.body.now);
+  loop-i-measure = λ now. length now.body - now.i;
+}
+
+abbrev pub text-places {𝓁} : text-places-given {𝓁, _}
+text-places = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now) × (now.count ≤ now.i)
+    × (now.count + places now.old.now (drop now.i now.text.now) ≡ places now.old.now now.text.now);
   loop-i-measure = λ now. length now.text - now.i;
 }

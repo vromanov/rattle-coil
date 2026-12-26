@@ -6,6 +6,8 @@ use crate::files::{cut, first_word, folder_of, has_word, in_word, is_file, pad, 
 use crate::lazy::{is_unproved, module_of, opening_of, owner_of, says_clause};
 use crate::rounds::{self, without_texts, Rounds};
 use crate::traits::{self, Traits};
+use crate::outcome::lines_of;
+use judge::answers;
 use judge::source::{self, Answer, Stands};
 use judge::steps::{self, Deep, Facts, State};
 
@@ -415,6 +417,23 @@ fn neighbours(folder: &str) -> Vec<(String, Traits)> {
     found
 }
 
+/// The lines of a file of `src` and of each module above it, in which `#![dialect(Rust)]` counts for the file. A file that
+/// the rule names as a root has none above it.
+#[unconfined]
+fn lines_above(folder: &str, file: &str, rule: &str) -> Vec<Vec<u8>> {
+    let mut files = vec![String::from(file)];
+    if file != "src/lib.rt" && file != "src/main.rt" && !rule.contains(&format!("root = \"{file}\"")) {
+        let root = if is_file(&format!("{folder}/src/lib.rt")) { "src/lib.rt" } else { "src/main.rt" };
+        files.push(String::from(root));
+        for (at, _) in file.match_indices('/').skip(1) {
+            files.push(format!("{}.rt", &file[..at]));
+            files.push(format!("{}/mod.rt", &file[..at]));
+        }
+    }
+    files.iter().map(|file| format!("{folder}/{file}")).filter(|path| is_file(path))
+        .flat_map(|path| lines_of(&read(&path))).collect()
+}
+
 /// Says whether every function has all its promises.
 #[unconfined]
 pub fn promises(folder: &str) -> bool {
@@ -439,6 +458,10 @@ pub fn promises(folder: &str) -> bool {
         println!("{}answer    ends      steps     memory    changes", pad(&file[folder.len() + 1..], 22));
         let module = module_of(&file[folder.len() + 1..]);
         let place = Place { file, module: &module, is_proved: !is_unproved(&rule, &module), secrets: &secrets };
+        if source::unchecked(!place.is_proved, &lines_above(folder, &file[folder.len() + 1..], &rule)) {
+            println!("  {}", answers::UNCHECKED);
+            gaps += 1;
+        }
         for at in 0..lines.len() {
             if after(lines[at].trim_start(), "pub ").starts_with("static ") {
                 println!("  line {}: a static lets functions touch each other in secret, and no promise shows it", at + 1);

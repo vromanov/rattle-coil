@@ -20,7 +20,7 @@ pub struct Inputs {
 
 /// Whether the two are the same bytes.
 /// Steps: at most one for each byte.
-fn is(text: &[u8], word: &[u8]) -> bool
+pub fn is(text: &[u8], word: &[u8]) -> bool
     ensures { result ≡ specs.same_line text.now word.now }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {

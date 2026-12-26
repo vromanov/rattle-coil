@@ -3,7 +3,9 @@
 use crate::crates::{bugs, closure, place, place_alone, place_broken, rule_name, Bug};
 use crate::dev;
 use crate::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
+use judge::answers::{self, Found};
 use judge::growth::{self, Growth, Taken};
+use judge::text;
 use judge::report::{self, Verdict};
 use judge::verdict;
 
@@ -39,7 +41,16 @@ shift
 out=/tmp/broken/$name.out
 bash /tmp/broken/$name \"$@\" >>$out 2>&1
 if [ $# -gt 0 ] && grep -q 'passes its trial' $out; then bash /tmp/broken/$name >$out 2>&1; fi
+print_part $name $out
 ";
+
+/// Prints what a crate gave as soon as it is there, so that a run that is stopped keeps it: between a line with the
+/// crate's name and one that says that it ended. `judge::answers` reads both.
+pub const PRINT_PART: &str = r#"
+print_part() {
+  { flock 6; printf '=== %s\n' "$1"; cat "$2"; printf '\n=== end %s\n' "$1"; } 6>>/tmp/print.lock
+}
+"#;
 
 /// Puts the crate into the workspace and prints the script for the sandbox.
 #[unconfined]
@@ -89,6 +100,16 @@ pub fn plan_bugs(folder: &str, workspace: &str, asked: &[&str]) {
     let (known, _) = chosen(folder, asked);
     remove(&format!("{workspace}/{group}"));
     place(workspace, folder, &format!("crates/{name}"));
+    // All that can't be put in are named at once, before any copy is made.
+    let found: Vec<Found> = known.iter().map(|bug| {
+        let file = read(&format!("{workspace}/crates/{name}/{}", bug.file));
+        let places = text::places(file.as_bytes(), bug.old.as_bytes());
+        Found { name: bug.name.as_bytes().to_vec(), file: bug.file.as_bytes().to_vec(), places }
+    }).collect();
+    let wrong = answers::misplaced(&found);
+    if !wrong.is_empty() {
+        fail(&format!("bugs.toml has bugs that can't be put in:\n{}", String::from_utf8_lossy(&wrong).trim_end()));
+    }
     let mut copies = Vec::new();
     for bug in &known {
         let package = format!("{group}/{}", bug.name);
@@ -276,11 +297,8 @@ pub fn script(group: &str, names: &[&str], rule: &str, asked: &[String]) -> Stri
         script.push_str(&format!("b run --script_path=/tmp/broken/{name} {label} >/tmp/broken/{name}.out\n"));
     }
     let asked: Vec<String> = asked.iter().map(|line| format!("'{line}'")).collect();
-    script.push_str(&format!("cat >/tmp/broken/try <<'END'\n{TRY}END\n"));
+    script.push_str(&format!("cat >/tmp/broken/try <<'END'\n{PRINT_PART}{TRY}END\n"));
     script.push_str(&format!("printf '%s\\n' {} | xargs -P {AT_ONCE} -L 1 bash /tmp/broken/try\n", asked.join(" ")));
-    for name in names {
-        script.push_str(&format!("echo \"{PART}{name}\"; cat /tmp/broken/{name}.out\n"));
-    }
     script
 }
 
@@ -336,17 +354,31 @@ pub fn judge_bugs(folder: &str, output_file: &str, asked: &[&str], full: bool) -
     let output = &read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();
     let part_of = |name: &str| parts.iter().rev().find(|(known, _)| *known == name).map(|(_, part)| *part);
+    let lines = lines_of(output);
+    let seconds = answers::time_limit(&lines);
+    let (known, total) = chosen(folder, asked);
     let unbroken = part_of("unbroken");
     if !unbroken.is_some_and(|part| part.contains("passes its trial")) {
+        // Stopped before its answer, the unbroken crate says nothing of itself.
+        if !seconds.is_empty() && !answers::has_ended(&lines, b"unbroken") {
+            let names: Vec<Vec<u8>> = known.iter().map(|bug| bug.name.as_bytes().to_vec()).collect();
+            println!("{}", String::from_utf8_lossy(&answers::unanswered(&seconds, &names)));
+            return false;
+        }
         show(unbroken.unwrap_or(output), full);
         fail("the unbroken crate doesn't pass, so the bugs say nothing");
     }
-    let (known, total) = chosen(folder, asked);
+    let mut left = Vec::new();
     let width = known.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();
     for bug in &known {
         let part = part_of(&bug.name).unwrap_or("");
         let verdict = report::verdict(&lines_of(part), bug.file.as_bytes());
+        let has_ended = answers::has_ended(&lines, bug.name.as_bytes());
+        if !answers::is_answered(has_ended, !seconds.is_empty(), verdict) {
+            left.push(bug.name.as_bytes().to_vec());
+            continue;
+        }
         let text = match verdict {
             Verdict::Missed => String::from("MISSED"),
             Verdict::Goal(line) => match part.lines().nth(line).unwrap_or("").trim_start().strip_prefix("goal ") {
@@ -374,7 +406,7 @@ pub fn judge_bugs(folder: &str, output_file: &str, asked: &[&str], full: bool) -
         verdicts.push(verdict);
     }
     let tally = report::tally(&verdicts);
-    println!("{} of {} bugs are refused", tally.refused, known.len());
+    println!("{} of {} bugs are refused", tally.refused, verdicts.len());
     if tally.by_other_code > 0 {
         println!("{} of them only because the proof is for other code: read whether a promise forbids each", tally.by_other_code);
     }
@@ -385,10 +417,13 @@ pub fn judge_bugs(folder: &str, output_file: &str, asked: &[&str], full: bool) -
         println!("unknown: {}. Nothing says that the bug is refused: `bugs --full` shows the output", tally.unknown);
     }
     println!("{RESTS_ON}");
-    if known.len() == total {
+    if !left.is_empty() {
+        println!("{}", String::from_utf8_lossy(&answers::unanswered(&seconds, &left)));
+    }
+    if verdicts.len() == total {
         println!("all {total} bugs were run");
     } else {
-        println!("ONLY {} of {total} bugs were run. Run all of them before you finish", known.len());
+        println!("ONLY {} of {total} bugs were run. Run all of them before you finish", verdicts.len());
     }
     tally.refused == known.len()
 }
