@@ -14,9 +14,9 @@ use std::io::Write;
 const HEADER: u64 = 32;
 const ENTRY: u64 = 32;
 
-/// Whether `prepare` makes a pack and trials are given it. Off: the prover's reader answers wrongly for some files of a
-/// pack, such as `std.contracts` (`an interface is damaged`), so it isn't used at all.
-pub const IS_USED: bool = false;
+/// Whether `prepare` makes a pack and trials are given it. A prover whose reader answers wrongly for some file of a
+/// pack makes trials say that a file is damaged: then this goes off.
+pub const IS_USED: bool = true;
 /// Where the pack of a shared part lies in it.
 pub const FILE: &str = "pack/external.pack";
 /// The variable by which a prover is given a pack.

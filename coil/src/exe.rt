@@ -212,7 +212,8 @@ fn read_all(api: &Api, folders: &Folders, name: &str, program: Option<&str>) -> 
 /// The names of the standard library's files that a program's compiler reads.
 const BUILT: [&str; 4] = ["rti", "rtb", "rtc", "rtg"];
 
-/// Where `coil prepare` keeps the standard library's built crates, made now if it isn't there.
+/// Where `coil prepare` keeps the standard library's built crates. If they aren't there, a `prepare` that is at work is
+/// waited for: this command writes none of them.
 #[unconfined]
 fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate]) -> Result<String, String> {
     let mut known = Store::new(api, toolchain_folder, state, Vec::new(), "exe")?;
@@ -226,9 +227,10 @@ fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate
         })
     };
     if !is_there(&built) {
-        println!("the standard library isn't built for this toolchain yet: coil prepare does it once");
-        if !crate::build::prepare(false)? || !is_there(&built) {
-            return Err(String::from("the standard library didn't prove, so there is nothing to build with"));
+        let api = Api::open()?;
+        close(&api, crate::build::toolchain_lock(&api)?);
+        if !is_there(&built) {
+            return Err(format!("the standard library isn't built for this toolchain: run coil prepare for {toolchain_folder}"));
         }
     }
     Ok(built)

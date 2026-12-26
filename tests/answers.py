@@ -84,7 +84,8 @@ changed("a new empty file", "words/src/empty", b"")
 (one / "words/src/empty").rename(one / "words/src/renamed")
 asks("a renamed file", one)
 (one / "words/src/renamed").unlink()
-changed("lines that end with CR LF", "words/src/lib.rt", lambda old: old.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+# Rattle refuses CR LF in a clause, so a source can't show this: the rule's file may have them.
+changed("lines that end with CR LF", "words/BUILD.bazel", lambda old: old.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
 knows("each file put back", one)
 
 other = copy("three")

@@ -142,7 +142,7 @@ impl Question {
 /// What tells one toolchain from another without a read of its files: the file that names it, and the name, size, time of
 /// the last write and number of each file that it holds.
 #[unconfined]
-fn compiler(api: &Api, toolchain: &str) -> Result<String, String> {
+pub fn compiler(api: &Api, toolchain: &str) -> Result<String, String> {
     let mut found = Vec::new();
     let mut waiting = vec![String::from("external")];
     while let Some(folder) = waiting.pop() {

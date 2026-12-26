@@ -7,9 +7,10 @@ use crate::answers::{self, Answer, Question};
 use crate::pack::{self, Packed};
 use crate::project::{self, Places};
 use crate::store;
-use crate::win::Api;
+use crate::win::{Api, wait_lock};
 use crate::trial::{self, Opened, show, text, texts};
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::time::Instant;
 
 /// Each name of an adapter of a foreign function's contract that the theorem of the crate names:
@@ -149,11 +150,28 @@ fn pack_shared(opened: &Opened, work: &str) -> Result<Option<Packed>, String> {
     Ok(Some(pack::write(&opened.run.store.api, &below, &to)?))
 }
 
-/// Proves what all projects of this toolchain share, from nothing, so that no first check waits for it.
+/// The lock of a toolchain: one `prepare` of it runs at a time, and a command that needs what a `prepare` makes waits for
+/// its end. It is free again when the handle is closed, or the run ends.
+#[unconfined]
+pub fn toolchain_lock(api: &Api) -> Result<usize, String> {
+    let file = format!("{}/lock", trial::toolchain_folder());
+    wait_lock(api, &file, "another run prepares this toolchain: waiting for it")
+}
+
+/// Proves what all projects of this toolchain share, from nothing, so that no first check waits for it. A toolchain that
+/// was prepared is left as it is: others may be using what it has.
 #[unconfined]
 pub fn prepare(full: bool) -> Result<bool, String> {
     let started = Instant::now();
     let api = Api::open()?;
+    let _held = toolchain_lock(&api)?;
+    let toolchain = trial::toolchain_folder();
+    let digest = answers::compiler(&api, &toolchain)?;
+    let marker = format!("{}/prepared-{}", trial::shared_folders(&toolchain), &digest[..16]);
+    if Path::new(&marker).is_file() {
+        println!("prepared already: {toolchain}");
+        return Ok(true);
+    }
     // Its own project and state: they stand beside the shared part, on the same disk, and go when it is done.
     let work = format!("{}/prepare", trial::shared_folders(&trial::toolchain_folder()));
     store::remove(&api, &work)?;
@@ -183,6 +201,7 @@ pub fn prepare(full: bool) -> Result<bool, String> {
     store::remove(&api, &work)?;
     if let Some(packed) = packed {
         let packed = packed?;
+        store::write(&marker, b"")?;
         println!("proved for every project of this toolchain: {shared}");
         match packed {
             Some(packed) => println!("packed: {} files, {:.0} MB", packed.files, packed.bytes as f64 / 1e6),

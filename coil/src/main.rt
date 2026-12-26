@@ -166,7 +166,7 @@ fn main() -> ExitCode {
         [command, toolchain, prefix, threads, folder] if command == "plan-trial" => {
             show_plan(toolchain, prefix, threads, std::slice::from_ref(folder), true)
         }
-        _ => Err(String::from(USAGE)),
+        _ => Err(format!("home: {}, toolchain: {}\n{USAGE}", trial::home(), trial::toolchain_folder())),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,

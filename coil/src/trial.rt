@@ -696,7 +696,7 @@ fn open_shared(run: &mut Run, anew: bool) -> Result<(), String> {
         run.lock_shared()?;
         if anew || !run.store.exists(&marker) {
             run.store.remove(&marker)?;
-            for part in ["store", "checked", "kept"] {
+            for part in ["store", "checked", "kept", "pack"] {
                 let folder = format!("{shared}/{part}");
                 run.store.remove(&folder)?;
                 run.store.folder(&folder)?;
