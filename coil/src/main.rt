@@ -2,6 +2,8 @@
 //! steps is in the proved library `plan`.
 //!
 //! trial FOLDER [--full]                     checks the library of this folder, as `check trial` does.
+//! build FOLDER [--full]                     proves the library of this folder and all below it, and gives the verdict,
+//!                                           as `check build` does.
 //! bugs FOLDER [NAME...] [--full]            breaks the library as its `bugs.toml` says, and says which bugs a trial
 //!                                           refuses, as `check bugs` does.
 //! plan TOOLCHAIN PREFIX THREADS FOLDER...   prints the steps that check the libraries of these folders. PREFIX is put
@@ -13,6 +15,7 @@
 #![targets("x86_64-windows")]
 
 mod bugs;
+mod build;
 mod clock;
 mod project;
 mod rules;
@@ -26,7 +29,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil bugs FOLDER [NAME...] [--full]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full]\n       coil bugs FOLDER [NAME...] [--full]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 #[unconfined]
 fn text(bytes: &[u8]) -> String {
@@ -120,6 +123,9 @@ fn main() -> ExitCode {
     let done = match words.as_slice() {
         [command, folder, rest @ ..] if command == "trial" && rest.iter().all(|word| word == "--full") => {
             return answered(trial::trial(folder, !rest.is_empty()));
+        }
+        [command, folder, rest @ ..] if command == "build" && rest.iter().all(|word| word == "--full") => {
+            return answered(build::build(folder, !rest.is_empty()));
         }
         [command, folder, rest @ ..] if command == "bugs" => {
             let full = rest.iter().any(|word| word == "--full");

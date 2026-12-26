@@ -274,7 +274,7 @@ fn broken(run: &Run, name: &str, bugs: &[Bug], inputs: &[String]) -> Result<Vec<
 /// The bugs of the library in this folder, or those that are named.
 #[unconfined]
 pub fn bugs(folder: &str, asked: &[String], full: bool) -> Result<bool, String> {
-    let mut opened = trial::open(folder, "bugs")?;
+    let mut opened = trial::open(folder, "bugs", false)?;
     let all = listed(&opened.folder)?;
     let total = all.len();
     let bugs = chosen(all, asked)?;

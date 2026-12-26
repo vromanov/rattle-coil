@@ -322,8 +322,18 @@ impl Run {
             self.clock.say(&format!("  {name}: the outputs of an earlier run"));
             return Ok(Ok(()));
         }
-        let (code, said) = self.start(step, name, None)?;
+        let (code, mut said) = self.start(step, name, None)?;
+        // With too little memory a verdict writes another program and ends with 0: that answers nothing.
+        if code == 0 && said.contains("isn't optimized") {
+            said.push_str(&format!("error: {name} wrote a program that isn't optimized: it lacked memory\n"));
+            return Ok(Err((1, said)));
+        }
         if code != 0 {
+            if said.contains("is out of date") {
+                said.push_str(&format!(
+                    "coil: a folder that the sandbox may not read is said to be out of date: see {}/checked\n", self.state
+                ));
+            }
             return Ok(Err((code, said)));
         }
         for output in &wanted {
@@ -427,8 +437,8 @@ fn mirror(store: &mut Store, places: &Places, libraries: &[plan::Library]) -> Re
     Ok(())
 }
 
-/// The steps in the order of the plan. The answer is whether the trial passes, and what it printed: of a step of a
-/// library below that failed, or of the trial's own.
+/// The steps in the order of the plan. The answer is whether the run passes, and what it printed: of a step that
+/// failed, or of the trial's own.
 #[unconfined]
 pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) -> Result<(bool, String), String> {
     let mut logic_changed = false;
@@ -472,7 +482,8 @@ pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) 
             }
         }
     }
-    Err(String::from("the plan has no step of a trial"))
+    // A build's plan has no step of a trial: each of its steps ended well.
+    Ok((true, String::new()))
 }
 
 /// Says what the step took, if it ran.
@@ -509,15 +520,18 @@ pub struct Opened {
     pub tools: Tools,
     pub planned: plan::Plan,
     pub names: Vec<String>,
+    /// The library and each below it, as their rules declare them.
+    pub libraries: Vec<plan::Library>,
     /// The library's name, which is its folder's.
     pub name: String,
     /// Its folder, as a full path.
     pub folder: String,
 }
 
-/// Opens the state for the library in this folder. The libraries that it depends on as `//crates/NAME` stand beside it.
+/// Opens the state for the library in this folder, for a trial of it, or with `is_build` for its build. The libraries
+/// that it depends on as `//crates/NAME` stand beside it.
 #[unconfined]
-pub fn open(folder: &str, command: &str) -> Result<Opened, String> {
+pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, String> {
     let api = Api::open()?;
     let folder = as_windows(&full_path(&api, &as_windows(folder))?);
     let folder = folder.trim_end_matches('/');
@@ -546,12 +560,14 @@ pub fn open(folder: &str, command: &str) -> Result<Opened, String> {
 
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
     let places = Places { project: String::from(project_folder), toolchain: toolchain_folder.clone() };
-    let libraries = project::libraries(&[format!("crates/{name}")], "", &toolchain, &places, false)?;
+    // A build proves each library's tests, as Bazel does.
+    let libraries = project::libraries(&[format!("crates/{name}")], "", &toolchain, &places, is_build)?;
     let processors = "8";
     let tools = project::tools(&toolchain, "", processors, &places)?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
     // The folder that was named comes first among the libraries.
-    let planned = plan::trial(&libraries, &tools, 0).map_err(|error| crate::refusal(&error, &names))?;
+    let made = if is_build { plan::plan(&libraries, &tools) } else { plan::trial(&libraries, &tools, 0) };
+    let planned = made.map_err(|error| crate::refusal(&error, &names))?;
 
     clock.phase("reading the project and planning", begun);
     let begun = Instant::now();
@@ -568,7 +584,8 @@ pub fn open(folder: &str, command: &str) -> Result<Opened, String> {
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let run = Run { store: kept_files, clock, sandbox: None, state: state.clone(), program, ran: 0, needs_cache: false };
-    Ok(Opened { api, held, run, tools, planned, names, name: String::from(name), folder: String::from(folder) })
+    let name = String::from(name);
+    Ok(Opened { api, held, run, tools, planned, names, libraries, name, folder: String::from(folder) })
 }
 
 impl Opened {
@@ -590,7 +607,7 @@ impl Opened {
 /// The trial of the library in this folder.
 #[unconfined]
 pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
-    let mut opened = open(folder, "trial")?;
+    let mut opened = open(folder, "trial", false)?;
     let done = steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
     let closed = opened.close();
     let (passes, said) = done?;

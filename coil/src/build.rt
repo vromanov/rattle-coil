@@ -1,0 +1,120 @@
+//! `coil build`: runs each step of the plan that checks the library and all below it, with their tests, and says what
+//! the whole rests on, as `check build` does. A step is skipped only as `keep` allows it, and no cache of a trial is
+//! read. What the verdict takes as given comes from `judge`. Nothing here is promised.
+
+use crate::store;
+use crate::trial::{self, Opened, show, text, texts};
+use std::collections::BTreeSet;
+use std::time::Instant;
+
+/// Each name of an adapter of a foreign function's contract that the theorem of the crate names:
+/// `NAME::(WORD::)+adapter`, the longest at each place.
+#[unconfined]
+fn adapters(theorem: &[u8], name: &str, found: &mut BTreeSet<String>) {
+    let start = format!("{name}::");
+    let start = start.as_bytes();
+    let mut at = 0;
+    while at + start.len() <= theorem.len() {
+        if &theorem[at..at + start.len()] != start {
+            at += 1;
+            continue;
+        }
+        let mut next = at + start.len();
+        let mut end = 0;
+        loop {
+            let word = next;
+            while next < theorem.len() && (theorem[next].is_ascii_alphanumeric() || theorem[next] == b'_') {
+                next += 1;
+            }
+            if next == word || !theorem[next..].starts_with(b"::") {
+                break;
+            }
+            next += 2;
+            if theorem[next..].starts_with(b"adapter") {
+                end = next;
+            }
+        }
+        if end != 0 {
+            found.insert(String::from_utf8_lossy(&theorem[at..end - 2]).into_owned());
+        }
+        at += 1;
+    }
+}
+
+/// What the verdict takes as given, a line for each, as `check` finds it: the axioms that a program's verdict lists, or
+/// the adapters that the theorems name, and the modules that a rule leaves unproved.
+#[unconfined]
+fn given(opened: &Opened) -> Result<Vec<String>, String> {
+    let kept = |name: &str| opened.run.store.home(name);
+    let mut lines: Vec<Vec<u8>> = Vec::new();
+    let mut unproved = Vec::new();
+    for library in &opened.libraries {
+        let folder = text(&library.folder);
+        if !folder.starts_with("crates/") {
+            continue;
+        }
+        let name = text(&library.name);
+        let mut found = BTreeSet::new();
+        for file in [format!("{folder}/{name}.theorem"), format!("{folder}/{name}.crate.theorem")] {
+            if opened.run.store.exists(&kept(&file)) {
+                adapters(&store::read(&kept(&file))?, &name, &mut found);
+            }
+        }
+        lines.extend(found.iter().map(|adapter| format!("=== adapter {adapter}").into_bytes()));
+        let modules = texts(&library.unproved);
+        if !modules.is_empty() {
+            unproved.push(format!("what the modules {} of {name} promise: its rule leaves them unproved", modules.join(", ")));
+        }
+    }
+    // The first library is the one that was named.
+    let axioms = format!("crates/{0}/{0}.verdict.axioms", opened.name);
+    if opened.run.store.exists(&kept(&axioms)) {
+        for line in String::from_utf8_lossy(&store::read(&kept(&axioms))?).lines() {
+            lines.push(format!("=== listed {line}").into_bytes());
+        }
+    }
+    let mut given: Vec<String> = judge::verdict::rests_on(&lines).iter().map(|line| text(line)).collect();
+    given.append(&mut unproved);
+    Ok(given)
+}
+
+/// Says what a build that passed has proved. The answer is whether anything is.
+#[unconfined]
+fn judged(opened: &Opened) -> Result<bool, String> {
+    let rule = format!("{}/BUILD.bazel", opened.folder);
+    let own = std::fs::read_to_string(&rule).map_err(|error| format!("{rule} can't be read: {error}"))?;
+    if own.lines().any(|line| line.trim() == "proved = False,") {
+        println!("verdict: nothing is proved: the rule of the crate says `proved = False`");
+        return Ok(false);
+    }
+    let given = given(opened)?;
+    if given.is_empty() {
+        println!("verdict: the whole crate is proved");
+    } else {
+        println!("verdict: proved, if these hold");
+        for line in &given {
+            println!("  {line}");
+        }
+    }
+    Ok(true)
+}
+
+/// The build of the library in this folder.
+#[unconfined]
+pub fn build(folder: &str, full: bool) -> Result<bool, String> {
+    let started = Instant::now();
+    let mut opened = trial::open(folder, "build", true)?;
+    let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
+    let proved = match done {
+        Ok((true, _)) => judged(&opened),
+        Ok((false, said)) => {
+            show(&said, full);
+            Ok(false)
+        }
+        Err(problem) => Err(problem),
+    };
+    opened.close()?;
+    println!("No cache of a trial is read.");
+    println!("Elapsed time: {:.3}s", started.elapsed().as_secs_f64());
+    proved
+}
