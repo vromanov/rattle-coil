@@ -63,11 +63,8 @@ lower case don't matter. If they match, choose **More info**, then **Run anyway*
 
 ### Tell it where to work
 
-Put the folder of `coil.exe` on your `PATH`, and name a folder for all that `coil` writes, in PowerShell:
-
-```
-$env:COIL_HOME = "$env:LOCALAPPDATA\coil"
-```
+Put the folder of `coil.exe` on your `PATH`. All that `coil` writes lies in its home: the folder of `coil.exe` if a
+toolchain lies there, else `%LOCALAPPDATA%\coil`. The variable `COIL_HOME` names another one.
 
 `coil` takes the toolchain that `COIL_TOOLCHAIN` names. Without it, it takes the one that `coil prepare` last took
 into use, or else the folder `toolchain` in the home. `coil` without words prints the home and the toolchain.

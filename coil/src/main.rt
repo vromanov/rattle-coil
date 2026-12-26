@@ -1,11 +1,11 @@
 //! `coil`: checks Rattle libraries on Windows. The part that reads files and prints. What it decides about the
 //! steps is in the proved library `plan`.
 //!
-//! trial FOLDER [--full]                     checks the library of this folder, as `check trial` does.
+//! trial FOLDER [--full]                     checks the library of this folder.
 //! build FOLDER [--full]                     proves the library of this folder and all below it, and gives the verdict,
-//!                                           as `check build` does.
+//!                                           and says the verdict.
 //! bugs FOLDER [NAME...] [--full]            breaks the library as its `bugs.toml` says, and says which bugs a trial
-//!                                           refuses, as `check bugs` does.
+//!                                           refuses.
 //! plan TOOLCHAIN PREFIX THREADS FOLDER...   prints the steps that check the libraries of these folders. PREFIX is put
 //!                                           before each path that a step writes. Every crate's tests are proved, as
 //!                                           Bazel does.

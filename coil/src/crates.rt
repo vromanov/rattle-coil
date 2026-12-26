@@ -1,6 +1,6 @@
 //! Where the crate that a rule names as `//crates/NAME` lies: the folder NAME beside the crate that names it. If it
 //! isn't there, the file `crates.paths` in the folder that holds that crate names other folders, one path a line, from
-//! that folder, and `#` begins a comment. The rules and the errors are those of the lab's `check`, and the two decisions,
+//! that folder, and `#` begins a comment. The rules and the errors are those of the tool's commands, and the two decisions,
 //! what a line names and which folder holds the crate, are the proved ones of its `judge`. `trial`, `build`, `bugs`,
 //! `all`, `plan` and `exe` all ask here. Nothing here is promised.
 

@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT=$1
 LAB=~/lab/lab
 DISKMAP=${DISKMAP:-../diskmap/rattle}
-PROBE=${PROBE:-tmp/antt-windows}
+PROBE=${PROBE:?set PROBE to the folder of the prover's build}
 rm -rf "$ROOT"
 mkdir -p "$ROOT/crates" "$ROOT/external/rattle+/library"
 twice=$(cd "$LAB/src/rattle/library" && find -L . -type f | tr 'A-Z' 'a-z' | sort | uniq -d)

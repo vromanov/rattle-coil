@@ -87,9 +87,27 @@ def refuses(name: str, folder: pathlib.Path, *parts: str) -> None:
     check(name, code == 2 and all(part in said for part in parts), f"{code} {said[-400:]}")
 
 
+def homes() -> None:
+    """Where all that `coil` writes lies, without `COIL_HOME`."""
+    copy = scratch / "installed" / "coil.exe"
+    copy.parent.mkdir(parents=True)
+    shutil.copyfile(coil, copy)
+    bare = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
+    bare["LOCALAPPDATA"] = str(scratch / "local")
+
+    def home() -> str:
+        said = subprocess.run([str(copy)], env=bare, capture_output=True, encoding="utf-8")
+        return (said.stdout + said.stderr).split("home: ", 1)[1].split(",", 1)[0]
+
+    check("with no toolchain beside it, the home is in LOCALAPPDATA", home() == (scratch / "local" / "coil").as_posix(), home())
+    (copy.parent / "toolchains").mkdir()
+    check("with a toolchain beside it, the home is its folder", home() == copy.parent.as_posix(), home())
+
+
 def main() -> int:
     scratch.mkdir(parents=True)
     try:
+        homes()
         one = apart("one")
         passes("a trial finds the crate below in another folder", "trial", str(one / "app" / "top"))
         answer("its build", one / "app", known=False)

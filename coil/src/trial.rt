@@ -1,5 +1,5 @@
 //! `coil trial`, and the healthy library of `coil bugs`: asks the proved `plan` which steps check a library's trial, runs those that the proved `keep` does not
-//! let it skip, each in the sandbox with its inputs alone, and prints what `check trial` prints. Nothing here is
+//! let it skip, each in the sandbox with its inputs alone, and prints the open goals. Nothing here is
 //! promised.
 
 use crate::chosen;
@@ -10,14 +10,15 @@ use crate::project::{self, Places};
 use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
-use crate::win::{Api, close, full_path, list, stat, wait_lock};
+use crate::win::{Api, close, full_path, list, program_path, stat, wait_lock};
 use keep::Read;
 use plan::{Kind, Step, Tools};
 use std::collections::BTreeSet;
 use std::io::Write;
+use std::path::Path;
 use std::time::Instant;
 
-/// What `check` says under each trial.
+/// Said under each trial.
 pub const RESTS_ON: &str = "Rests on AnTT's cache of earlier runs. Only `build` checks from scratch";
 
 /// How many sets of outputs of one step of the project are kept, the last one among them.
@@ -40,7 +41,7 @@ pub fn cut(line: &str, count: usize) -> &str {
     line.char_indices().nth(count).map_or(line, |(end, _)| &line[..end])
 }
 
-/// The errors, and each open goal without what is known there, as `check` shows them: `judge` chooses the lines.
+/// The errors, and each open goal without what is known there: `judge` chooses the lines.
 pub fn show(output: &str, full: bool) {
     let _ = std::io::stdout().write_all(format!("{}\n", chosen_lines(output, full)).as_bytes());
 }
@@ -632,12 +633,23 @@ pub struct Opened {
     is_build: bool,
 }
 
-/// Where all that `coil` writes lies, unless `COIL_HOME` names another folder: the toolchain, the shared part and the
-/// states. Not on the drive of Windows.
-const HOME: &str = "coil";
-
+/// Where all that `coil` writes lies: the toolchains, the shared parts and the states. `COIL_HOME` names it, else it is
+/// the folder of `coil.exe` if that holds a toolchain, else `coil` in `%LOCALAPPDATA%`.
 pub fn home() -> String {
-    variable("COIL_HOME").unwrap_or_else(|| String::from(HOME))
+    if let Some(home) = variable("COIL_HOME") {
+        return home;
+    }
+    let beside = Api::open().and_then(|api| program_path(&api)).ok().map(|path| String::from(parent(&path.replace('\\', "/"))));
+    let has_toolchain = |folder: &str| {
+        ["current", "toolchain/toolchain.txt", "toolchains"].iter().any(|name| Path::new(&format!("{folder}/{name}")).exists())
+    };
+    match beside {
+        Some(folder) if has_toolchain(&folder) => folder,
+        beside => match variable("LOCALAPPDATA") {
+            Some(local) => format!("{local}/coil"),
+            None => beside.unwrap_or_else(|| String::from("coil")),
+        },
+    }
 }
 
 /// Where the toolchain is.

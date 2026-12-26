@@ -8,7 +8,7 @@ LAB=~/lab/lab
 N=/var/tmp/rattle-win-plan
 HERE=$(cd "$(dirname "$0")" && pwd)
 DISKMAP=${DISKMAP:-../diskmap/rattle}
-PROBE=${PROBE:-tmp/antt-windows}
+PROBE=${PROBE:?set PROBE to the folder of the prover's build}
 rm -rf "$N"
 mkdir -p "$N/work/main/crates" "$N/bazel-root" "$N/home" "$N/out"
 cp "$LAB/bazel" "$N/"

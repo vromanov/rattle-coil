@@ -10,8 +10,7 @@ A proof covers every input, and it covers only what the promise says.
 
 ## Commands
 
-One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://github.com/vromanov/rattle-coil). It has to be on `PATH`, and
-`COIL_HOME` set: see [Get started](https://github.com/vromanov/rattle-coil#get-started).
+One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://github.com/vromanov/rattle-coil). It has to be on `PATH`: see [Get started](https://github.com/vromanov/rattle-coil#get-started).
 
 | Command | Shows | Time |
 |---|---|---|
