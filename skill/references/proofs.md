@@ -23,7 +23,7 @@ This page has only what cost time here.
 | `proofs/Lib.antt` | the default tactic, and one answer for each goal that it leaves |
 | `proofs/NAME.antt` | lemmas about lists and numbers only, with `pub mod NAME` in `Lib.antt` |
 
-Always have this line in `proofs/Lib.antt`:
+Always have this line in `proofs/Lib.antt`, or a rule set with your lemmas, see [the steps](#the-steps):
 
 ```antt
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
@@ -38,6 +38,17 @@ A contract in another crate names them with `ghost { from Rattle.scene.specs use
 **Rattle goes first.** A goal with a proof by hand is one that Rattle never tries. So write none before `trial` prints the goal as open.
 Then go from cheap to dear, and stop at the first that works: one line of `omega (facts)` or `grind (default_tactic, facts)`, a lemma that exists
 (`look`, or in a crate beside this one), a new lemma.
+**Give Rattle your lemmas.** It uses only what stands in `default_tactic`. Put each lemma that you prove there, above the answers, and run `trial`
+again before you answer a goal by hand:
+
+```antt
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, digits.reads_on, digits.smaller)
+```
+
+Measured in `rattle/words`: of 16 goals answered by hand, Rattle alone closes 4, and with the crate's 8 lemmas 11. `build` proves it so too, and the
+proofs shrink from 363 lines to 213.
 After a change of a promise, an invariant or a lemma, a goal can close without its old proof. Take the proof out, run `trial`, and leave it out if
 the goal doesn't come back.
 
