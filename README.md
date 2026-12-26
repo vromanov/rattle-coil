@@ -4,6 +4,14 @@
 
 **State: `coil trial`, `coil build`, `coil bugs`, `coil all` and `coil plan` work.**
 
+## Where it is
+
+The build for its users is `coil/coil.exe`. It works from any folder, with no environment variable: it takes the
+toolchain of `coil/toolchain`. `coil` with no words says where its home and its toolchain are.
+
+It is built by `coil exe coil NEW.exe` in the root of this repository. There `crates.paths`, which git ignores, leads to
+the crate `judge` of the lab's tool. `coil/coil.exe` is replaced only as a whole, by a build that passed the tests.
+
 ## Use
 
 ```
@@ -102,7 +110,10 @@ toolchain, in `proved/<key>` of the toolchain's folder, and every project and st
 name and digest of each file of the toolchain.
 
 - Run `coil prepare` after you lay out or replace a toolchain: it proves all of this from nothing, so that no first check
-  waits. Without it, the first run that needs a step does it.
+  waits. Without it, the first run that needs a step does it. `coil exe` doesn't: it asks for `coil prepare`.
+- One prepare of a toolchain runs at a time, and `coil exe` waits for it. A second `coil prepare` of a prepared
+  toolchain says so and does nothing.
+- A prepare changes the toolchain's folder in place. Don't run one while others use that toolchain.
 - The rules are those of every step: a record with the digests of its inputs, and each output read anew by a build.
 - Of two runs at once, one proves and the other waits for it. A run that is killed leaves no record of the step that it
   was at, so the step runs again.
@@ -113,13 +124,12 @@ name and digest of each file of the toolchain.
 
 ## The pack
 
-**Off** (`IS_USED` in `coil/src/pack.rt`): the prover's reader answers wrongly for some files of a pack, such as
-`std.contracts`, and a trial then says `an interface is damaged`.
+**On** (`IS_USED` in `coil/src/pack.rt`). It needs a `rattle.exe` and an `antt.dll` that read packs.
 
-On, `coil prepare` packs what a project's trial reads below `external`, of the toolchain's files and of the shared ones,
+`coil prepare` packs what a project's trial reads below `external`, of the toolchain's files and of the shared ones,
 into `pack/external.pack` of the shared part, so that a prover can map one file instead of opening thousands. A trial
 gets it, and its stage leaves those files out. The other steps, and each build, read the disk. The format is at the head
-of `coil/src/pack.rt`. Beside it, `external.pack.kept` has its digest, size, time and number. With the switch on,
+of `coil/src/pack.rt`. Beside it, `external.pack.kept` has its digest, size, time and number.
 `tests/pack.py` reads the pack by the format alone and compares each file, and `tests/packed.py` runs a trial with it.
 
 ## What a state keeps
