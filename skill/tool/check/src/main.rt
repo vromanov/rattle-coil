@@ -52,8 +52,11 @@ const HELP: &str = "Checks a Rattle crate on this machine.
                                                             until none can be left out. --write puts the slim proofs into FOLDER
 ~/.claude/skills/rattle/scripts/check lazy  CRATE_FOLDER [FUNCTION...]
                                                             gives each function a lazy body without its proofs: HOLE if proved
+~/.claude/skills/rattle/scripts/check all   FOLDER...       build and bugs of each crate in the folder, or of each crate that is named
 
-While you work on one function, run only its bugs: `bugs CRATE_FOLDER NAME...`. Run all of them once at the end.
+`build`, `bugs`, `lazy` and `needless` keep each answer that is as wanted. The same text, tool and compiler get it at once, in
+each worktree, and the last line says when it was checked. So `all` checks only what changed and what rests on it.
+--again checks anew. While you work on one function, run only its bugs: `bugs CRATE_FOLDER NAME...`. Run all of them once at the end.
 `trial`, `bugs` and `lazy` keep the built trial script and AnTT's cache for each crate folder, in `states` of the lab: at
 most 10 GB, and deleted after three days without use. So they rest on that cache, and only `build` gives a verdict.
 
@@ -75,6 +78,8 @@ fn main() -> u8 {
         ["show", places @ ..] => library::show(places),
         ["sources"] => library::sources(),
         ["examples", pattern] => library::examples(pattern),
+        ["inputs", folder] => crates::inputs(folder, false),
+        ["inputs", folder, "bugs"] => crates::inputs(folder, true),
         ["plan", "lazy", folder, workspace, asked @ ..] => lazy::plan(folder, workspace, asked),
         ["judge", "lazy", folder, output, asked @ ..] => {
             let full = asked.contains(&"--full");

@@ -178,11 +178,46 @@ prepare() {
   ) || exit
 }
 
+# The name of an answer: a digest of the question and of all that its answer rests on. That is the tool, the compiler, and the
+# files in the notes' `inputs`, by their paths below $1. So the same text has the same name in each worktree. `all` reads the
+# compiler once for all that it asks, and each answer that is kept reads it again.
+name_answer() {
+  { printf '%s\n' "$asked"; sha256sum <"$program"; sha256sum <"$skill/scripts/check"; } >"$notes/question-$2" &&
+    if [ "$2" = before ] && [ "${same_compiler:-}" ]; then cat "$same_compiler"; else compiler; fi >>"$notes/question-$2" && (
+    cd "$1" && notes=$notes/$2 && mkdir -p "$notes" && digests $(cat "$notes/../inputs")
+  ) >>"$notes/question-$2" && sha256sum <"$notes/question-$2" | cut -c1-32
+}
+
+# Gives the kept answer, if the question was answered before, without a wait for a free place.
+# Only an answer that is as wanted is kept: an error can come from the machine too, such as from too little memory.
+recall() {
+  work=$lab/work/main
+  asked="$action $full $*"
+  case $action in build) "$program" inputs "$crate" ;; *) "$program" inputs "$crate" bugs ;; esac >"$notes/inputs" || exit
+  key=$(name_answer "$(dirname "$crate")" before) && [ "$key" ] || fail "can't read the files of $crate"
+  [ ! "$again" ] && [ -s "$lab/answers/$key" ] || return 0
+  touch "$lab/answers/$key"
+  cat "$lab/answers/$key"
+  exit 0
+}
+
+# Keeps the answer in the notes. The files are read again behind the check: if they changed since it began, nothing is kept.
+# A build is known by the copies that it proved.
+keep_answer() {
+  case $action in build) root=$work/crates ;; *) root=$(dirname "$crate") ;; esac
+  [ "$(name_answer "$root" after)" = "$key" ] || return 0
+  mkdir -p "$lab/answers" && find "$lab/answers" -type f -mtime +30 -delete
+  { cat "$notes/answer"; echo "Known since $(date '+%Y-%m-%d %H:%M'): the text, the tool and the compiler are the same. --again checks anew"; } \
+    >"$lab/answers/new-$$" && mv "$lab/answers/new-$$" "$lab/answers/$key"
+}
+
 full=
+again=
 for word do
   shift
   case $word in
     --full) full=--full ;;
+    --again) again=--again ;;
     -h | --help) set -- help ;;
     *) set -- "$@" "$word" ;;
   esac
@@ -219,6 +254,41 @@ if [ "$action" = exe ]; then
     cp "$aside/program.windows" "$target" && echo "written: $2" || status=1
   fi
   exit $status
+fi
+if [ "$action" = all ]; then
+  [ $# -ge 1 ] || fail "all needs a folder with crates, or the folders of the crates"
+  prepare
+  notes=$(mktemp -d)
+  trap 'rm -rf "$notes"' EXIT
+  trap 'trap - TERM; kill 0' HUP INT TERM
+  for word do
+    word=$(folder "$word")
+    if [ -f "$word/BUILD.bazel" ]; then echo "$word"; else find "$word" -mindepth 2 -maxdepth 2 -name BUILD.bazel -printf '%h\n' | sort; fi
+  done >"$notes/crates"
+  [ -s "$notes/crates" ] || fail "no crate in $*"
+  # One command for one crate. What isn't as wanted is printed whole at the end.
+  cat >"$notes/one" <<'END'
+out=$notes/$1-${2##*/}
+sh "$skill/scripts/check" "$1" "$2" $again >"$out" 2>"$out.err"; status=$?
+known=; tail -1 "$out" | grep -q '^Known since' && known=', known'
+if [ $status = 0 ]; then echo "$1 ${2##*/}: as wanted$known"; else echo "$1 ${2##*/}: NOT as wanted"; echo "$out" >>"$notes/failed"; fi
+END
+  work=$lab/work/main
+  same_compiler=$notes/same_compiler
+  compiler >"$same_compiler"
+  export notes skill again same_compiler
+  # One build runs at a time in the lab, and three checks in all.
+  xargs -d '\n' -P 1 -I{} sh "$notes/one" build {} <"$notes/crates" >"$notes/builds" &
+  while read -r one; do [ ! -f "$one/bugs.toml" ] || echo "$one"; done <"$notes/crates" |
+    xargs -r -d '\n' -P 2 -I{} sh "$notes/one" bugs {} >"$notes/bugs"
+  wait
+  if [ "$full" ]; then cat "$notes/builds" "$notes/bugs"; fi
+  for what in builds bugs; do
+    echo "$what: $(grep -c ': as wanted' "$notes/$what") of $(grep -c . "$notes/$what") as wanted, $(grep -c ', known$' "$notes/$what") of them known before"
+  done
+  [ -f "$notes/failed" ] || exit 0
+  while read -r out; do echo; echo "== ${out##*/}"; cat "$out.err" "$out"; done <"$notes/failed"
+  exit 1
 fi
 case $action in new | promises | trial | build | run | extremes | bugs | lazy | needless)
   if [ "$action" = needless ]; then
@@ -270,6 +340,8 @@ trial | build | run | extremes | bugs | lazy | needless)
   [ -d "$lab/work/main" ] || fail "no Bazel workspace at $lab/work/main: set RATTLE_LAB"
   notes=$(mktemp -d)
   trap 'rm -rf "$notes"' EXIT
+  key=
+  case " $action $* " in " build "* | " bugs "* | " lazy "* | " needless "*) case " $* " in *" --write "*) ;; *) recall "$@" ;; esac ;; esac
   case $action in trial | bugs | lazy | needless) open_state "$crate" ;; esac
   take_place "$action"
   # A shell that waits for a program in front hears a signal only when that program ends. `wait` hears it at once.
@@ -322,8 +394,15 @@ trial | build | run | extremes | bugs | lazy | needless)
     chown -R user:user "$work/crates"
     run_script "$(cat "$notes/script")" ;;
   esac
-  "$program" judge "$action" "$crate" "$notes/output" $full "$@"
-  status=$?
+  if [ "$key" ]; then
+    "$program" judge "$action" "$crate" "$notes/output" $full "$@" >"$notes/answer"
+    status=$?
+    cat "$notes/answer"
+    [ $status != 0 ] || keep_answer
+  else
+    "$program" judge "$action" "$crate" "$notes/output" $full "$@"
+    status=$?
+  fi
   case $action in bugs | lazy)
     # What Bazel built of the broken copies too: half a gigabyte for each crate. `bazel-bin` names a path of the sandbox.
     built=$(readlink "$work/bazel-bin") && built=$lab${built#/draft}/$action-$(basename "$crate") || built=

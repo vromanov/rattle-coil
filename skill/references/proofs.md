@@ -53,6 +53,10 @@ proofs shrink from 363 lines to 213.
 its general part out as a lemma about your notions, put that into the rule set, and look whether the goal and its neighbours now close by themselves.
 Keep in the rule set only lemmas without which a goal comes back.
 A new lemma can also break a goal that was closed, as `append_assoc` did in `draw_header` of the disk map: after each one run the whole trial.
+**A crate hands its lemmas on in one set.** `pub ruleset shared = (in_front, below)` at the end of `specs/Lemmas.antt`, where `below` is the set of the crate
+under it (`from Rattle.steps.specs.Lemmas use shared as below`). The next one writes `from Rattle.buffer.specs.Lemmas use shared` and
+`default_tactic = (auto, shared, ...)`. Tried over two crates. Only lemmas about the crate's own words belong there: 100 lemmas `a ≤ b → ... ≤ b` that nobody
+needed made a goal fail that was proved before, since a search stops after 1,000 lemmas that fit. A lemma that many goals fit is named where it is needed.
 **A lemma can serve other crates too.** `proofs` can't be imported by them, `specs` can. Put the lemma into `specs/Lemmas.antt` (`mod Lemmas where`, and
 `pub mod Lemmas` at the top of `specs/Lib.antt`). The other crate writes `from Rattle.CRATE.specs.Lemmas use NAME` above its rule set. Tried: with a
 lemma of `buffer` the crate `words` is proved, and without it two goals stay open.

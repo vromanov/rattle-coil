@@ -139,6 +139,24 @@ pub fn closure(source: &str, package: &str) -> Vec<(String, String)> {
     all
 }
 
+/// Prints the paths of all that a run of the crate reads, below the folder that holds the crates: the crate's parts and those of
+/// each crate below it. `bugs`: the list of its bugs too.
+#[unconfined]
+pub fn inputs(folder: &str, bugs: bool) {
+    rule_name(folder);
+    for (source, _) in closure(folder, &format!("crates/{}", name_of(folder))) {
+        for part in PARTS {
+            let path = format!("{source}/{part}");
+            if is_dir(&path) || is_file(&path) {
+                println!("{}/{part}", name_of(&source));
+            }
+        }
+    }
+    if bugs && is_file(&format!("{folder}/bugs.toml")) {
+        println!("{}/bugs.toml", name_of(folder));
+    }
+}
+
 #[unconfined]
 pub fn place_alone(workspace: &str, source: &str, package: &str) {
     let target = format!("{workspace}/{package}");
