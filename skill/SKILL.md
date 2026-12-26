@@ -1,6 +1,6 @@
 ---
 name: rattle
-description: "'напиши на раттл', Rattle, AnTT, .rt files, обещания, контракты, доказательства: write, prove, break and measure Rattle code here."
+description: "Write, prove, break and measure Rattle code with coil: .rt and .antt files, promises, contracts, proofs, planted bugs, a new Rattle program."
 ---
 
 # Rattle
