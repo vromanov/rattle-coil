@@ -7,7 +7,7 @@ use crate::project::{self, Places};
 use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
-use crate::win::{Api, close, full_path, list, lock, program_path, stat, wait_lock};
+use crate::win::{Api, close, full_path, list, program_path, stat, wait_lock};
 use keep::Read;
 use plan::{Kind, Step, Tools};
 use std::collections::BTreeSet;
@@ -97,6 +97,14 @@ pub fn is_shared(output: &str) -> bool {
 }
 
 impl Run {
+    /// What `coil` says when a step gave no answer. The next run reads every file anew, and runs what doesn't hold
+    /// what its step wrote.
+    #[unconfined]
+    pub fn without_answer(&mut self, step: &str, why: &str) -> String {
+        self.store.distrust();
+        format!("{step} gave no answer: {why}\ncoil: that says nothing about the library. Run it again")
+    }
+
     #[unconfined]
     fn lock_shared(&mut self) -> Result<(), String> {
         if self.shared_lock.is_none() {
@@ -445,6 +453,22 @@ impl Run {
     }
 }
 
+/// What a message says that is about the run and not about the library: its files, or the programs themselves.
+const OF_THE_RUN: [&str; 7] =
+    ["is damaged", "is out of date", "has changed since", "compiler bug", "can't be read", "can't be written", "lacked memory"];
+
+/// Why what a program printed is no answer about the library, neither a pass nor a refusal, or `None` if it is one. A
+/// program that was ended, or that had too little memory, ends with a code that is neither 0 nor 1.
+#[unconfined]
+pub fn no_answer(said: &str, code: u32) -> Option<String> {
+    if code > 1 {
+        return Some(format!("the program ended with code {code:#x}"));
+    }
+    said.lines()
+        .find(|line| line.starts_with("error") && OF_THE_RUN.iter().any(|part| line.contains(part)))
+        .map(String::from)
+}
+
 /// What the step printed, from its log.
 #[unconfined]
 pub fn said_in(log: &str) -> Result<String, String> {
@@ -523,6 +547,13 @@ pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) 
                 }
                 let (code, said) = run.check(step, library)?;
                 progress(run, before, library, "trial", started);
+                if let Some(why) = no_answer(&said, code) {
+                    // The cache may be what is wrong.
+                    for output in texts(&step.outputs).iter().filter(|output| output.ends_with(".cache")) {
+                        run.store.remove(&format!("{}/{output}", run.store.stage))?;
+                    }
+                    return Err(run.without_answer(library, &why));
+                }
                 return Ok((code == 0 && said.contains("passes its trial"), said));
             }
             _ => {
@@ -530,8 +561,9 @@ pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) 
                 if let Err((code, said)) = run.make(step, &name)? {
                     // A step of a library below failed: its errors are the answer. Without a message the program was
                     // ended, by the cap on memory above all, which says nothing of the library.
-                    if said.trim().is_empty() {
-                        return Err(format!("{name} ended with code {code:#x} and no message: that is no answer"));
+                    let silent = || said.trim().is_empty().then(|| format!("it ended with code {code:#x} and no message"));
+                    if let Some(why) = no_answer(&said, code).or_else(silent) {
+                        return Err(run.without_answer(&name, &why));
                     }
                     return Ok((false, said));
                 }
@@ -666,7 +698,8 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
         }
     };
     std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
-    let held = lock(&api, &format!("{state}/lock"))?;
+    let what = "another run is at work with this project: waiting for it";
+    let held = wait_lock(&api, &format!("{state}/lock"), what)?;
     store::write(&format!("{state}/project"), project_folder.as_bytes())?;
     let is_loud = variable("COIL_TIMES").is_some();
     let clock = Clock::open(&api, format!("{state}/logs/times.log"), is_loud, &format!("{command} {folder}"));

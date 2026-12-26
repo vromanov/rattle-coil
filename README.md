@@ -41,6 +41,18 @@ nor what the state keeps of the healthy library changes.
 | `COIL_DAYS` | a state that no run used for so many days is deleted. Without it: 14 |
 | `COIL_TIMES` | set it, and each phase and step prints its seconds. They are written to `logs/times.log` of the state either way |
 
+## No answer
+
+A step can fail for a reason that says nothing of the library: a damaged or stale file, a program that was ended or had
+too little memory. `coil` knows these by the exit code, which is neither 0 nor 1, or by the message, and calls none of
+them a refusal. `trial` and `build` end with 2. In `bugs` such a bug is `unknown: no answer, run it again`, it doesn't
+count as refused, and `coil` ends with 2 and names the bugs to run again. The next run reads every file anew, so a
+damaged output is found and its step runs again. `check` of the lab calls such a bug `broken`.
+
+Two runs with one state take turns: the second says that it waits.
+
+`tests/noanswer.py` damages an interface and ends a prover.
+
 ## What all projects share
 
 The check of the logic and the standard library's steps read the toolchain alone. So they are done once for each
@@ -180,6 +192,7 @@ py -I tests/edits.py out/coil.exe SCRATCH STATE TOOLCHAIN [BASH CHECK]         #
 py -I tests/planted.py out/coil.exe SCRATCH STATE TOOLCHAIN                    # no changed output is believed
 py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                       # the limit of the states
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                     # what all projects share
+py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                   # a lost answer is never a refusal
 ```
 
 `keep/` is checked as `plan/` is.

@@ -317,6 +317,13 @@ impl Store {
         self.digests.insert(String::from(name), String::from(digest));
     }
 
+    /// Forgets every digest that was taken by size and time, so that the next run reads each file again: something that
+    /// a run was given may not be what it was.
+    #[unconfined]
+    pub fn distrust(&mut self) {
+        self.hashed.clear();
+    }
+
     /// A step wrote the file anew.
     #[unconfined]
     pub fn forget(&mut self, name: &str) {

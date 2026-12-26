@@ -5,7 +5,7 @@
 
 use crate::sandbox::Running;
 use crate::store;
-use crate::trial::{self, RESTS_ON, Run, conclude, cut, said_in, show, text, texts};
+use crate::trial::{self, RESTS_ON, Run, conclude, cut, no_answer, said_in, show, text, texts};
 use judge::answers::{self, Found};
 use judge::report::{self, Verdict};
 use plan::{Kind, Step};
@@ -107,9 +107,15 @@ struct Trying {
     since: Instant,
 }
 
+/// What a bug's trial printed, and why that is no answer, if it isn't one.
+struct Printed {
+    said: String,
+    no_answer: Option<String>,
+}
+
 /// Runs each bug's trial. It gives what each printed, in the order of the bugs.
 #[unconfined]
-fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]) -> Result<Vec<String>, String> {
+fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]) -> Result<Vec<Printed>, String> {
     let outputs = texts(&step.outputs);
     let [theorem, cache] = outputs.as_slice() else {
         return Err(String::from("a trial's step has no output and cache"));
@@ -120,7 +126,7 @@ fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]
         return Err(String::from("there is no sandbox"));
     };
     let job = sandbox.shared_job(MEMORY_BYTES)?;
-    let mut said = vec![String::new(); bugs.len()];
+    let mut said: Vec<Printed> = bugs.iter().map(|_| Printed { said: String::new(), no_answer: None }).collect();
     let mut idle: Vec<usize> = (0..WORKERS).rev().collect();
     let mut trying: Vec<Trying> = Vec::new();
     let mut next = 0;
@@ -160,12 +166,13 @@ fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]
         let (code, busy) = sandbox.finish(one.running)?;
         let mut printed = said_in(&run.log(&format!("bug{}", one.worker)))?;
         let has_theorem = run.store.exists(&format!("{}/bug{}/{theorem}", trial::parent(&run.store.stage), one.worker));
+        let lost = no_answer(&printed, code);
         conclude(&mut printed, code, has_theorem, name);
         run.clock.say(&format!(
             "  the bug {}: {:.2} s, {busy:.2} s on a processor, ended with {code}",
             bugs[one.bug].name, one.since.elapsed().as_secs_f64()
         ));
-        said[one.bug] = printed;
+        said[one.bug] = Printed { said: printed, no_answer: lost };
         idle.push(one.worker);
         done += 1;
         eprint!("\rcoil: {done} of {} bugs", bugs.len());
@@ -193,12 +200,17 @@ fn pad(text: &str, width: usize) -> String {
 
 /// Prints a line for each bug, as `check bugs` does. The answer is whether each of them is refused.
 #[unconfined]
-fn judged(bugs: &[Bug], said: &[String], total: usize, full: bool) -> bool {
+fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool) -> bool {
     let width = bugs.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();
-    for (bug, part) in bugs.iter().zip(said) {
+    for (bug, printed) in bugs.iter().zip(said) {
+        let part = &printed.said;
         let lines: Vec<Vec<u8>> = part.lines().map(|line| line.as_bytes().to_vec()).collect();
-        let verdict = report::verdict(&lines, bug.file.as_bytes());
+        // What says nothing of the library never counts as a refusal, whatever the judge would make of its words.
+        let verdict = match &printed.no_answer {
+            Some(_) => Verdict::Unknown,
+            None => report::verdict(&lines, bug.file.as_bytes()),
+        };
         let text = match verdict {
             Verdict::Missed => String::from("MISSED"),
             Verdict::Goal(line) => match part.lines().nth(line).unwrap_or("").trim_start().strip_prefix("goal ") {
@@ -208,6 +220,7 @@ fn judged(bugs: &[Bug], said: &[String], total: usize, full: bool) -> bool {
             Verdict::DoesIo => String::from("refused: does IO"),
             Verdict::OtherCode => String::from("refused: the proof doesn't fit"),
             Verdict::Broken(_) => String::from("broken: the bug doesn't compile"),
+            Verdict::Unknown if printed.no_answer.is_some() => String::from("unknown: no answer, run it again"),
             Verdict::Unknown => String::from("unknown: no goal and no known message"),
         };
         println!("{}{}{}", pad(&bug.name, width), pad(cut(&text, 45), 46), bug.meaning);
@@ -217,7 +230,7 @@ fn judged(bugs: &[Bug], said: &[String], total: usize, full: bool) -> bool {
             Verdict::Unknown => part.lines().find(|line| line.starts_with("ERROR")),
             _ => None,
         };
-        if let Some(first) = first {
+        if let Some(first) = printed.no_answer.as_deref().or(first) {
             println!("    {}", cut(first, 150));
         }
         if full {
@@ -285,14 +298,29 @@ pub fn bugs(folder: &str, asked: &[String], full: bool) -> Result<bool, String> 
     // All that can't be put in are named at once, before anything runs.
     let files = broken(&opened.run, &opened.name, &bugs, &texts(&step.inputs))?;
     opened.run.needs_cache = true;
-    let (passes, printed) = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names)?;
+    // The state is closed whatever came out: a run without an answer leaves what it forgot.
+    let (passes, printed) = match trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names) {
+        Ok(done) => done,
+        Err(problem) => {
+            opened.close()?;
+            return Err(problem);
+        }
+    };
     if !passes {
         show(&printed, full);
         return Err(String::from("the unbroken crate doesn't pass, so the bugs say nothing"));
     }
     let said = tried(&mut opened.run, &opened.name, step, &bugs, &files)?;
+    let lost: Vec<&str> =
+        bugs.iter().zip(&said).filter(|(_, printed)| printed.no_answer.is_some()).map(|(bug, _)| bug.name.as_str()).collect();
+    if !lost.is_empty() {
+        opened.run.store.distrust();
+    }
     opened.close()?;
     let all_refused = judged(&bugs, &said, total, full);
     std::io::stdout().flush().map_err(|error| format!("the answer can't be printed: {error}"))?;
+    if !lost.is_empty() {
+        return Err(format!("no answer for: {}. Run these again", lost.join(" ")));
+    }
     Ok(all_refused)
 }
