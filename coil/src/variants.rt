@@ -6,6 +6,7 @@
 use crate::sandbox::Running;
 use crate::store;
 use crate::trial::{self, Run, conclude, no_answer, said_in, texts};
+use crate::win::is_error_console;
 use plan::Step;
 use std::time::Instant;
 
@@ -63,6 +64,7 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
     let mut trying: Vec<Trying> = Vec::new();
     let mut next = 0;
     let mut done = 0;
+    let is_watched = is_error_console(&run.store.api);
     while next < variants.len() || !trying.is_empty() {
         while next < variants.len() {
             let Some(worker) = idle.pop() else {
@@ -111,9 +113,14 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
         said[one.variant] = Printed { said: printed, no_answer: lost, millis: took.as_millis() as u64 };
         idle.push(one.worker);
         done += 1;
-        eprint!("\rcoil: {done} of {} {what}", variants.len());
+        // How far it is, written over and over, is for a person who waits.
+        if is_watched {
+            eprint!("\rcoil: {done} of {} {what}", variants.len());
+        }
     }
-    eprintln!();
+    if is_watched {
+        eprintln!();
+    }
     let megabytes = made.bytes as f64 / 1e6;
     run.clock.say(&format!(
         "  the caches of the copies: {} second names, {} files copied, {megabytes:.0} MB", made.linked, made.copied

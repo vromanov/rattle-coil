@@ -31,6 +31,14 @@ pub fn call(function: Function, arguments: &[usize]) -> usize {
     unsafe { function.call(arguments) }
 }
 
+/// Whether the error stream is a console, where a line can be written over. A file and a pipe are none.
+pub fn is_error_console(api: &Api) -> bool {
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    let handle = call(api.kernel.get("GetStdHandle"), &[STD_ERROR_HANDLE as usize]);
+    let mut mode = [0u32; 1];
+    call(api.kernel.get("GetConsoleMode"), &[handle, mode.as_mut_ptr() as usize]) as u32 != 0
+}
+
 /// What failed, with Windows' number for it.
 pub fn failed(what: &str) -> String {
     format!("{what} failed, Windows error {}", last_error())
