@@ -37,7 +37,7 @@ A contract in another crate names them with `ghost { from Rattle.scene.specs use
 
 **Rattle goes first.** A goal with a proof by hand is one that Rattle never tries. So write none before `trial` prints the goal as open.
 Then go from cheap to dear, and stop at the first that works: one line of `omega (facts)` or `grind (default_tactic, facts)`, a lemma that exists
-(`look`, or in a crate beside this one), a new lemma.
+(`look`, or in `specs/Lemmas.antt` of a crate beside this one), a new lemma.
 **Give Rattle your lemmas.** It uses only what stands in `default_tactic`. Put each lemma that you prove there, above the answers, and run `trial`
 again before you answer a goal by hand:
 
@@ -49,6 +49,12 @@ pub ruleset default_tactic = (auto, append-nil, append_assoc, digits.reads_on, d
 
 Measured in `rattle/words`: of 16 goals answered by hand, Rattle alone closes 4, and with the crate's 8 lemmas 11. `build` proves it so too, and the
 proofs shrink from 363 lines to 213.
+**What you prove by hand has to serve the next goal.** The answer to a goal, `f-returns`, fits this one place, and Rattle can't use it elsewhere. So take
+its general part out as a lemma about your notions, put that into the rule set, and look whether the goal and its neighbours now close by themselves.
+Keep in the rule set only lemmas without which a goal comes back.
+**A lemma can serve other crates too.** `proofs` can't be imported by them, `specs` can. Put the lemma into `specs/Lemmas.antt` (`mod Lemmas where`, and
+`pub mod Lemmas` at the top of `specs/Lib.antt`). The other crate writes `from Rattle.CRATE.specs.Lemmas use NAME` above its rule set. Tried: with a
+lemma of `buffer` the crate `words` is proved, and without it two goals stay open.
 After a change of a promise, an invariant or a lemma, a goal can close without its old proof. Take the proof out, run `trial`, and leave it out if
 the goal doesn't come back.
 
