@@ -1,0 +1,450 @@
+//! `coil trial`: asks the proved `plan` which steps check a library's trial, runs those that the proved `keep` does not
+//! let it skip, each in the sandbox with its inputs alone, and prints what `check trial` prints. Nothing here is
+//! promised.
+
+use crate::project::{self, Places};
+use crate::sandbox::Sandbox;
+use crate::sha::hex_digest;
+use crate::store::{self, Store};
+use crate::win::{Api, close, lock, program_path};
+use keep::Read;
+use plan::{Kind, Step, Tools};
+use std::io::Write;
+use std::time::Instant;
+
+/// What `check` says under each trial.
+const RESTS_ON: &str = "Rests on AnTT's cache of earlier runs. Only `build` checks from scratch";
+
+/// The longest command line that goes to a program as it is. Windows takes 32,767 characters.
+const LONGEST_LINE: usize = 30_000;
+
+#[unconfined]
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[unconfined]
+fn texts(all: &[Vec<u8>]) -> Vec<String> {
+    all.iter().map(|one| text(one)).collect()
+}
+
+/// The first `count` characters.
+#[unconfined]
+fn cut(line: &str, count: usize) -> &str {
+    line.char_indices().nth(count).map_or(line, |(end, _)| &line[..end])
+}
+
+/// The errors, and each open goal without what is known there, as `check` shows them: `judge` chooses the lines.
+#[unconfined]
+fn show(output: &str, full: bool) {
+    let lines: Vec<Vec<u8>> = output.lines().map(|line| line.as_bytes().to_vec()).collect();
+    let chosen = judge::report::choose(&lines, full);
+    let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
+        .map(|(line, _)| if full { line } else { cut(line, 400) }).collect();
+    let _ = std::io::stdout().write_all(format!("{}\n", shown.join("\n")).as_bytes());
+}
+
+/// The part of the path before its last `/`.
+#[unconfined]
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or(".", |(folder, _)| folder)
+}
+
+#[unconfined]
+fn variable(name: &str) -> Option<String> {
+    std::env::var(name).ok().map(|value| value.replace('\\', "/")).filter(|value| !value.is_empty())
+}
+
+/// One run of `coil`.
+struct Run {
+    store: Store,
+    /// Made when the first step has to run.
+    sandbox: Option<Sandbox>,
+    state: String,
+    /// The digests of the compiler and of its library, which each step's text begins with.
+    program: Vec<Vec<u8>>,
+    ran: usize,
+}
+
+impl Run {
+    #[unconfined]
+    fn log(&self, name: &str) -> String {
+        format!("{}/logs/{name}.log", self.state)
+    }
+
+    /// Makes the container, and grants it the toolchain and the store to read, and the stage to write.
+    #[unconfined]
+    fn open_sandbox(&mut self) -> Result<(), String> {
+        if self.sandbox.is_some() {
+            return Ok(());
+        }
+        let started = Instant::now();
+        let name = format!("coil-{}", &hex_digest(&self.store.api, self.state.as_bytes())?[..16]);
+        let sandbox = Sandbox::open(self.store.api, &name)?;
+        self.sandbox = Some(sandbox);
+        let log = self.log("rights");
+        let [store, stage] = [self.store.store.clone(), self.store.stage.clone()];
+        // The stage is empty now, and only what is made in it afterwards takes its rights.
+        if let Some(sandbox) = &mut self.sandbox {
+            sandbox.grant(&[store], false, &log)?;
+            sandbox.grant(&[stage], true, &log)?;
+        }
+        phase("the rights", started);
+        Ok(())
+    }
+
+    /// Lets the container read the parts of the toolchain that the step reads: the compiler's two programs, and the
+    /// folders of the logic and of the standard library that hold one of its inputs.
+    #[unconfined]
+    fn grant_toolchain(&mut self, step: &Step) -> Result<(), String> {
+        let started = Instant::now();
+        let log = self.log("rights");
+        let toolchain = self.store.toolchain.clone();
+        let mut needed = Vec::new();
+        let compiler = text(&step.words.first().cloned().unwrap_or_default());
+        needed.push(format!("{toolchain}/{compiler}"));
+        needed.push(format!("{toolchain}/{}/antt.dll", parent(&compiler)));
+        for input in &step.inputs {
+            let input = text(input);
+            let mut parts = input.split('/');
+            let folder = match (parts.next(), parts.next(), parts.next()) {
+                (Some("external"), Some("rattle+"), Some(part @ ("antt" | "logic" | "library"))) => {
+                    format!("{toolchain}/external/rattle+/{part}")
+                }
+                (Some("external"), Some("rattle+"), Some("bazel")) if input.contains("/checked") => {
+                    self.store.checked.clone()
+                }
+                (Some("external"), Some(part), _) if part != "rattle+" => format!("{toolchain}/external/{part}"),
+                _ => continue,
+            };
+            needed.push(folder);
+        }
+        if let Some(sandbox) = &mut self.sandbox {
+            let mut new: Vec<String> = Vec::new();
+            for path in needed {
+                if !sandbox.has(&path) && !new.contains(&path) && self.store.exists(&path) {
+                    new.push(path);
+                }
+            }
+            sandbox.grant(&new, false, &log)?;
+        }
+        phase("the rights on the toolchain", started);
+        Ok(())
+    }
+
+    /// The digest of each logic library's files, as the logic step reads it. The answer is whether it changed.
+    #[unconfined]
+    fn write_hashes(&mut self, tools: &Tools, to: &str) -> Result<bool, String> {
+        let files = texts(&tools.logic_files);
+        let mut listing = String::new();
+        for root in &tools.logic {
+            let root = text(root);
+            let Some((name, folder)) = root.split_once('=') else {
+                return Err(format!("a library of the logic is `name=folder`, and not `{root}`"));
+            };
+            let prefix = format!("{folder}/");
+            let mut contents = Vec::new();
+            let mut names = String::new();
+            for file in &files {
+                if let Some(rest) = file.strip_prefix(&prefix) {
+                    contents.extend_from_slice(&store::read(&self.store.place(file))?);
+                    contents.push(0);
+                    names.push(' ');
+                    names.push_str(rest);
+                }
+            }
+            let mut hashed = (contents.len() as u64).to_le_bytes().to_vec();
+            hashed.extend_from_slice(&contents);
+            let digest = hex_digest(&self.store.api, &hashed)?;
+            self.store.know(&prefix, &digest);
+            listing.push_str(&format!("{name} {digest}{names}\n"));
+        }
+        let new = self.store.write_if_new(&format!("{}/{to}", self.store.store), listing.as_bytes())?;
+        self.store.forget(to);
+        Ok(new)
+    }
+
+    /// What the step is made from, as `keep` writes it.
+    #[unconfined]
+    fn text_of(&mut self, step: &Step) -> Result<Vec<u8>, String> {
+        let mut inputs = Vec::new();
+        for input in &step.inputs {
+            let digest = self.store.digest(&text(input))?;
+            inputs.push(Read { name: input.clone(), digest: digest.into_bytes() });
+        }
+        Ok(keep::text(&self.program, &step.words, &inputs))
+    }
+
+    /// Runs the step's program in the sandbox, with the stage holding its inputs. It gives the exit code and the log.
+    #[unconfined]
+    fn start(&mut self, step: &Step, name: &str) -> Result<(u32, String), String> {
+        self.open_sandbox()?;
+        self.grant_toolchain(step)?;
+        let staged = Instant::now();
+        self.store.stage_inputs(&texts(&step.inputs))?;
+        phase("the stage", staged);
+        let stage = self.store.stage.clone();
+        let scratch = format!("{stage}/tmp");
+        self.store.remove(&scratch)?;
+        store::write(&format!("{scratch}/unused"), b"")?;
+        for output in &step.outputs {
+            let folder = format!("{stage}/{}", parent(&text(output)));
+            std::fs::create_dir_all(&folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+        }
+        let mut words = texts(&step.words);
+        let Some(first) = words.first().cloned() else {
+            return Err(format!("the step {name} has no words"));
+        };
+        if crate::sandbox::command_line(&words).chars().count() > LONGEST_LINE {
+            let file = format!("{}\n", words[1..].join("\n"));
+            store::write(&format!("{scratch}/words"), file.as_bytes())?;
+            words = vec![first.clone(), String::from("@tmp/words")];
+        }
+        let program = format!("{}/{first}", self.store.toolchain);
+        let log = self.log(name);
+        let Some(sandbox) = &self.sandbox else {
+            return Err(String::from("there is no sandbox"));
+        };
+        let ran = Instant::now();
+        let code = sandbox.run(&program, &words, &stage, &scratch, &log)?;
+        phase("the program", ran);
+        let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
+        self.ran += 1;
+        Ok((code, said))
+    }
+
+    /// Runs a step that writes files, unless they are those of this text. `Err` has what it printed.
+    #[unconfined]
+    fn make(&mut self, step: &Step, name: &str) -> Result<Result<(), (u32, String)>, String> {
+        let outputs = texts(&step.outputs);
+        let Some(first) = outputs.first() else {
+            return Ok(Ok(()));
+        };
+        let kept = format!("{}/kept/{first}", self.state);
+        let now = self.text_of(step)?;
+        // A step's cache of AnTT is no output that anything reads: only a trial's is kept.
+        let wanted: Vec<&String> = outputs.iter().filter(|output| !output.ends_with(".cache")).collect();
+        let made = wanted.iter().all(|output| self.store.exists(&self.store.home(output)));
+        if made && self.store.exists(&kept) && !keep::has_to_run(&store::read(&kept)?, &now) {
+            return Ok(Ok(()));
+        }
+        // What the step wrote last isn't what its inputs give now, and a step that fails must leave no sign of it.
+        self.store.remove(&kept)?;
+        let (code, said) = self.start(step, name)?;
+        if code != 0 {
+            return Ok(Err((code, said)));
+        }
+        for output in wanted {
+            self.store.keep_output(output).map_err(|error| format!("{name} ended well and wrote no {output}: {error}"))?;
+        }
+        store::write(&kept, &now)?;
+        Ok(Ok(()))
+    }
+
+    /// The trial's step. A trial that passes writes nothing but its cache, and what it printed is what is kept.
+    #[unconfined]
+    fn check(&mut self, step: &Step, name: &str) -> Result<(u32, String), String> {
+        let outputs = texts(&step.outputs);
+        let [theorem, cache] = outputs.as_slice() else {
+            return Err(String::from("a trial's step has no output and cache"));
+        };
+        let kept = format!("{}/kept/{theorem}", self.state);
+        let said_before = format!("{}/said/{theorem}", self.state);
+        let now = self.text_of(step)?;
+        if self.store.exists(&kept) && self.store.exists(&said_before)
+            && !keep::has_to_run(&store::read(&kept)?, &now)
+        {
+            return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
+        }
+        self.store.remove(&kept)?;
+        let stored_cache = format!("{}/{cache}", self.store.store);
+        let staged_cache = format!("{}/{cache}", self.store.stage);
+        // The cache is a folder, which the step may change: it goes into the stage, and comes back after the step.
+        self.open_sandbox()?;
+        self.store.remove(&staged_cache)?;
+        if self.store.exists(&stored_cache) {
+            self.store.move_file(&stored_cache, &staged_cache)?;
+        }
+        self.store.remove(&format!("{}/{theorem}", self.store.stage))?;
+        let (code, mut said) = self.start(step, name)?;
+        if self.store.exists(&staged_cache) {
+            self.store.move_file(&staged_cache, &stored_cache)?;
+        }
+        if code == 0 && self.store.exists(&format!("{}/{theorem}", self.store.stage)) {
+            said.push_str(&format!("{name} has no tests to prove.\n"));
+        } else if code == 0 {
+            said.push_str(&format!(
+                "{name} passes its trial. Only a build checks the rest, and gives a verdict.\n"
+            ));
+            store::write(&said_before, said.as_bytes())?;
+            store::write(&kept, &now)?;
+        }
+        Ok((code, said))
+    }
+}
+
+/// Copies the project's sources into the store, where the steps read them, and deletes those that are gone.
+#[unconfined]
+fn mirror(store: &mut Store, places: &Places, libraries: &[plan::Library]) -> Result<(), String> {
+    for library in libraries {
+        let folder = text(&library.folder);
+        if !folder.starts_with("crates/") {
+            continue;
+        }
+        let real = places.real(&folder);
+        let mut files = texts(&library.sources);
+        files.extend(texts(&library.specs));
+        files.extend(texts(&library.proofs));
+        for file in &files {
+            store.write_if_new(&format!("{}/{folder}/{file}", store.store), &store::read(&format!("{real}/{file}"))?)?;
+        }
+        for part in ["src", "specs", "lemmas", "proofs"] {
+            let here = format!("{}/{folder}", store.store);
+            for file in crate::rules::files(&here, part, "")? {
+                if !files.contains(&file) {
+                    store.remove(&format!("{here}/{file}"))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The steps in the order of the plan. The answer is whether the trial passes.
+#[unconfined]
+fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String], full: bool) -> Result<bool, String> {
+    let mut logic_changed = false;
+    for step in &plan.steps {
+        let library = step.library.and_then(|number| names.get(number)).map_or("logic", |name| name.as_str());
+        let started = Instant::now();
+        let before = run.ran;
+        match step.kind {
+            Kind::Hashes => {
+                let hashing = Instant::now();
+                let outputs = texts(&step.outputs);
+                let Some(to) = outputs.first() else {
+                    return Err(String::from("the step of the logic's digests has no output"));
+                };
+                logic_changed = run.write_hashes(tools, to)?;
+                phase("the logic's digests", hashing);
+            }
+            Kind::Trial => {
+                if logic_changed {
+                    // A step with an axiom refuses its own file of a module that the logic has now.
+                    for output in texts(&step.outputs) {
+                        run.store.remove(&format!("{}/{output}", run.store.store))?;
+                    }
+                }
+                let (code, said) = run.check(step, library)?;
+                progress(run, before, library, "trial", started);
+                show(&said, full);
+                println!("{RESTS_ON}");
+                return Ok(code == 0 && said.contains("passes its trial"));
+            }
+            _ => {
+                let name = format!("{library}.{}", crate::kind_name(&step.kind));
+                if let Err((code, said)) = run.make(step, &name)? {
+                    // A step of a library below failed: its errors are the answer. Without a message the program was
+                    // ended, by the cap on memory above all, which says nothing of the library.
+                    show(&said, full);
+                    println!("{RESTS_ON}");
+                    if said.trim().is_empty() {
+                        return Err(format!("{name} ended with code {code:#x} and no message: that is no answer"));
+                    }
+                    return Ok(false);
+                }
+                progress(run, before, library, crate::kind_name(&step.kind), started);
+            }
+        }
+    }
+    Err(String::from("the plan has no step of a trial"))
+}
+
+/// With `COIL_TIMES` set, says on the error stream what a part of the work took.
+#[unconfined]
+fn phase(what: &str, started: Instant) {
+    if variable("COIL_TIMES").is_some() {
+        eprintln!("coil:   {what}: {:.2} s", started.elapsed().as_secs_f64());
+    }
+}
+
+/// With `COIL_TIMES` set, says on the error stream what each step that ran took.
+#[unconfined]
+fn progress(run: &Run, before: usize, library: &str, kind: &str, started: Instant) {
+    if run.ran > before && variable("COIL_TIMES").is_some() {
+        eprintln!("coil: {library}.{kind} took {:.1} s", started.elapsed().as_secs_f64());
+    }
+}
+
+/// The trial of the library in this folder. The libraries that it depends on as `//crates/NAME` stand beside it.
+#[unconfined]
+pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
+    let api = Api::open()?;
+    let folder = std::path::absolute(folder).map_err(|error| format!("{folder}: {error}"))?;
+    let folder = folder.to_string_lossy().replace('\\', "/");
+    let folder = folder.trim_end_matches('/');
+    let Some((project_folder, name)) = folder.rsplit_once('/') else {
+        return Err(format!("{folder} is no folder of a library"));
+    };
+    let toolchain_folder = match variable("COIL_TOOLCHAIN") {
+        Some(folder) => folder,
+        None => {
+            let exe = program_path(&api)?.replace('\\', "/");
+            format!("{}/toolchain", parent(parent(&exe)))
+        }
+    };
+    let state = match variable("COIL_STATE") {
+        Some(state) => state,
+        None => {
+            let local = variable("LOCALAPPDATA").ok_or_else(|| String::from("LOCALAPPDATA isn't set"))?;
+            format!("{local}/coil/{}", &hex_digest(&api, project_folder.as_bytes())?[..16])
+        }
+    };
+    std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
+    let held = lock(&api, &format!("{state}/lock"))?;
+    let begun = Instant::now();
+
+    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+    let places = Places { project: String::from(project_folder), toolchain: toolchain_folder.clone() };
+    let libraries = project::libraries(&[format!("crates/{name}")], "", &toolchain, &places, false)?;
+    let processors = "8";
+    let tools = project::tools(&toolchain, "", processors, &places)?;
+    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
+    // The folder that was named comes first among the libraries.
+    let planned = plan::trial(&libraries, &tools, 0).map_err(|error| crate::refusal(&error, &names))?;
+
+    phase("reading the project and planning", begun);
+    let begun = Instant::now();
+    let mut kept_files = Store::new(api, &toolchain_folder, &state, texts(&tools.logic_files))?;
+    mirror(&mut kept_files, &places, &libraries)?;
+    phase("the store", begun);
+    let compiler = text(&tools.rattle);
+    let program = vec![
+        kept_files.digest(&compiler)?.into_bytes(),
+        kept_files.digest(&format!("{}/antt.dll", parent(&compiler)))?.into_bytes(),
+    ];
+    let mut run = Run { store: kept_files, sandbox: None, state: state.clone(), program, ran: 0 };
+    let done = steps(&mut run, &tools, &planned, &names, full);
+
+    // The stage goes, and what was granted is taken back, whatever came of the steps. The stage goes first: taking the
+    // rights back would else change the rights of the files that it links.
+    let ending = Instant::now();
+    let emptied = run.store.empty_stage();
+    let saved = run.store.save();
+    let log = run.log("rights");
+    let closed = match run.sandbox.take() {
+        Some(mut sandbox) => {
+            // Its rights went with it.
+            sandbox.gone(&run.store.stage);
+            sandbox.close(&log)
+        }
+        None => Ok(()),
+    };
+    phase("taking back", ending);
+    close(&api, held);
+    let passes = done?;
+    closed?;
+    emptied?;
+    saved?;
+    Ok(passes)
+}

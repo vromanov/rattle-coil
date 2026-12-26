@@ -81,7 +81,7 @@ def main() -> int:
         for name in names:
             meaning, old, new, command = MUTATIONS[name]
             tree = work / name
-            for part in ("plan", "coil"):
+            for part in ("plan", "keep", "coil"):
                 shutil.copytree(PROJECT / part, tree / part)
             shutil.copy(PROJECT / "build.sh", tree)
             source = tree / "plan" / "src" / "make.rt"

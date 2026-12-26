@@ -1,0 +1,288 @@
+//! Where the files of a run are: the toolchain, the store that keeps the project's sources and the outputs of the
+//! steps between runs, and the stage, which holds for each step the files that it declares and nothing else, each under
+//! a second name. A folder that a step declares, of the logic or of its check, is read where it is, so that the step's
+//! words name it by its full path. Nothing here is promised.
+
+use crate::sha::hex_digest;
+use crate::win::{Api, IS_FOLDER, IS_LINK, case_sensitive, delete_file, delete_folder, hard_link, stat};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+
+#[unconfined]
+pub fn read(path: &str) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|error| format!("{path} can't be read: {error}"))
+}
+
+/// The folder of the file, made if it isn't there.
+#[unconfined]
+fn folder_for(path: &str) -> Result<(), String> {
+    match path.rsplit_once('/') {
+        Some((folder, _)) => fs::create_dir_all(folder).map_err(|error| format!("{folder} can't be made: {error}")),
+        None => Ok(()),
+    }
+}
+
+#[unconfined]
+pub fn write(path: &str, data: &[u8]) -> Result<(), String> {
+    folder_for(path)?;
+    fs::write(path, data).map_err(|error| format!("{path} can't be written: {error}"))
+}
+
+/// The toolchain, the store and the stage, and the digests that were asked for.
+pub struct Store {
+    pub api: Api,
+    pub toolchain: String,
+    pub store: String,
+    /// The check of the logic, apart from the store: its thousands of files would make each grant of the store slow.
+    pub checked: String,
+    pub stage: String,
+    /// The file that keeps the digests of the store's files between runs.
+    cache: String,
+    /// Every file of the logic, as the plan names it.
+    logic: Vec<String>,
+    digests: BTreeMap<String, String>,
+    /// Of a file of the store: its size, the time of its last write, and its digest then.
+    hashed: BTreeMap<String, (u64, u64, String)>,
+    /// The files that the stage has of the inputs.
+    linked: BTreeSet<String>,
+}
+
+impl Store {
+    #[unconfined]
+    pub fn new(api: Api, toolchain: &str, state: &str, logic: Vec<String>) -> Result<Store, String> {
+        let mut store = Store {
+            api,
+            toolchain: String::from(toolchain),
+            store: format!("{state}/store"),
+            checked: format!("{state}/checked"),
+            stage: format!("{state}/stage"),
+            cache: format!("{state}/digests"),
+            logic,
+            digests: BTreeMap::new(),
+            hashed: BTreeMap::new(),
+            linked: BTreeSet::new(),
+        };
+        store.folder(&store.store)?;
+        store.folder(&store.checked)?;
+        // A run that was stopped leaves its stage.
+        store.remove(&store.stage)?;
+        store.folder(&store.stage)?;
+        if store.exists(&store.cache) {
+            let text = String::from_utf8_lossy(&read(&store.cache)?).into_owned();
+            for line in text.lines() {
+                let fields: Vec<&str> = line.splitn(4, ' ').collect();
+                if let [size, written, digest, name] = fields.as_slice() {
+                    if let (Ok(size), Ok(written)) = (size.parse::<u64>(), written.parse::<u64>()) {
+                        store.hashed.insert(String::from(*name), (size, written, String::from(*digest)));
+                    }
+                }
+            }
+        }
+        Ok(store)
+    }
+
+    /// Writes down the digests for the next run.
+    #[unconfined]
+    pub fn save(&self) -> Result<(), String> {
+        let mut lines = String::new();
+        for (name, (size, written, digest)) in &self.hashed {
+            lines.push_str(&format!("{size} {written} {digest} {name}\n"));
+        }
+        write(&self.cache, lines.as_bytes())
+    }
+
+    #[unconfined]
+    pub fn exists(&self, path: &str) -> bool {
+        stat(&self.api, path).is_some()
+    }
+
+    #[unconfined]
+    fn is_folder(&self, path: &str) -> bool {
+        stat(&self.api, path).is_some_and(|(attributes, _, _)| attributes & IS_FOLDER != 0)
+    }
+
+    /// Makes the folder, and a new one tells names apart by their case.
+    #[unconfined]
+    fn folder(&self, path: &str) -> Result<(), String> {
+        if !self.exists(path) {
+            fs::create_dir_all(path).map_err(|error| format!("{path} can't be made: {error}"))?;
+            case_sensitive(&self.api, path)?;
+        }
+        Ok(())
+    }
+
+    /// Deletes the file or the folder with all in it, if it is there. Of a junction only the junction goes.
+    #[unconfined]
+    pub fn remove(&self, path: &str) -> Result<(), String> {
+        // The paths that are still to go, each folder again after what is in it.
+        let mut waiting: Vec<(String, bool)> = vec![(String::from(path), false)];
+        while let Some((path, emptied)) = waiting.pop() {
+            if emptied {
+                delete_folder(&self.api, &path)?;
+                continue;
+            }
+            let Some((attributes, _, _)) = stat(&self.api, &path) else {
+                continue;
+            };
+            if attributes & IS_LINK != 0 {
+                delete_folder(&self.api, &path)?;
+            } else if attributes & IS_FOLDER == 0 {
+                delete_file(&self.api, &path)?;
+            } else {
+                waiting.push((path.clone(), true));
+                for entry in fs::read_dir(&path).map_err(|error| format!("{path} can't be listed: {error}"))? {
+                    let entry = entry.map_err(|error| format!("{path} can't be listed: {error}"))?;
+                    waiting.push((format!("{path}/{}", entry.file_name().to_string_lossy()), false));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the file only if it has something else now.
+    #[unconfined]
+    pub fn write_if_new(&self, path: &str, data: &[u8]) -> Result<bool, String> {
+        if self.exists(path) && read(path)? == data {
+            return Ok(false);
+        }
+        write(path, data)?;
+        Ok(true)
+    }
+
+    #[unconfined]
+    pub fn move_file(&self, from: &str, to: &str) -> Result<(), String> {
+        folder_for(to)?;
+        self.remove(to)?;
+        fs::rename(from, to).map_err(|error| format!("{from} can't be moved to {to}: {error}"))
+    }
+
+    /// Where a step's output of this name is kept.
+    #[unconfined]
+    pub fn home(&self, name: &str) -> String {
+        if name.starts_with("external/rattle+/bazel/checked") {
+            format!("{}/{name}", self.checked)
+        } else {
+            format!("{}/{name}", self.store)
+        }
+    }
+
+    /// Where the file of this name is: at home if a step or the project put it there, else in the toolchain.
+    #[unconfined]
+    pub fn place(&self, name: &str) -> String {
+        let stored = self.home(name);
+        if self.exists(&stored) { stored } else { format!("{}/{name}", self.toolchain) }
+    }
+
+    /// The digest of a file, or of a folder's names and files. A file of the store that has the size and the time of
+    /// its last write that it had when it was hashed is not read again.
+    #[unconfined]
+    pub fn digest(&mut self, name: &str) -> Result<String, String> {
+        if let Some(known) = self.digests.get(name) {
+            return Ok(known.clone());
+        }
+        let digest = if name.ends_with('/') || self.is_folder(&self.place(name)) {
+            let mut listing = String::new();
+            for file in self.files_in(name)? {
+                let digest = self.file_digest(&file)?;
+                listing.push_str(&format!("{file} {digest}\n"));
+            }
+            hex_digest(&self.api, listing.as_bytes())?
+        } else {
+            self.file_digest(name)?
+        };
+        self.digests.insert(String::from(name), digest.clone());
+        Ok(digest)
+    }
+
+    #[unconfined]
+    fn file_digest(&mut self, name: &str) -> Result<String, String> {
+        let place = self.place(name);
+        let Some((_, size, written)) = stat(&self.api, &place) else {
+            return Err(format!("{place} isn't there"));
+        };
+        let stored = !place.starts_with(&self.toolchain);
+        if stored {
+            if let Some((then_size, then_written, digest)) = self.hashed.get(name) {
+                if *then_size == size && *then_written == written {
+                    return Ok(digest.clone());
+                }
+            }
+        }
+        let digest = hex_digest(&self.api, &read(&place)?)?;
+        if stored {
+            self.hashed.insert(String::from(name), (size, written, digest.clone()));
+        }
+        Ok(digest)
+    }
+
+    /// Says what a folder of the logic holds, where that was hashed already.
+    #[unconfined]
+    pub fn know(&mut self, name: &str, digest: &str) {
+        self.digests.insert(String::from(name), String::from(digest));
+    }
+
+    /// A step wrote the file anew.
+    #[unconfined]
+    pub fn forget(&mut self, name: &str) {
+        self.digests.remove(name);
+        self.hashed.remove(name);
+    }
+
+    /// The files of an input that is a folder: of the logic's, those that the plan knows, and of one that a step
+    /// wrote, all.
+    #[unconfined]
+    fn files_in(&self, name: &str) -> Result<Vec<String>, String> {
+        if name.ends_with('/') {
+            return Ok(self.logic.iter().filter(|file| file.starts_with(name)).cloned().collect());
+        }
+        let found = crate::rules::files(&self.place(name), ".", "")?;
+        Ok(found.iter().map(|file| format!("{name}/{}", &file[2..])).collect())
+    }
+
+    /// Makes the stage hold the files among these inputs, and no other that an earlier step had.
+    #[unconfined]
+    pub fn stage_inputs(&mut self, inputs: &[String]) -> Result<(), String> {
+        let mut files = BTreeSet::new();
+        for input in inputs {
+            if input.ends_with('/') || self.is_folder(&self.place(input)) {
+                for file in self.files_in(input)? {
+                    files.insert(file);
+                }
+            } else {
+                files.insert(input.clone());
+            }
+        }
+        let old: Vec<String> = self.linked.iter().filter(|name| !files.contains(*name)).cloned().collect();
+        for name in old {
+            delete_file(&self.api, &format!("{}/{name}", self.stage))?;
+            self.linked.remove(&name);
+        }
+        let mut made = BTreeSet::new();
+        for name in &files {
+            if !self.linked.contains(name) {
+                let new = format!("{}/{name}", self.stage);
+                let folder = String::from(new.rsplit_once('/').map_or("", |(folder, _)| folder));
+                if !made.contains(&folder) {
+                    folder_for(&new)?;
+                    made.insert(folder);
+                }
+                hard_link(&self.api, &new, &self.place(name))?;
+                self.linked.insert(name.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes the file or folder out of the stage, where a step wrote it, to where it is kept.
+    #[unconfined]
+    pub fn keep_output(&mut self, name: &str) -> Result<(), String> {
+        self.forget(name);
+        self.move_file(&format!("{}/{name}", self.stage), &self.home(name))
+    }
+
+    #[unconfined]
+    pub fn empty_stage(&mut self) -> Result<(), String> {
+        self.linked.clear();
+        self.remove(&self.stage)
+    }
+}

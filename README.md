@@ -1,36 +1,61 @@
 # Coil
 
-`coil` is to check Rattle libraries on Windows, without WSL and without Bazel.
+`coil` checks Rattle libraries on Windows, without WSL and without Bazel.
 
-**State: only `coil plan` exists.** It prints the steps that check the libraries of a project. `coil trial|build|bugs`
-come next; nothing starts a checking step yet.
+**State: `coil trial` and `coil plan` work.** `coil build` and `coil bugs` come next.
 
 ## Use
 
 ```
-coil plan TOOLCHAIN PREFIX THREADS FOLDER...
+coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
+coil plan TOOLCHAIN PREFIX THREADS FOLDER...    # the steps that `check build` needs, printed
+coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER # the steps of a trial, printed
 ```
 
-| Word | Meaning |
+`coil trial` ends with 0 if the library passes, with 1 if it doesn't, and with 2 if `coil` can't tell. A passing trial is
+no verdict: only a build checks the rest.
+
+| Name | Meaning |
 |---|---|
+| `FOLDER` | a library's folder below the current one, such as `crates/map`. Those that it depends on are found |
 | `TOOLCHAIN` | a file that names the compiler and its logic, such as `tests/toolchain.txt` |
 | `PREFIX` | put before each path that a step writes, such as `out/` |
 | `THREADS` | threads of a proving step |
-| `FOLDER` | a library's folder below the current one, such as `crates/map`. Those that it depends on are found |
+| `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` beside the folder of `coil.exe`. `tests/toolchain.sh FOLDER` lays one out |
+| `COIL_STATE` | the folder that keeps outputs and AnTT's cache. Without it: `%LOCALAPPDATA%\coil\<hash of the project folder>` |
+| `COIL_TIMES` | set it, and each phase and step prints its seconds |
 
-For each step it prints `step KIND LIBRARY`, then its words (`w`), inputs (`i`) and outputs (`o`).
+The first trial after a new compiler also proves the standard library. That takes a few minutes, once.
 
 ## Parts
 
 | Folder | What | Proofs |
 |---|---|---|
-| `plan/` | the order of the libraries, a circle with its names, the steps, and a check of the finished list | proved |
-| `coil/` | reads `BUILD.bazel` and folders, prints | none |
+| `plan/` | the order of the libraries, a circle with its names, the steps, and checks of the finished list | proved |
+| `keep/` | whether a step has to run, and the text that a step is known by | proved |
+| `coil/` | reads files, asks Windows for digests and a sandbox, runs the steps, prints | none |
 
-What `plan` promises of every list that it gives out: each input is a source or an output of an earlier step, no file
-is written twice, the libraries come each after those below it, and there are at most `6 * libraries + 4` steps. The
-promises don't say that the words or the list of inputs are the ones the compiler needs: `tests/words.sh` compares
-them with Bazel's.
+What `plan` promises of each list of steps that it gives out:
+
+- each input is a source or an output of an earlier step, and no file is written twice,
+- the libraries come each after those below it, and the number of steps has a bound,
+- **nothing is forgotten:** each library has its steps, and the theorem step has each file of the sources, specs and
+  proofs, and what the steps of the libraries below made and it needs.
+
+What `keep` promises: a step is skipped only if the program's digests, all words, and the name and digest of each input
+are the same as when its outputs were made. Two different steps never have the same text.
+
+No promise says that the words are the ones the compiler needs: `tests/words.sh` compares them with Bazel's.
+
+## The sandbox
+
+A step's program runs in an AppContainer without network, with at most 8 processors and 14 GB, in a stage folder. The
+stage holds hard links to the step's declared inputs and nothing else, so a step that reads anything else by the names
+of its words fails at once. If `coil` ends, the job ends its programs. The rights of the container are granted once for a
+run and taken back at its end. If `coil` is killed, they stay until a later run with the same state takes them back.
+
+The paths in the stage are relative on purpose: with full paths or junctions for the logic, AnTT stops with "the file of
+`X` has changed since this step began".
 
 ## Build and test
 
@@ -40,10 +65,13 @@ In Git Bash:
 MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -u root -- bash tmp/rattle-win/build.sh   # out/coil.exe
 ~/.claude/skills/rattle/scripts/check build tmp/rattle-win/plan                       # the proofs
 ~/.claude/skills/rattle/scripts/check bugs  tmp/rattle-win/plan                       # the deliberate bugs
-tests/words.sh C:/some/work/folder                                                                          # Bazel's words, 4 min
+tests/words.sh C:/some/work/folder                                             # Bazel's words, 4 min
+py -I tests/forgets.py C:/some/new/folder C:/some/work/folder/root             # a forgetful builder is refused, 4 min
 ```
 
-## Where `coil plan` differs from Bazel
+`keep/` is checked as `plan/` is.
+
+## Where `coil` differs from Bazel
 
 - Code for the linker, lists of tests and the copy of an executable are left out: they check nothing.
 - Bazel declares more actions that no step reads, so a build never runs them: a program's contracts and interface, and

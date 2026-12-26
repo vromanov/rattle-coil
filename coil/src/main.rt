@@ -1,6 +1,7 @@
 //! `coil`: checks Rattle libraries on Windows. The part that reads files and prints. What it decides about the
 //! steps is in the proved library `plan`.
 //!
+//! trial FOLDER [--full]                     checks the library of this folder, as `check trial` does.
 //! plan TOOLCHAIN PREFIX THREADS FOLDER...   prints the steps that check the libraries of these folders. PREFIX is put
 //!                                           before each path that a step writes. Every crate's tests are proved, as
 //!                                           Bazel does.
@@ -11,12 +12,17 @@
 
 mod project;
 mod rules;
+mod sandbox;
+mod sha;
+mod store;
+mod trial;
+mod win;
 
 use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 #[unconfined]
 fn text(bytes: &[u8]) -> String {
@@ -80,8 +86,9 @@ fn refusal(error: &Error, names: &[String]) -> String {
 #[unconfined]
 fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String], trial: bool) -> Result<(), String> {
     let toolchain = project::toolchain(toolchain)?;
-    let libraries = project::libraries(folders, prefix, &toolchain, !trial)?;
-    let tools = project::tools(&toolchain, prefix, threads)?;
+    let places = project::Places { project: String::new(), toolchain: String::new() };
+    let libraries = project::libraries(folders, prefix, &toolchain, &places, !trial)?;
+    let tools = project::tools(&toolchain, prefix, threads, &places)?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
     // The folders that were named come first among the libraries.
     let planned = if trial { plan::trial(&libraries, &tools, 0) } else { plan::plan(&libraries, &tools) };
@@ -94,6 +101,16 @@ fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String], t
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let done = match words.as_slice() {
+        [command, folder, rest @ ..] if command == "trial" && rest.iter().all(|word| word == "--full") => {
+            return match trial::trial(folder, !rest.is_empty()) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::from(1),
+                Err(problem) => {
+                    eprintln!("coil: {problem}");
+                    ExitCode::from(2)
+                }
+            };
+        }
         [command, toolchain, prefix, threads, folders @ ..] if command == "plan" && !folders.is_empty() => {
             show_plan(toolchain, prefix, threads, folders, false)
         }

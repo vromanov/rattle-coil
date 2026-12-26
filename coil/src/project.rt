@@ -1,7 +1,7 @@
 //! Reads a project's libraries from its folders, as their rules declare them. Nothing here is promised.
 //!
-//! A library's folder is a path from the folder that the program runs in: `crates/NAME`, or one of the standard library
-//! in the folder that the toolchain names.
+//! A library's folder is a name such as `crates/NAME`, or one of the standard library in the folder that the toolchain
+//! names. `Places` says where each is read from.
 
 use crate::rules::{self, Rule};
 use plan::{Library, Tools};
@@ -19,6 +19,26 @@ pub struct Toolchain {
     /// `name=folder` of each library of the logic, and of the logic of a verdict.
     pub logic: Vec<String>,
     pub linux_logic: Vec<String>,
+}
+
+/// Where the folders are read from: the project's libraries from the folder that holds them, and all else from the
+/// toolchain. With neither, each is read from the folder that the program runs in.
+pub struct Places {
+    pub project: String,
+    pub toolchain: String,
+}
+
+impl Places {
+    #[unconfined]
+    pub fn real(&self, folder: &str) -> String {
+        if self.toolchain.is_empty() {
+            String::from(folder)
+        } else if let Some(rest) = folder.strip_prefix("crates/") {
+            format!("{}/{rest}", self.project)
+        } else {
+            format!("{}/{folder}", self.toolchain)
+        }
+    }
 }
 
 /// Reads the file that names the compiler and its logic: a line for each, its key, a blank and its value.
@@ -92,14 +112,15 @@ fn dependencies(rule: &Rule, tools: &Toolchain) -> Result<Vec<String>, String> {
 }
 
 #[unconfined]
-fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools: &Toolchain, every_test: bool) -> Result<Library, String> {
+fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools: &Toolchain, places: &Places, every_test: bool) -> Result<Library, String> {
     let standard = folder.starts_with(&format!("{}/", tools.library));
-    let sources = rules::files(folder, "src", "")?;
-    let mut specs = rules::files(folder, "specs", ".antt")?;
+    let real = places.real(folder);
+    let sources = rules::files(&real, "src", "")?;
+    let mut specs = rules::files(&real, "specs", ".antt")?;
     // Bazel sorts both folders as one list, and `lemmas` comes first.
-    let mut lemmas = rules::files(folder, "lemmas", ".antt")?;
+    let mut lemmas = rules::files(&real, "lemmas", ".antt")?;
     lemmas.append(&mut specs);
-    let mut proofs = rules::files(folder, "proofs", ".antt")?;
+    let mut proofs = rules::files(&real, "proofs", ".antt")?;
     // The standard library's rules don't list their tests' files apart.
     proofs.sort();
     let root = if rule.program { "src/main.rt" } else { "src/lib.rt" };
@@ -111,7 +132,7 @@ fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools
     let mut tests = every_test;
     for file in &sources {
         if !tests {
-            let text = fs::read_to_string(format!("{folder}/{file}")).unwrap_or_default();
+            let text = fs::read_to_string(format!("{real}/{file}")).unwrap_or_default();
             tests = text.contains("#[test]") || text.contains("cfg(test)") || text.contains("not(test)");
         }
     }
@@ -136,7 +157,7 @@ fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools
 
 /// The libraries of the folders and of all that they depend on. `every_test`: prove every crate's tests, as Bazel does.
 #[unconfined]
-pub fn libraries(folders: &[String], prefix: &str, tools: &Toolchain, every_test: bool) -> Result<Vec<Library>, String> {
+pub fn libraries(folders: &[String], prefix: &str, tools: &Toolchain, places: &Places, every_test: bool) -> Result<Vec<Library>, String> {
     let mut known: Vec<String> = Vec::new();
     for folder in folders {
         if !known.contains(folder) {
@@ -146,7 +167,7 @@ pub fn libraries(folders: &[String], prefix: &str, tools: &Toolchain, every_test
     let mut rules_of = Vec::new();
     let mut next = 0;
     while next < known.len() {
-        let rule = rules::rule(&format!("{}/BUILD.bazel", known[next]))?;
+        let rule = rules::rule(&format!("{}/BUILD.bazel", places.real(&known[next])))?;
         for folder in dependencies(&rule, tools)? {
             if !known.contains(&folder) {
                 known.push(folder);
@@ -164,20 +185,20 @@ pub fn libraries(folders: &[String], prefix: &str, tools: &Toolchain, every_test
                 deps.push(number);
             }
         }
-        libraries.push(read_library(folder, rule, deps, prefix, tools, every_test)?);
+        libraries.push(read_library(folder, rule, deps, prefix, tools, places, every_test)?);
     }
     Ok(libraries)
 }
 
 /// The sources of the logic below each of the folders, in the order of the folders.
 #[unconfined]
-fn logic_files(roots: &[String]) -> Result<Vec<String>, String> {
+fn logic_files(roots: &[String], places: &Places) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     for root in roots {
         let Some((_, folder)) = root.split_once('=') else {
             return Err(format!("a library of the logic is `name=folder`, and not `{root}`"));
         };
-        for file in rules::files(folder, ".", ".antt")? {
+        for file in rules::files(&places.real(folder), ".", ".antt")? {
             found.push(format!("{folder}/{}", &file[2..]));
         }
     }
@@ -185,7 +206,7 @@ fn logic_files(roots: &[String]) -> Result<Vec<String>, String> {
 }
 
 #[unconfined]
-pub fn tools(toolchain: &Toolchain, prefix: &str, threads: &str) -> Result<Tools, String> {
+pub fn tools(toolchain: &Toolchain, prefix: &str, threads: &str, places: &Places) -> Result<Tools, String> {
     let added: Vec<String> = toolchain.linux_logic.iter().filter(|root| !toolchain.logic.contains(root)).cloned().collect();
     let place = |path: &str| bytes(&format!("{prefix}{path}"));
     Ok(Tools {
@@ -196,8 +217,8 @@ pub fn tools(toolchain: &Toolchain, prefix: &str, threads: &str) -> Result<Tools
         linux_checked: place(&toolchain.linux_checked),
         logic: all_bytes(&toolchain.logic),
         linux_logic: all_bytes(&toolchain.linux_logic),
-        logic_files: all_bytes(&logic_files(&toolchain.logic)?),
-        linux_files: all_bytes(&logic_files(&added)?),
+        logic_files: all_bytes(&logic_files(&toolchain.logic, places)?),
+        linux_files: all_bytes(&logic_files(&added, places)?),
         threads: bytes(threads),
     })
 }

@@ -1,0 +1,25 @@
+//! SHA-256, from Windows.
+
+use crate::win::{Api, call};
+
+/// The digest of the bytes, in hex.
+#[unconfined]
+pub fn hex_digest(api: &Api, data: &[u8]) -> Result<String, String> {
+    if data.len() >= u32::MAX as usize {
+        return Err(String::from("a file of 4 GB or more can't be hashed"));
+    }
+    let mut digest: [u8; 32] = [0; 32];
+    // BCRYPT_SHA256_ALG_HANDLE
+    let status = call(
+        api.bcrypt.get("BCryptHash"),
+        &[0x41, 0, 0, data.as_ptr() as usize, data.len(), digest.as_mut_ptr() as usize, 32],
+    );
+    if status as u32 != 0 {
+        return Err(format!("BCryptHash failed with status {:#x}", status as u32));
+    }
+    let mut hex = String::new();
+    for byte in digest {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    Ok(hex)
+}

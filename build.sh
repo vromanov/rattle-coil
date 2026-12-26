@@ -11,11 +11,15 @@ OUT=${OUT:-$PROJECT/out}
 WORK=$(mktemp -d /var/tmp/coil-build.XXXXXX)
 trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/job" "$WORK/out"
-cp -r "$PROJECT"/{plan,coil} "$WORK/job/"
+cp -r "$PROJECT"/{plan,keep,coil} "$WORK/job/"
+# The judge of `check`, which chooses the lines of an answer: the same one, so that the answer is the same.
+cp -r "${JUDGE:-~/.claude/skills/rattle/tool/judge}" "$WORK/job/judge"
 
 # for_target FILE: names the target in a crate's root. Only the copy gets it.
 for_target() { sed -i -e '1i #![targets("x86_64-windows")]' -e '/^#!\[targets/d' "$1"; }
 for_target "$WORK/job/plan/src/lib.rt"
+for_target "$WORK/job/keep/src/lib.rt"
+for_target "$WORK/job/judge/src/lib.rt"
 for_target "$WORK/job/coil/src/main.rt"
 
 cat >"$WORK/job/run.sh" <<'EOF'
@@ -23,8 +27,9 @@ set -e
 libraries=()
 for crate in core os access global alloc heap std; do libraries+=("$crate=/kit/lib/$crate.rti"); done
 /kit/rattle build --unproved -O3 --target x86_64-windows --crate-name coil --output /out/coil.exe \
-  --library-crates core,os,access,global,alloc,heap,std,plan,windows "${libraries[@]}" \
-  plan=/job/plan/src/lib.rt,core,std windows=/kit/windows/src/lib.rt,core,std coil=/job/coil/src/main.rt,core,std,plan,windows
+  --library-crates core,os,access,global,alloc,heap,std,plan,keep,judge,windows "${libraries[@]}" \
+  plan=/job/plan/src/lib.rt,core,std keep=/job/keep/src/lib.rt,core,std judge=/job/judge/src/lib.rt,core,std \
+  windows=/kit/windows/src/lib.rt,core,std coil=/job/coil/src/main.rt,core,std,plan,keep,judge,windows
 EOF
 chmod -R a+rX "$WORK"
 find "$WORK/out" -type d -exec chmod 777 {} +
