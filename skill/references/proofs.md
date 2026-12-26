@@ -52,6 +52,7 @@ proofs shrink from 363 lines to 213.
 **What you prove by hand has to serve the next goal.** The answer to a goal, `f-returns`, fits this one place, and Rattle can't use it elsewhere. So take
 its general part out as a lemma about your notions, put that into the rule set, and look whether the goal and its neighbours now close by themselves.
 Keep in the rule set only lemmas without which a goal comes back.
+A new lemma can also break a goal that was closed, as `append_assoc` did in `draw_header` of the disk map: after each one run the whole trial.
 **A lemma can serve other crates too.** `proofs` can't be imported by them, `specs` can. Put the lemma into `specs/Lemmas.antt` (`mod Lemmas where`, and
 `pub mod Lemmas` at the top of `specs/Lib.antt`). The other crate writes `from Rattle.CRATE.specs.Lemmas use NAME` above its rule set. Tried: with a
 lemma of `buffer` the crate `words` is proved, and without it two goals stay open.
