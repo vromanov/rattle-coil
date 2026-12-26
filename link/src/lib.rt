@@ -1,0 +1,276 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The words that make the compiler build one Windows program: which crates, in which order, and which DLLs.
+//! A name or a path is the bytes of its text. It reads no file and starts nothing.
+//!
+//! The order is `plan`'s: depth first, each crate after all that it depends on, which it takes as its rule lists them.
+//! So the standard library's crates come as their own rules say, and the bytes of the program stay the same.
+
+ghost { from Rattle.plan.specs use circle, has, ordered };
+ghost { from native.List use drop, get_elem? };
+
+use plan::order;
+
+/// A crate of the program, as its rules declare it.
+pub struct Unit {
+    pub name: Vec<u8>,
+    /// Its root source, or for a crate of the standard library its built `.rti`.
+    pub root: Vec<u8>,
+    /// The numbers of the crates that it depends on.
+    pub deps: Vec<usize>,
+    /// The DLLs that its `extern` blocks name, each as the compiler reads it.
+    pub dlls: Vec<Vec<u8>>,
+    /// Whether it is built already: one of the standard library.
+    pub standard: bool,
+}
+
+pub enum Error {
+    /// A crate depends on a number that no crate has, or the program is none of the crates.
+    Unknown,
+    /// Each depends on the next one, and the last one on the first.
+    Circle(Vec<usize>),
+}
+
+/// Writes the bytes behind the others.
+/// Steps: one for each byte.
+fn add(to: &mut Vec<u8>, text: &[u8])
+    ensures { to.new ≡ to.old ++ text.now }
+{
+    for &byte in text {
+        to.push(byte);
+    }
+}
+
+/// A copy of the bytes.
+/// Steps: one for each byte.
+fn copy(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ text.now }
+{
+    let mut copied = Vec::new();
+    add(&mut copied, text);
+    copied
+}
+
+/// Whether the two are the same bytes.
+/// Steps: one for each byte of the first.
+fn same(one: &[u8], other: &[u8]) -> bool
+    ensures { result ≡ specs.equal one.now other.now }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < one.len() {
+        if one[i] != other[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The numbers that each crate depends on.
+/// Steps: one for each dependency.
+fn deps_of(units: &[Unit]) -> Vec<Vec<usize>>
+    ensures { result ≡ specs.deps units.now }
+{
+    let mut all = Vec::new();
+    for unit in units {
+        let mut list = Vec::new();
+        for &number in &unit.deps {
+            list.push(number);
+        }
+        all.push(list);
+    }
+    all
+}
+
+/// Writes a comma and the name of the crate of this number, if there is one.
+/// Steps: one for each byte of the name.
+fn add_name(to: &mut Vec<u8>, units: &[Unit], number: usize)
+    ensures { to.new ≡ to.old ++ specs.comma_name (get_elem? units.now number) }
+{
+    if let Some(unit) = units.get(number) {
+        to.push(b',');
+        add(to, &unit.name);
+    }
+}
+
+/// The names of all crates but the program, in their order, with a comma between them.
+/// Steps: one for each byte of the names.
+fn library_list(units: &[Unit], program: usize, order: &[usize]) -> Vec<u8>
+    ensures { result ≡ drop 1 (specs.listed units.now program order.now) }
+{
+    let mut listed = Vec::new();
+    for &number in order {
+        if number != program {
+            add_name(&mut listed, units, number);
+        }
+    }
+    let mut rest = Vec::new();
+    let mut i = 1;
+    while i < listed.len() {
+        rest.push(listed[i]);
+        i += 1;
+    }
+    rest
+}
+
+/// `NAME=ROOT`.
+/// Steps: one for each byte.
+fn named(unit: &Unit) -> Vec<u8>
+    ensures { result ≡ specs.named unit.now }
+{
+    let mut word = copy(&unit.name);
+    word.push(b'=');
+    add(&mut word, &unit.root);
+    word
+}
+
+/// The words of the crates of the standard library, each `NAME=ROOT`.
+/// Steps: one for each byte of them.
+fn add_standard(words: &mut Vec<Vec<u8>>, units: &[Unit], order: &[usize])
+    ensures { words.new ≡ words.old ++ specs.standard_words units.now order.now }
+{
+    for &number in order {
+        if let Some(unit) = units.get(number) {
+            if unit.standard {
+                words.push(named(unit));
+            }
+        }
+    }
+}
+
+/// Whether the list has the name.
+/// Steps: one for each byte of the list.
+fn holds(list: &[Vec<u8>], name: &[u8]) -> bool
+    ensures { result ≡ specs.among list.now name.now }
+{
+    for one in list {
+        if same(one, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Adds each name that the list lacks, at its end.
+/// Steps: one for each byte of the list, for each name.
+fn add_new(list: &mut Vec<Vec<u8>>, names: &[Vec<u8>])
+    ensures { list.new ≡ specs.added list.old names.now }
+{
+    for name in names {
+        if !holds(list, name) {
+            list.push(copy(name));
+        }
+    }
+}
+
+/// Each DLL that a crate names, once, in the order of the crates.
+/// Steps: one for each byte of the names found so far, for each name.
+/// Memory: the names.
+fn dlls_of(units: &[Unit], order: &[usize]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.gathered units.now order.now [] }
+{
+    let mut found = Vec::new();
+    for &number in order {
+        if let Some(unit) = units.get(number) {
+            add_new(&mut found, &unit.dlls);
+        }
+    }
+    found
+}
+
+/// `--dll NAME` for each DLL.
+/// Steps: one for each byte of the names.
+fn add_dlls(words: &mut Vec<Vec<u8>>, dlls: &[Vec<u8>])
+    ensures { words.new ≡ words.old ++ specs.dll_words dlls.now }
+{
+    for dll in dlls {
+        words.push(b"--dll".to_vec());
+        words.push(copy(dll));
+    }
+}
+
+/// `NAME=ROOT,DEPENDENCY,...` of a crate that is built from its source.
+/// Steps: one for each byte of it.
+fn own_word(units: &[Unit], unit: &Unit) -> Vec<u8>
+    ensures { result ≡ specs.own_word units.now unit.now }
+{
+    let mut word = named(unit);
+    for &number in &unit.deps {
+        add_name(&mut word, units, number);
+    }
+    word
+}
+
+/// The words of the crates that are built from their sources, in their order.
+/// Steps: one for each byte of them.
+fn add_own(words: &mut Vec<Vec<u8>>, units: &[Unit], order: &[usize])
+    ensures { words.new ≡ words.old ++ specs.own_words units.now order.now }
+{
+    for &number in order {
+        if let Some(unit) = units.get(number) {
+            if !unit.standard {
+                words.push(own_word(units, unit));
+            }
+        }
+    }
+}
+
+/// The words up to the crates.
+/// Steps: one for each byte of them.
+fn head(compiler: &[u8], name: &[u8], output: &[u8], libraries: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.head compiler.now name.now output.now libraries.now }
+{
+    let mut words = Vec::new();
+    words.push(copy(compiler));
+    words.push(b"build".to_vec());
+    words.push(b"--unproved".to_vec());
+    words.push(b"-O3".to_vec());
+    words.push(b"--target".to_vec());
+    words.push(b"x86_64-windows".to_vec());
+    words.push(b"--crate-name".to_vec());
+    words.push(copy(name));
+    words.push(b"--output".to_vec());
+    words.push(copy(output));
+    words.push(b"--library-crates".to_vec());
+    words.push(copy(libraries));
+    words
+}
+
+/// The words that start the compiler for the program of the crate `program`: its own, then each crate once, the built
+/// ones first, then each DLL once.
+/// Steps: see `plan::order::order`, then one for each byte of the words.
+/// Memory: the words, and the order.
+pub fn command(units: &[Unit], program: usize, compiler: &[u8], output: &[u8]) -> Result<Vec<Vec<u8>>, Error>
+    ensures built {
+        (words : List (List ℕ)) → result ≡ Ok words
+        → (o : List ℕ) × (ordered (specs.deps units.now) [] o ≡ true)
+            × ((x : ℕ) → x < length units.now → has o x ≡ true)
+            × (words ≡ specs.command units.now program compiler.now output.now o)
+    }
+    ensures circle {
+        (c : List ℕ) → result ≡ Err (types.Error.Circle c) → circle (specs.deps units.now) c ≡ true
+    }
+{
+    let Some(own) = units.get(program) else {
+        return Err(Error::Unknown);
+    };
+    let deps = deps_of(units);
+    if !order::in_range(&deps) {
+        return Err(Error::Unknown);
+    }
+    let order = match order::order(&deps) {
+        Ok(order) => order,
+        Err(circle) => return Err(Error::Circle(circle)),
+    };
+    let libraries = library_list(units, program, &order);
+    let mut words = head(compiler, &own.name, output, &libraries);
+    add_standard(&mut words, units, &order);
+    let dlls = dlls_of(units, &order);
+    add_dlls(&mut words, &dlls);
+    add_own(&mut words, units, &order);
+    Ok(words)
+}

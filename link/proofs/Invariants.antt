@@ -1,0 +1,80 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.link.crate.given use
+  add-given, same-given, deps_of-given, library_list-given, add_standard-given, holds-given, add_new-given,
+  dlls_of-given, add_dlls-given, own_word-given, add_own-given
+from Rattle.link.specs use
+  equal, deps, listed, standard_words, among, added, gathered, dll_words, dep_names, named, own_words
+from RattleGenerated.Prelude use [], ◌≡◌, ◌++◌, ◌∷◌, ◌⊎◌
+from native.List use drop, length
+
+abbrev pub add {𝓁} : add-given {𝓁, _}
+add = record {
+  loop-byte = λ now. now.to.old ++ now.byte-iterator ≡ now.args.to.old ++ now.text.now;
+}
+
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-i = λ now.
+    (now.i ≤ length now.one.now) × (length now.one.now ≡ length now.other.now)
+    × (equal (drop now.i now.one.now) (drop now.i now.other.now) ≡ equal now.one.now now.other.now);
+  loop-i-measure = λ now. length now.one - now.i;
+}
+
+abbrev pub deps_of {𝓁} : deps_of-given {𝓁, _}
+deps_of = record {
+  loop-unit = λ now. now.all ++ deps now.unit-iterator ≡ deps now.units.now;
+  loop-number = λ now. now.list ++ now.number-iterator ≡ now.unit.now.deps;
+}
+
+abbrev pub library_list {𝓁} : library_list-given {𝓁, _}
+library_list = record {
+  loop-number = λ now.
+    now.listed ++ listed now.units.now now.program now.number-iterator ≡ listed now.units.now now.program now.order.now;
+  loop-i = λ now. (1 ≤ now.i) × (now.rest ++ drop now.i now.listed ≡ drop 1 now.listed);
+  loop-i-measure = λ now. length now.listed - now.i;
+}
+
+abbrev pub add_standard {𝓁} : add_standard-given {𝓁, _}
+add_standard = record {
+  loop-number = λ now.
+    now.words.old ++ standard_words now.units.now now.number-iterator
+      ≡ now.args.words.old ++ standard_words now.units.now now.order.now;
+}
+
+abbrev pub holds {𝓁} : holds-given {𝓁, _}
+holds = record {
+  loop-one = λ now. among now.one-iterator now.name.now ≡ among now.list.now now.name.now;
+}
+
+abbrev pub add_new {𝓁} : add_new-given {𝓁, _}
+add_new = record {
+  loop-name = λ now. added now.list.old now.name-iterator ≡ added now.args.list.old now.names.now;
+}
+
+abbrev pub dlls_of {𝓁} : dlls_of-given {𝓁, _}
+dlls_of = record {
+  loop-number = λ now.
+    gathered now.units.now now.number-iterator now.found ≡ gathered now.units.now now.order.now [];
+}
+
+abbrev pub add_dlls {𝓁} : add_dlls-given {𝓁, _}
+add_dlls = record {
+  loop-dll = λ now. now.words.old ++ dll_words now.dll-iterator ≡ now.args.words.old ++ dll_words now.dlls.now;
+}
+
+abbrev pub own_word {𝓁} : own_word-given {𝓁, _}
+own_word = record {
+  loop-number = λ now.
+    now.word ++ dep_names now.units.now now.number-iterator
+      ≡ named now.unit.now ++ dep_names now.units.now now.unit.now.deps;
+}
+
+abbrev pub add_own {𝓁} : add_own-given {𝓁, _}
+add_own = record {
+  loop-number = λ now.
+    now.words.old ++ own_words now.units.now now.number-iterator
+      ≡ now.args.words.old ++ own_words now.units.now now.order.now;
+}

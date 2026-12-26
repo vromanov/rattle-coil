@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, length, ℕ, ◌&&◌, ◌≡◌, ◌∷◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.link.specs use equal, deps
+from Rattle.link.types use Unit
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl
+
+-- Lists of different lengths differ.
+pub equal-different : (xs ys : List ℕ) → (length xs ≡ length ys → ⊥) → equal xs ys ≡ false
+equal-different [] [] ne = absurd (ne refl)
+equal-different [] (y ∷ ys) ne = refl
+equal-different (x ∷ xs) [] ne = refl
+equal-different (x ∷ xs) (y ∷ ys) ne = grind (auto, equal-different xs ys (λ e. ne (ap suc e)))
+
+pub deps-length : (units : List Unit) → length (deps units) ≡ length units
+deps-length [] = refl
+deps-length (u ∷ rest) = ap suc (deps-length rest)
+
+pub ruleset default_tactic = (auto, drop_next, equal-different, append-nil, append_assoc, deps-length)
