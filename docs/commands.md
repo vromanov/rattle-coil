@@ -9,12 +9,16 @@
 The build for its users is `coil/coil.exe`. It works from any folder, with no environment variable: it takes the
 toolchain of `coil/toolchain`. `coil` with no words says where its home and its toolchain are.
 
-It is built by `coil exe coil NEW.exe` in the root of this repository. There `crates.paths`, which git ignores, leads to
-the crate `judge` of the lab's tool. `coil/coil.exe` is replaced only as a whole, by a build that passed the tests.
+It is built by `coil exe coil NEW.exe` in the root of this repository. `coil/coil.exe` is replaced only as a whole, by a build that passed the tests.
 
 ## Use
 
 ```
+coil new FOLDER                                 # a new library that passes, with `steps` beside it
+coil promises FOLDER                            # which functions lack a promise that all code keeps
+coil look WORD...                               # what a function promises, and lemmas with the word
+coil show FILE:FROM-TO...                       # lines of a file that `look` or a document named
+coil docs [NAME...]                             # the documents about the language
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
 coil build FOLDER [--full] [--again]            # the verdict of a library or a program, as `check build` says it
 coil prepare [--full]                           # proves what all projects share, after a toolchain was laid out
@@ -40,6 +44,10 @@ the state keeps of the healthy library changes.
 A bug's cache names the compiled modules of the healthy one (`theorem.cache/**/*.oantt`, but not below `carried`) instead
 of holding copies: AnTT writes such a file whole and renames it into place. All that it writes in place is copied. The
 healthy cache's digest is taken before and after all bugs: if it changed, the cache is deleted and there is no answer.
+
+`coil look` also searches the libraries of the current folder, or those beside the crate that it is, and those that
+`crates.paths` there lists. `docs` and `show` read `authors.pack` of the toolchain, which `coil lay` writes: documents,
+tests and examples in one file. It lies outside `external`, so it changes the key of no proof.
 
 | Name | Meaning |
 |---|---|
@@ -250,7 +258,7 @@ the folder, so `coil` grants it to you where your disk gives less.
 In Git Bash:
 
 ```
-coil exe coil out/coil.exe                                                     # crates.paths: see TOOLS.md
+coil exe coil out/coil.exe
 ~/.claude/skills/rattle/scripts/check build tmp/rattle-win/plan                       # the proofs
 ~/.claude/skills/rattle/scripts/check bugs  tmp/rattle-win/plan                       # the deliberate bugs
 tests/words.sh C:/some/work/folder                                             # Bazel's words, 4 min

@@ -1,12 +1,12 @@
 //! Which functions say their answer, their steps, and what they take and touch. It reads the text and proves nothing.
 
-use crate::calls::{self, Callable, Called};
-use crate::crates::{depended_on, found_in, rule_name};
-use crate::files::{cut, first_word, folder_of, has_word, in_word, is_file, pad, read, sorted};
-use crate::lazy::{is_unproved, module_of, opening_of, owner_of, says_clause};
-use crate::rounds::{self, without_texts, Rounds};
-use crate::traits::{self, Traits};
-use crate::outcome::lines_of;
+use crate::tool::calls::{self, Callable, Called};
+use crate::tool::crates::{depended_on, found_in, rule_name};
+use crate::tool::files::{cut, first_word, folder_of, has_word, in_word, is_file, pad, read, sorted};
+use crate::tool::lazy::{is_unproved, module_of, opening_of, owner_of, says_clause};
+use crate::tool::rounds::{self, without_texts, Rounds};
+use crate::tool::traits::{self, Traits};
+use crate::tool::outcome::lines_of;
 use judge::answers;
 use judge::source::{self, Answer, Stands};
 use judge::steps::{self, Deep, Facts, State};

@@ -1,7 +1,7 @@
 //! What the official library and its documents say.
 
-use crate::crates::lab;
-use crate::files::{cut, fail, first_word, folder_of, has_word, in_word, is_file, pad, pad_left, read, say, sorted, walk};
+use crate::tool::files::{plain, is_dir, cut, fail, first_word, folder_of, has_word, in_word, is_file, pad, pad_left, read, say, sorted, walk};
+use crate::tool::crates::listed_folders;
 use judge::source;
 use std::fs;
 
@@ -15,25 +15,85 @@ const DOCS: [(&str, &str); 7] = [
     ("reference", "rattle/docs/REFERENCE.md"),
 ];
 
+/// What the toolchain has of the authors' checkout where it proves: a path as they name it, and where it lies here. All
+/// else of the checkout lies in `authors`, beside, where it changes no proof.
+const PROVING: [(&str, &str); 2] = [("rattle/library", "external/rattle+/library"), ("antt", "external/rattle+/antt")];
+
+/// Where the toolchain is.
+#[unconfined]
+fn toolchain() -> String {
+    plain(&crate::trial::toolchain_folder())
+}
+
+/// Where a path as the authors' checkout names it lies here, if it is of what proves.
+#[unconfined]
+fn proving(named: &str) -> Option<String> {
+    PROVING.iter().find_map(|(theirs, ours)| {
+        let rest = named.strip_prefix(theirs).filter(|rest| rest.is_empty() || rest.starts_with('/'))?;
+        Some(format!("{}/{ours}{rest}", toolchain()))
+    })
+}
+
+#[unconfined]
+fn here(named: &str) -> String {
+    proving(named).unwrap_or_else(|| fail(&format!("{named} isn't a part of what proves")))
+}
+
+/// The name that the checkout has for a file of what proves: the one that is printed, and that `show` takes.
+#[unconfined]
+fn named(file: &str) -> String {
+    let inside = file.strip_prefix(&format!("{}/", toolchain())).unwrap_or(file);
+    for (theirs, ours) in PROVING {
+        if let Some(rest) = inside.strip_prefix(ours).filter(|rest| rest.starts_with('/')) {
+            return format!("{theirs}{rest}");
+        }
+    }
+    String::from(inside)
+}
+
+/// The authors' documents, tests and examples: what `lay` packed, each with its name and its text. They aren't a part of
+/// what proves, so a toolchain can be without them.
+#[unconfined]
+fn authors() -> Vec<(String, String)> {
+    let pack = format!("{}/authors.pack", toolchain());
+    if !is_file(&pack) {
+        fail(&format!("there is no {pack}: the toolchain was laid out without the authors' tests and documents"))
+    }
+    let text = read(&pack);
+    let mut parts = text.split('\0');
+    let mut out = Vec::new();
+    while let (Some(name), Some(body)) = (parts.next(), parts.next()) {
+        out.push((String::from(name), String::from(body)));
+    }
+    out
+}
+
 const PROMISES: [&str; 5] = ["ensures", "requires", "spec", "total_if", "panics_only_if"];
 
 #[unconfined]
 pub fn docs(names: &[&str]) {
-    let sources = format!("{}/src", lab());
+    let all = authors();
+    let text_of = |path: &str| all.iter().find(|(name, _)| name == path).map(|(_, text)| text.as_str());
     if names.is_empty() {
         for (name, path) in DOCS {
-            let size = fs::metadata(format!("{sources}/{path}")).map_or(0, |about| about.len());
+            let size = text_of(path).map_or(0, |text| text.len());
             println!("{}{} tokens  {path}", pad(name, 11), pad_left(&format!("{}", size / 4), 6));
         }
     }
     for name in names {
-        match DOCS.iter().find(|(known, _)| known == name) {
-            Some((_, path)) => say(&format!("{}\n", read(&format!("{sources}/{path}")))),
-            None => {
-                let known: Vec<&str> = DOCS.iter().map(|(known, _)| *known).collect();
-                fail(&format!("no document {name}, there are: {}", known.join(", ")))
-            }
+        let Some((known, path)) = DOCS.iter().find(|(known, _)| known == name) else {
+            let known: Vec<&str> = DOCS.iter().map(|(known, _)| *known).collect();
+            fail(&format!("no document {name}, there are: {}", known.join(", ")))
+        };
+        let Some(text) = text_of(path) else {
+            fail(&format!("authors.pack has no {path}"))
+        };
+        // Their guide says how they check, with tools that aren't here.
+        if *known == "rattle" {
+            say("Here: `coil trial` and `coil build` check, where this text says `bazel run`, and `coil docs antt` shows \
+                its skill `antt`.\n\n");
         }
+        say(&format!("{text}\n"));
     }
 }
 
@@ -274,13 +334,12 @@ fn is_visible(file: &str, root: &str, top: &str) -> bool {
 }
 
 /// Every public statement of the libraries that a proof file can import: Rattle's `core.specs.Lemmas`, and AnTT's
-/// `native` and `std`, as `look` searches them. `lab` is the lab's folder.
+/// `native` and `std`, as `look` searches them.
 #[unconfined]
-pub fn library_statements(lab: &str) -> Vec<Statement> {
-    let sources = format!("{lab}/src");
-    let core = format!("{sources}/rattle/library/core");
-    let native = format!("{sources}/antt/lib/native/src");
-    let plain = format!("{sources}/antt/lib/src");
+pub fn library_statements() -> Vec<Statement> {
+    let core = here("rattle/library/core");
+    let native = here("antt/lib/native/src");
+    let plain = here("antt/lib/src");
     let mut out = Vec::new();
     let mut found = Vec::new();
     walk(&format!("{core}/specs/Lemmas"), &mut found);
@@ -308,14 +367,16 @@ pub fn library_statements(lab: &str) -> Vec<Statement> {
 /// In how many proof files of Rattle's library, tests and examples each lemma of the libraries is brought in by a
 /// `from` line: lines of `module name`, a tab and the number.
 #[unconfined]
-pub fn lemma_uses(lab: &str) -> String {
+pub fn lemma_uses() -> String {
     let mut found = Vec::new();
-    for top in ["library", "tests", "examples"] {
-        walk(&format!("{lab}/src/rattle/{top}"), &mut found);
-    }
+    walk(&here("rattle/library"), &mut found);
+    let proof = |name: &str| name.ends_with(".antt") && name.contains("proofs");
+    let mut texts: Vec<String> = found.iter().filter(|file| proof(file)).map(|file| read(file)).collect();
+    texts.extend(authors().into_iter()
+        .filter(|(name, _)| proof(name) && (name.starts_with("rattle/tests/") || name.starts_with("rattle/examples/")))
+        .map(|(_, text)| text));
     let mut brought: Vec<String> = Vec::new();
-    for file in found.iter().filter(|file| file.ends_with(".antt") && file.contains("proofs")) {
-        let text = read(file);
+    for text in &texts {
         let mut here: Vec<String> = Vec::new();
         let mut module = String::new();
         for line in text.lines() {
@@ -355,6 +416,33 @@ pub fn lemma_uses(lab: &str) -> String {
     out
 }
 
+/// Each of our libraries that can be seen from the current folder: its name and its folder. They are those of this folder,
+/// or beside the crate that it is, and those that `crates.paths` there lists.
+#[unconfined]
+fn ours() -> Vec<(String, String)> {
+    let mut holder = std::env::current_dir().map_or(String::from("."), |folder| plain(&folder.to_string_lossy()));
+    if is_file(&format!("{holder}/BUILD.bazel")) {
+        holder = String::from(folder_of(&holder));
+    }
+    let mut holders = listed_folders(&holder);
+    holders.insert(0, holder);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for holder in holders {
+        let Ok(entries) = fs::read_dir(&holder) else {
+            continue;
+        };
+        let mut names: Vec<String> = entries.flatten().map(|entry| String::from(entry.file_name().to_string_lossy())).collect();
+        names.sort();
+        for name in names {
+            let folder = format!("{holder}/{name}");
+            if is_file(&format!("{folder}/BUILD.bazel")) && !out.iter().any(|(known, _)| *known == name) {
+                out.push((name, folder));
+            }
+        }
+    }
+    out
+}
+
 /// The first items, and how many more there are.
 #[unconfined]
 fn first_of(items: &[String], most: usize, what: &str) -> String {
@@ -374,26 +462,44 @@ fn dotted(path: &str, folder: &str) -> String {
 /// Shows the head of each library function with that name, and the statement of each lemma whose name has the word.
 #[unconfined]
 pub fn look(asked: &[&str]) {
-    let sources = format!("{}/src", lab());
-    let library = format!("{sources}/rattle/library");
-    let native = format!("{sources}/antt/lib/native/src");
-    let plain = format!("{sources}/antt/lib/src");
+    let library = here("rattle/library");
+    let native = here("antt/lib/native/src");
+    let plain = here("antt/lib/src");
 
-    // Some files are links to others. Each is read once, under the last of its names.
+    // Some files are copies of others, which were links in the checkout. Each is read once, under the last of its names.
     let mut all = Vec::new();
     walk(&library, &mut all);
     let mut code: Vec<(String, String)> = Vec::new();
     for file in all.iter().filter(|file| file.ends_with(".rt") && !file.split('/').any(|part| part == "tests")) {
-        let real = fs::canonicalize(file).map_or(file.clone(), |path| String::from(path.to_string_lossy()));
-        match code.iter_mut().find(|(known, _)| *known == real) {
+        let text = read(file);
+        match code.iter_mut().find(|(known, _)| *known == text) {
             Some((_, name)) => *name = file.clone(),
-            None => code.push((real, file.clone())),
+            None => code.push((text, file.clone())),
         }
     }
     let code: Vec<(String, String)> =
-        code.into_iter().map(|(_, file)| (String::from(&file[library.len() + 1..]), read(&file))).collect();
+        code.into_iter().map(|(text, file)| (String::from(&file[library.len() + 1..]), text)).collect();
 
+    // Ours stand first, so that they are among those that are shown.
     let mut lemmas: Vec<(String, String)> = Vec::new();
+    let mut own_code: Vec<(String, String)> = Vec::new();
+    for (name, folder) in ours() {
+        let source = format!("{folder}/src");
+        if is_dir(&source) {
+            let mut files = Vec::new();
+            walk(&source, &mut files);
+            files.sort();
+            for file in files.iter().filter(|file| file.ends_with(".rt")) {
+                own_code.push((format!("{name}{}", &file[folder.len()..]), read(file)));
+            }
+        }
+        let shared = format!("{folder}/specs/Lemmas.antt");
+        if is_file(&shared) {
+            lemmas.push((format!("Rattle.{name}.specs.Lemmas"), read(&shared)));
+        }
+    }
+    own_code.extend(code);
+    let code = own_code;
     let mut found = Vec::new();
     walk(&native, &mut found);
     for file in found.iter().filter(|file| file.ends_with(".antt") && folder_of(file) == native) {
@@ -436,21 +542,6 @@ pub fn look(asked: &[&str]) {
     }
 }
 
-/// The authors' own tests and examples are the best answer to "how is this written".
-#[unconfined]
-pub fn sources() {
-    let mut out = String::new();
-    for top in ["examples", "tests", "library", "compiler/proving"] {
-        for file in sorted(&format!("{}/src/rattle/{top}", lab())) {
-            if file.ends_with(".rt") || file.ends_with(".antt") {
-                out.push_str(&file);
-                out.push('\n');
-            }
-        }
-    }
-    say(&out);
-}
-
 /// The input has a line `FILE:NUMBER:TEXT` for each place.
 #[unconfined]
 pub fn examples(pattern: &str) {
@@ -468,10 +559,9 @@ pub fn examples(pattern: &str) {
             _ => files.push((file, number.parse::<usize>().unwrap_or(1), 1)),
         }
     }
-    let inside = format!("{}/src/", lab());
     for &(file, number, count) in files.iter().take(8) {
         let more = if count > 1 { format!("  and {} more lines", count - 1) } else { String::new() };
-        let mut out = format!("--- {}:{number}{more}\n", after(file, &inside));
+        let mut out = format!("--- {}:{number}{more}\n", named(file));
         let text = read(file);
         let from = number.saturating_sub(3);
         for line in text.lines().skip(from).take(number + 6 - from) {
@@ -486,15 +576,22 @@ pub fn examples(pattern: &str) {
 
 #[unconfined]
 pub fn show(places: &[&str]) {
-    let sources = format!("{}/src", lab());
-    let real = fs::canonicalize(&sources).map_or(sources.clone(), |path| String::from(path.to_string_lossy()));
+    let all = authors();
     for place in places {
         let (name, span) = place.split_once(':').unwrap_or((place, ""));
-        let folders = [format!("{sources}/{name}"), format!("{sources}/rattle/{name}"), format!("{sources}/rattle/library/{name}")];
-        let file = folders.iter().find(|file| is_file(file)).filter(|file| {
-            fs::canonicalize(file.as_str()).is_ok_and(|path| path.to_string_lossy().starts_with(&format!("{real}/")))
+        let names = [String::from(name), format!("rattle/{name}"), format!("rattle/library/{name}")];
+        // A name with `..` could lead out of the toolchain.
+        let is_inside = !name.split(['/', '\\']).any(|part| part == "..") && !name.contains(':');
+        let body = names.iter().filter(|_| is_inside).find_map(|name| match proving(name) {
+            Some(file) => is_file(&file).then(|| read(&file)),
+            None => all.iter().find(|(known, _)| known == name).map(|(_, text)| text.clone()),
+        }).or_else(|| {
+            let (krate, rest) = name.split_once('/').filter(|_| is_inside)?;
+            let (_, folder) = ours().into_iter().find(|(known, _)| known == krate)?;
+            let file = format!("{folder}/{rest}");
+            is_file(&file).then(|| read(&file))
         });
-        let Some(file) = file else {
+        let Some(body) = body else {
             fail(&format!("no file {name} in the sources. Give a path as look and examples print it"))
         };
         let (first, last) = span.split_once('-').unwrap_or((span, ""));
@@ -505,7 +602,7 @@ pub fn show(places: &[&str]) {
             fail(&format!("{place} needs the numbers of the lines, as in FILE:10-20"))
         };
         let mut out = String::new();
-        for (at, line) in read(file).lines().enumerate().take(end).skip(start - 1) {
+        for (at, line) in body.lines().enumerate().take(end).skip(start - 1) {
             out.push_str(&format!("{}  {}\n", pad_left(&format!("{}", at + 1), 5), cut(line, 200)));
         }
         say(&out);

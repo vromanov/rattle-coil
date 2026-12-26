@@ -119,6 +119,20 @@ pub fn remove(folder: &str) {
     }
 }
 
+/// The path with `/` between its parts, and without the prefix that Windows puts before a real path.
+#[unconfined]
+pub fn plain(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    String::from(path.strip_prefix("//?/").unwrap_or(&path))
+}
+
+/// The full path of a folder that was named on the command line, with `/` and without one at its end.
+#[unconfined]
+pub fn full(folder: &str) -> String {
+    let path = std::path::absolute(folder).map_or_else(|_| String::from(folder), |path| plain(&path.to_string_lossy()));
+    String::from(path.trim_end_matches('/'))
+}
+
 #[unconfined]
 pub fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)

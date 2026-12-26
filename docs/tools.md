@@ -6,7 +6,7 @@ builds from two folders give the same bytes.
 | Tool | Command | Needs |
 |---|---|---|
 | The toolchain folder | `coil lay tests/toolchain.txt PORT PROGRAMS FOLDER`, then `coil prepare` | a checkout of the port, `rattle.exe` and `antt.dll` |
-| `coil.exe` | `coil exe coil out/coil.exe` | a toolchain that `coil prepare` has proved, and `crates.paths` for `judge` |
+| `coil.exe` | `coil exe coil out/coil.exe` | a toolchain that `coil prepare` has proved |
 
 Both commands are `coil`'s own, so the first `coil.exe` of a computer is a copy of another one's, as with any compiler
 that builds itself.
@@ -55,7 +55,5 @@ In this repository's folder:
 coil exe coil out/coil.exe
 ```
 
-`judge` chooses the lines of an answer and says where a crate is. It is the Rattle skill's own crate, so that both give
-the same answer. It isn't in this repository yet: write the file `crates.paths` here, with the relative path to the
-folder that holds it, such as `../../skills/rattle/tool`.
+`judge/` chooses the lines of an answer and says where a crate is.
 `out/coil.exe` can't be written while it runs: name another file then.

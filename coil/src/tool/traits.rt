@@ -1,9 +1,9 @@
 //! The traits of a crate and the clauses of their methods, and which trait an `impl` names. What follows from it for a
 //! method is decided in `judge`.
 
-use crate::audit::{head, without_comment};
-use crate::files::{first_word, has_word, read, sorted};
-use crate::lazy::{past_generics, says_clause};
+use crate::tool::audit::{head, without_comment};
+use crate::tool::files::{first_word, has_word, read, sorted};
+use crate::tool::lazy::{past_generics, says_clause};
 
 /// A function that a trait declares.
 pub struct Method {

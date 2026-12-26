@@ -25,7 +25,7 @@ These commands are being moved into `coil`, and until then nothing replaces them
 
 | Command | Shows | Until it is there |
 |---|---|---|
-| `new CRATE` | makes a new crate that passes, with the library `steps` beside it | copy `template/` and `library/steps` of this skill, and put the crate's name in place of the template's |
+| `new CRATE` | makes a new crate that passes, with the library `steps` beside it | copy `coil/src/tool/template/new` and `coil/src/tool/template/steps` of Coil's repository, and put the crate's name in place of the template's |
 | `docs`, `look`, `examples`, `show` | the authors' guide, library promises and lemmas, how their tests write something | read and `rg` the authors' sources: `skills/rattle/`, `rattle/docs/`, `rattle/library/`, `rattle/tests/` of the port's checkout, here `native/port` |
 | `promises CRATE`, `lazy CRATE` | functions without a promise that all code keeps. Whether a lazy answer passes | read each contract with the list in promises.md, and write lazy answers into `bugs.toml` |
 | `find CRATE`, `needless CRATE` | which lemma closes an open goal. Which proofs by hand Rattle doesn't need | put the lemma into the rule set, or take the proof out, and run `trial` |

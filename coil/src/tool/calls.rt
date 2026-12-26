@@ -1,12 +1,12 @@
 //! Which functions of its own crate a function calls that take steps. How a call reads, and whether it can be one of a
 //! function, is decided in `judge`.
 
-use crate::audit::{body_of, calls_itself, head, split, without_comment};
-use crate::crates::{depended_on, found_in};
-use crate::files::{first_word, folder_of, has_word, in_word, is_file, read, sorted};
-use crate::lazy::{module_of, owner_of};
-use crate::rounds::without_texts;
-use crate::traits;
+use crate::tool::audit::{body_of, calls_itself, head, split, without_comment};
+use crate::tool::crates::{depended_on, found_in};
+use crate::tool::files::{first_word, folder_of, has_word, in_word, is_file, read, sorted};
+use crate::tool::lazy::{module_of, owner_of};
+use crate::tool::rounds::without_texts;
+use crate::tool::traits;
 use judge::source;
 use judge::steps::{self, Call};
 

@@ -9,8 +9,8 @@
 //! `jobs` in the notes lists them: the crate's name and rule, the folders of the crates below, and a line for each copy,
 //! its name, its folder and the words for its trial.
 
-use crate::files::{fail, is_file, name_of, read, write};
-use crate::outcome::{lines_of, script, PART, PRINT_PART};
+use crate::tool::files::{fail, is_file, name_of, read, write};
+use crate::tool::outcome::{lines_of, script, PART, PRINT_PART};
 use judge::reuse::{self, Inputs};
 
 /// How many broken crates are checked at the same time, each with a state of its own, by what the largest prover of this

@@ -1,6 +1,6 @@
 //! The folder of a crate: its name, what it depends on, where that lies, and its copy in a workspace.
 
-use crate::files::{copy, fail, first_word, folder_of, is_dir, is_file, make_dir, name_of, read, remove, sorted, write};
+use crate::tool::files::{plain, copy, fail, first_word, folder_of, is_dir, is_file, make_dir, name_of, read, remove, sorted, write};
 use judge::paths::{self, Place};
 use judge::reuse;
 use judge::toml::Item;
@@ -16,18 +16,21 @@ pub struct Bug {
     pub file: String,
 }
 
-#[unconfined]
-fn variable(name: &str) -> String {
-    match std::env::var(name) {
-        Ok(value) => value,
-        Err(_) => fail(&format!("{name} isn't set. Call the tool by scripts/check")),
-    }
-}
-
-#[unconfined]
-pub fn lab() -> String {
-    variable("RATTLE_LAB")
-}
+/// The files of a new crate and of the library `steps` that it depends on.
+const NEW: [(&str, &str); 5] = [
+    ("/BUILD.bazel", include_str!("template/new/BUILD.bazel")),
+    ("/bugs.toml", include_str!("template/new/bugs.toml")),
+    ("/proofs/Invariants.antt", include_str!("template/new/proofs/Invariants.antt")),
+    ("/proofs/Lib.antt", include_str!("template/new/proofs/Lib.antt")),
+    ("/src/lib.rt", include_str!("template/new/src/lib.rt")),
+];
+const STEPS: [(&str, &str); 5] = [
+    ("/BUILD.bazel", include_str!("template/steps/BUILD.bazel")),
+    ("/bugs.toml", include_str!("template/steps/bugs.toml")),
+    ("/proofs/Invariants.antt", include_str!("template/steps/proofs/Invariants.antt")),
+    ("/proofs/Lib.antt", include_str!("template/steps/proofs/Lib.antt")),
+    ("/src/lib.rt", include_str!("template/steps/src/lib.rt")),
+];
 
 /// Makes a crate from the template.
 #[unconfined]
@@ -50,11 +53,8 @@ pub fn new(folder: &str) {
     if !is_elsewhere && is_dir(&beside) && !is_file(&format!("{beside}/BUILD.bazel")) {
         fail(&format!("{beside} is in the way of the library steps: it has no BUILD.bazel"));
     }
-    let skill = variable("RATTLE_SKILL");
-    let template = format!("{skill}/template");
-    for file in sorted(&template) {
-        let inside = &file[template.len()..];
-        let text = read(&file)
+    for (inside, text) in NEW {
+        let text = text.replace("\r\n", "\n")
             .replace("name = \"sample\"", &format!("name = \"{name}\""))
             .replace("Rattle.sample.", &format!("Rattle.{name}."));
         let target = format!("{folder}{inside}");
@@ -66,12 +66,10 @@ pub fn new(folder: &str) {
     if is_elsewhere || is_dir(&beside) {
         return;
     }
-    let library = format!("{skill}/library/steps");
-    for file in sorted(&library) {
-        let inside = &file[library.len()..];
+    for (inside, text) in STEPS {
         let target = format!("{beside}{inside}");
         make_dir(folder_of(&target));
-        write(&target, &read(&file));
+        write(&target, &text.replace("\r\n", "\n"));
         println!("steps{inside}");
     }
 }
@@ -117,14 +115,14 @@ pub fn place(workspace: &str, source: &str, package: &str) {
 #[unconfined]
 fn real(path: &str) -> String {
     match std::fs::canonicalize(path) {
-        Ok(real) => String::from(real.to_string_lossy()),
+        Ok(real) => plain(&real.to_string_lossy()),
         Err(error) => fail(&format!("can't follow {path}: {error}")),
     }
 }
 
 /// The folders that the file `crates.paths` in `holder` lists, each as its real path. No file: none.
 #[unconfined]
-fn listed_folders(holder: &str) -> Vec<String> {
+pub fn listed_folders(holder: &str) -> Vec<String> {
     let file = format!("{holder}/crates.paths");
     let mut folders = Vec::new();
     if !is_file(&file) {

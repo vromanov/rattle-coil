@@ -1,8 +1,8 @@
 //! What `promises` reads of a function's loops: which of them count their rounds, and the measures that `proofs/` gives
 //! for them. What that makes of the promise about steps is in `judge`.
 
-use crate::files::{in_word, is_dir, read, sorted};
-use crate::outcome::lines_of;
+use crate::tool::files::{in_word, is_dir, read, sorted};
+use crate::tool::outcome::lines_of;
 use judge::steps::{self, Loop};
 
 /// The lines of each proof file of a crate.

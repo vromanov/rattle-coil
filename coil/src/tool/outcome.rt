@@ -1,8 +1,8 @@
 //! What the sandbox has to run for each command, and what its output means.
 
-use crate::crates::{bugs, closure, place, place_alone, place_broken, rule_name, Bug};
-use crate::dev;
-use crate::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
+use crate::tool::crates::{bugs, closure, place, place_alone, place_broken, rule_name, Bug};
+use crate::tool::dev;
+use crate::tool::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
 use judge::answers::{self, Found};
 use judge::growth::{self, Growth, Taken};
 use judge::text;

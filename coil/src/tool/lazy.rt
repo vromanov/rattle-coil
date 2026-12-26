@@ -1,11 +1,11 @@
 //! `lazy`: finds the functions of a crate, puts a lazy answer into a copy of the crate for each, takes out of its
 //! proofs what belongs to the function, and prints what came of it. What is decided about them is in `judge`.
 
-use crate::audit::{head, split, without_comment};
-use crate::crates::{place, place_alone, rule_name};
-use crate::dev;
-use crate::files::{cut, fail, first_word, has_word, in_word, is_dir, name_of, pad, read, remove, sorted, write};
-use crate::outcome::{below_of, lines_of, show, PART, RESTS_ON};
+use crate::tool::audit::{head, split, without_comment};
+use crate::tool::crates::{place, place_alone, rule_name};
+use crate::tool::dev;
+use crate::tool::files::{cut, fail, first_word, has_word, in_word, is_dir, name_of, pad, read, remove, sorted, write};
+use crate::tool::outcome::{below_of, lines_of, show, PART, RESTS_ON};
 use judge::answers;
 use judge::report::{self, Lazy};
 use judge::source::{self, Returns};

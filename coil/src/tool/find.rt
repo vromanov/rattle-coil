@@ -6,12 +6,12 @@
 //! `plan` copies the crate. Inside the sandbox, `probe` is called again and again, as for `needless`: it goes through the
 //! whole search with the results that the folder of notes has, and names the copies that are missing.
 
-use crate::crates::{closure, place, rule_name};
-use crate::dev;
-use crate::files::{fail, is_file, make_dir, name_of, read, remove, write};
-use crate::library::{lemma_uses, library_statements, statements_of, Statement};
-use crate::needless as search;
-use crate::outcome::{below_of, lines_of, show, PART};
+use crate::tool::crates::{closure, place, rule_name};
+use crate::tool::dev;
+use crate::tool::files::{fail, is_file, make_dir, name_of, read, remove, write};
+use crate::tool::library::{lemma_uses, library_statements, statements_of, Statement};
+use crate::tool::needless as search;
+use crate::tool::outcome::{below_of, lines_of, show, PART};
 use judge::find as rank;
 use judge::needless as decide;
 
@@ -283,7 +283,7 @@ fn lemmas(workspace: &str, name: &str, lab: &str, counted: &str) -> Vec<Lemma> {
     // The lines of `lemma_uses` are sorted by what they count.
     let counted: Vec<(&str, usize)> = counted.lines().filter_map(|line| line.split_once('\t'))
         .map(|(lemma, count)| (lemma, count.parse::<usize>().unwrap_or(0))).collect();
-    for Statement { module, name, text, line } in library_statements(lab) {
+    for Statement { module, name, text, line } in library_statements() {
         let file = format!("{module}:{}", line + 1);
         let named = format!("{module} {}", name.rsplit_once('.').map_or(name.as_str(), |(_, last)| last));
         let uses = counted.binary_search_by(|(lemma, _)| (*lemma).cmp(named.as_str())).map_or(0, |at| counted[at].1);
@@ -490,7 +490,7 @@ fn lib_text(of: &search::Crate) -> String {
 fn copy_with(of: &search::Crate, target: &str, lib: &str) {
     remove(target);
     make_dir(target);
-    crate::files::copy(&of.folder, target);
+    crate::tool::files::copy(&of.folder, target);
     make_dir(&format!("{target}/proofs"));
     write(&format!("{target}/proofs/Lib.antt"), lib);
 }
@@ -553,7 +553,7 @@ pub fn probe(workspace: &str, name: &str, notes: &str, lab: &str, seconds: &str)
     // Counted once: it reads some thousand files.
     let counted = format!("{notes}/uses");
     if !is_file(&counted) {
-        write(&counted, &lemma_uses(lab));
+        write(&counted, &lemma_uses());
     }
     let mut all = lemmas(workspace, name, lab, &read(&counted));
     let text = lib_text(&of);
@@ -765,6 +765,6 @@ pub fn judge(output_file: &str) -> bool {
             is_found = true;
         }
     }
-    println!("{}", crate::outcome::RESTS_ON);
+    println!("{}", crate::tool::outcome::RESTS_ON);
     is_found
 }

@@ -11,10 +11,10 @@
 //! end, where each lemma, left out alone, has to leave a goal open. The first set is the lemmas that the needless proofs
 //! call.
 
-use crate::crates::{depended_on, place, rule_name};
-use crate::dev;
-use crate::files::{copy, fail, folder_of, is_dir, is_file, make_dir, name_of, pad, pad_left, read, remove, sorted, write};
-use crate::outcome::{below_of, lines_of, show, PART};
+use crate::tool::crates::{depended_on, place, rule_name};
+use crate::tool::dev;
+use crate::tool::files::{copy, fail, folder_of, is_dir, is_file, make_dir, name_of, pad, pad_left, read, remove, sorted, write};
+use crate::tool::outcome::{below_of, lines_of, show, PART};
 use judge::needless as decide;
 
 const BEFORE: &str = "default_tactic_before";
@@ -663,8 +663,8 @@ fn first_error(output: &str) -> String {
         return String::from("the trial didn't end");
     };
     match lines.next().and_then(|line| line.trim().strip_prefix("--> ")) {
-        Some(place) => format!("{} ({place})", crate::files::cut(error, 120)),
-        None => String::from(crate::files::cut(error, 160)),
+        Some(place) => format!("{} ({place})", crate::tool::files::cut(error, 120)),
+        None => String::from(crate::tool::files::cut(error, 160)),
     }
 }
 
@@ -968,7 +968,7 @@ fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard
     } else {
         text.push_str("T WRONG: the crate without the needless proofs does NOT pass its trial. Take none of them out\n");
         for line in last.output.lines().filter(|line| line.starts_with("error") || line.starts_with("    goal ")).take(10) {
-            text.push_str(&format!("T   {}\n", crate::files::cut(line, 200)));
+            text.push_str(&format!("T   {}\n", crate::tool::files::cut(line, 200)));
         }
     }
     let code = !needless.is_empty() || !is_passed;
@@ -1151,6 +1151,6 @@ pub fn judge(folder: &str, output_file: &str, words: &[&str]) -> bool {
             }
         }
     }
-    println!("{}", crate::outcome::RESTS_ON);
+    println!("{}", crate::tool::outcome::RESTS_ON);
     is_clean && unused == 0
 }
