@@ -1,0 +1,1127 @@
+pub mod Words
+
+from Prim.Native.Nat use suc, zero, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use
+  Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
+from Rattle.judge.specs.Words use
+  ANALYZING, ANTT_PLACE, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
+  FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
+  ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, GOAL_END, FOUND_LINE, RULESET, MOD, USE, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
+  CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
+  CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
+  STEPS_BEHIND, UNDROPPED, LET_MUT, CRATE_WORD, SELF_WORD, SUPER_WORD, CODE_SAME, SHOWN_SAME, CODE_LAYER_CALLS, SHOWN_LAYER_CALLS, CODE_LAYER, SHOWN_LAYER, CODE_DIFFERENT, SHOWN_DIFFERENT, LINUX_SAME, COMPARED, NONE_DIFFERENT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, TIME_PART, TIME_RAN, SECONDS, STOPPED, NO_ANSWER, BY_NAME, OLD_OF, NOT_IN, MORE_THAN_ONCE,
+  DIALECT, ENUM_WORD, PUB_START, CLOSE_BRACE, ENDED_PART, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
+from Rattle.judge.types use answers-Found, growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, paths-Place, text-Kind, toml-Item, toml-Quoted, toml-Step
+from native.List use drop, set, take
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- What a byte can be.
+abbrev pub belongs : text-Kind → ℕ → Bool
+belongs text-Kind.Name x =
+  (leb 97 x && leb x 122) || ((leb 65 x && leb x 90) || ((leb 48 x && leb x 57) || (eqb x 95 || eqb x 45)))
+belongs text-Kind.Digit x = leb 48 x && leb x 57
+belongs text-Kind.Blank x = eqb x 32 || eqb x 9
+belongs text-Kind.InLine x = not (eqb x 10)
+belongs text-Kind.Word x =
+  not (eqb x 32 || (eqb x 9 || (eqb x 40 || (eqb x 41 || (eqb x 123 || (eqb x 125 || (eqb x 58 || eqb x 44)))))))
+belongs text-Kind.Path x =
+  (leb 97 x && leb x 122) || ((leb 65 x && leb x 90) || ((leb 48 x && leb x 57) || (eqb x 95 || eqb x 46)))
+belongs text-Kind.Space x = eqb x 32 || (eqb x 9 || (eqb x 10 || eqb x 13))
+belongs text-Kind.InStatement x = not (eqb x 59)
+
+-- The second text begins with the first.
+abbrev pub begins : List ℕ → List ℕ → Bool
+begins [] text = true
+begins (x ∷ start) [] = false
+begins (x ∷ start) (y ∷ text) = eqb x y && begins start text
+
+-- The text without the bytes of this kind at its start.
+abbrev pub skip : text-Kind → List ℕ → List ℕ
+skip kind [] = []
+skip kind (x ∷ rest) = cond (belongs kind x) (skip kind rest) (x ∷ rest)
+
+-- The word is somewhere in the text.
+abbrev pub has : List ℕ → List ℕ → Bool
+has word [] = false
+has word (x ∷ rest) = begins word (x ∷ rest) || has word rest
+
+-- At how many places the word is, also where two of them overlap.
+abbrev pub places : List ℕ → List ℕ → ℕ
+places word [] = 0
+places word (x ∷ rest) = cond (begins word (x ∷ rest)) 1 0 + places word rest
+
+-- The text begins with a byte of this kind.
+abbrev pub starts : text-Kind → List ℕ → Bool
+starts kind [] = false
+starts kind (x ∷ rest) = belongs kind x
+
+abbrev pub empty : List ℕ → Bool
+empty [] = true
+empty (x ∷ rest) = false
+
+abbrev pub blank : List ℕ → Bool
+blank line = empty (skip text-Kind.Blank line)
+
+-- A line that is empty or tells only of Bazel's own work.
+abbrev pub noise : List ℕ → Bool
+noise line =
+  blank line || (begins BRACKET line || (begins INFO line || (begins DEBUG line
+  || (begins LOADING line || (begins ANALYZING line || (begins COMPUTING line
+  || (begins FETCHING line || (begins STARTING line || (begins EXTRACTING line
+  || (begins TARGET line || (begins BAZEL_BIN line || (begins MEMORY_IS_SHORT line
+  || begins UNABLE line))))))))))))
+
+-- The compiler begins the message about an error so.
+abbrev pub is_error : List ℕ → Bool
+is_error line = begins ERROR line
+
+-- error: `NAME` has goals
+abbrev pub opens_goals : List ℕ → Bool
+opens_goals line = begins ERROR_IN line
+  && (starts text-Kind.Name (drop 8 line) && begins HAS_GOALS (skip text-Kind.Name (drop 8 line)))
+
+-- NAME, line NUMBER :
+abbrev pub names_goal : List ℕ → Bool
+names_goal text = starts text-Kind.Word text
+  && (begins AT_LINE (skip text-Kind.Word text)
+    && (starts text-Kind.Digit (drop 7 (skip text-Kind.Word text))
+      && begins COLON (skip text-Kind.Digit (drop 7 (skip text-Kind.Word text)))))
+
+-- The same after spaces and the word `goal`.
+abbrev pub is_goal : List ℕ → Bool
+is_goal line = starts text-Kind.Blank line
+  && (begins GOAL (skip text-Kind.Blank line) && names_goal (drop 5 (skip text-Kind.Blank line)))
+
+abbrev pub inside_after : Bool → List ℕ → Bool
+inside_after inside line = opens_goals line
+  || (inside && (not (begins ERROR line) && (not (begins FOUND line) && not (begins WARNING line))))
+
+abbrev pub is_wanted : Bool → Bool → List ℕ → Bool
+is_wanted full inside line = not (noise line)
+  && (full || (not inside || (begins ERROR line || (is_goal line
+    || begins ARROW (skip text-Kind.Blank line)))))
+
+abbrev pub is_shown : Bool → Bool → ℕ → List ℕ → Bool
+is_shown full inside shown line = is_wanted full inside line && (full || (ltb shown report-MOST_LINES || begins ERROR line))
+
+-- For each line whether it is shown, after `shown` other lines that are.
+abbrev pub choose : Bool → Bool → ℕ → List (List ℕ) → List Bool
+choose full inside shown [] = []
+choose full inside shown (line ∷ rest) =
+  is_shown full (inside_after inside line) shown line
+  ∷ choose full (inside_after inside line) (cond (is_shown full (inside_after inside line) shown line) (shown + 1) shown) rest
+
+abbrev pub any_has : List ℕ → List (List ℕ) → Bool
+any_has word [] = false
+any_has word (line ∷ rest) = has word line || any_has word rest
+
+-- The number of the first line that names a goal, if the first of these lines has the number `i`.
+abbrev pub first_goal : ℕ → List (List ℕ) → Option ℕ
+first_goal i [] = None
+first_goal i (line ∷ rest) = cond (is_goal line) (Some i) (first_goal (i + 1) rest)
+
+-- The number of the first line that heads open goals, if the first of these lines has the number `i`.
+abbrev pub first_head : ℕ → List (List ℕ) → Option ℕ
+first_head i [] = None
+first_head i (line ∷ rest) = cond (opens_goals line) (Some i) (first_head (i + 1) rest)
+
+abbrev pub first_error : ℕ → List (List ℕ) → Option ℕ
+first_error i [] = None
+first_error i (line ∷ rest) = cond (begins ERROR line) (Some i) (first_error (i + 1) rest)
+
+-- Of the lines after a message: the next `-->` comes before the next error, and names a file of AnTT that isn't the file
+-- that the bug rewrote.
+abbrev pub in_proof : List ℕ → List (List ℕ) → Bool
+in_proof changed [] = false
+in_proof changed (line ∷ rest) = cond (begins ARROW (skip text-Kind.Blank line))
+  (has ANTT_PLACE line && not (has changed line))
+  (cond (begins ERROR line) false (in_proof changed rest))
+
+-- An error that says neither that the code does IO nor that the proof doesn't fit: the changed text itself is wrong.
+abbrev pub first_broken : List ℕ → ℕ → List (List ℕ) → Option ℕ
+first_broken changed i [] = None
+first_broken changed i (line ∷ rest) =
+  cond (begins ERROR line && (not (has ANY_IO line) && not (in_proof changed rest))) (Some i)
+    (first_broken changed (i + 1) rest)
+
+-- A pass, the first goal, the first head of goals, the first error in the code, IO, the first error.
+abbrev pub verdict_of : Bool → Option ℕ → Option ℕ → Option ℕ → Bool → Option ℕ → report-Verdict
+verdict_of true goal head broken does_io error = report-Verdict.Missed
+verdict_of false (some i) head broken does_io error = report-Verdict.Goal i
+verdict_of false none (some i) broken does_io error = report-Verdict.Goal i
+verdict_of false none none (some i) does_io error = report-Verdict.Broken i
+verdict_of false none none none true error = report-Verdict.DoesIo
+verdict_of false none none none false (some i) = report-Verdict.OtherCode
+verdict_of false none none none false none = report-Verdict.Unknown
+
+abbrev pub verdict : List ℕ → List (List ℕ) → report-Verdict
+verdict changed lines = verdict_of (any_has PASSES lines) (first_goal 0 lines) (first_head 0 lines)
+  (first_broken changed 0 lines) (any_has ANY_IO lines) (first_error 0 lines)
+
+abbrev pub found : Option ℕ → Bool
+found none = false
+found (some i) = true
+
+abbrev pub is_refused : report-Verdict → Bool
+is_refused (report-Verdict.Goal i) = true
+is_refused report-Verdict.DoesIo = true
+is_refused report-Verdict.OtherCode = true
+is_refused _ = false
+
+-- A goal is open. Or each error says that the code does IO or that the proof doesn't fit, and there is such a message.
+abbrev pub says_refused : List ℕ → List (List ℕ) → Bool
+says_refused changed lines = found (first_goal 0 lines) || (found (first_head 0 lines)
+  || (not (found (first_broken changed 0 lines)) && (any_has ANY_IO lines || found (first_error 0 lines))))
+
+abbrev pub refused_bugs : List report-Verdict → ℕ
+refused_bugs [] = 0
+refused_bugs (verdict ∷ rest) = cond (is_refused verdict) 1 0 + refused_bugs rest
+
+abbrev pub broken_bugs : List report-Verdict → ℕ
+broken_bugs [] = 0
+broken_bugs (report-Verdict.Broken i ∷ rest) = 1 + broken_bugs rest
+broken_bugs (_ ∷ rest) = broken_bugs rest
+
+abbrev pub unknown_bugs : List report-Verdict → ℕ
+unknown_bugs [] = 0
+unknown_bugs (report-Verdict.Unknown ∷ rest) = 1 + unknown_bugs rest
+unknown_bugs (_ ∷ rest) = unknown_bugs rest
+
+abbrev pub missed : List report-Verdict → ℕ
+missed [] = 0
+missed (report-Verdict.Missed ∷ rest) = 1 + missed rest
+missed (_ ∷ rest) = missed rest
+
+abbrev pub by_other_code : List report-Verdict → ℕ
+by_other_code [] = 0
+by_other_code (report-Verdict.OtherCode ∷ rest) = 1 + by_other_code rest
+by_other_code (_ ∷ rest) = by_other_code rest
+
+abbrev pub allowed : growth-Growth → ℕ
+allowed growth-Growth.Zero = 0
+allowed growth-Growth.Constant = 1
+allowed growth-Growth.Log = 2
+allowed growth-Growth.Linear = 100
+allowed growth-Growth.NLogN = 150
+
+-- Ten times more than allowed. What is below the noise counts as the noise.
+abbrev pub grew : ℕ → ℕ → ℕ → growth-Growth → Bool
+grew before after noise growth = ltb (cond (ltb before noise) noise before * (10 * allowed growth)) after
+
+abbrev pub largest : List ℕ → ℕ
+largest [] = 0
+largest (x ∷ rest) = cond (ltb x (largest rest)) (largest rest) x
+
+-- ---- bugs.toml
+
+abbrev pub unescape : ℕ → Option ℕ
+unescape x =
+  cond (eqb x 110) (Some 10) (cond (eqb x 116) (Some 9) (cond (eqb x 114) (Some 13) (cond (eqb x 34) (Some 34)
+    (cond (eqb x 92) (Some 92) None))))
+
+abbrev pub closes : ℕ → Bool → List ℕ → Bool
+closes quote many text = cond many (begins [ quote, quote, quote ] text) (begins [ quote ] text)
+
+-- One more byte at the front of a text that was read, if there is one.
+abbrev pub with_byte : Option ℕ → Option (List ℕ × List ℕ) → Option (List ℕ × List ℕ)
+with_byte none it = None
+with_byte (some x) none = None
+with_byte (some x) (some it) = Some (x ∷ it.0, it.1)
+
+-- A text up to its closing quotes, and what comes after them. `escaped`: the byte before was a `\`.
+abbrev pub quoted : ℕ → Bool → Bool → List ℕ → Option (List ℕ × List ℕ)
+quoted quote many escaped [] = None
+quoted quote many true (x ∷ rest) = with_byte (unescape x) (quoted quote many false rest)
+quoted quote many false (x ∷ rest) =
+  cond (closes quote many (x ∷ rest)) (Some ([], drop (cond many 3 1) (x ∷ rest)))
+    (cond (eqb x 92 && eqb quote 34) (quoted quote many true rest)
+      (cond (eqb x 10 && not many) None (with_byte (Some x) (quoted quote many false rest))))
+
+abbrev pub after_quotes : ℕ → List ℕ → Option (List ℕ × List ℕ)
+after_quotes quote text = cond (closes quote true text)
+  (quoted quote true false (cond (begins [ 10 ] (drop 3 text)) (drop 4 text) (drop 3 text)))
+  (quoted quote false false (drop 1 text))
+
+abbrev pub value : List ℕ → Option (List ℕ × List ℕ)
+value [] = None
+value (x ∷ rest) = cond (eqb x 34 || eqb x 39) (after_quotes x (x ∷ rest)) None
+
+-- What stands at the start of a text, and the rest.
+pub data Next : Type 0 where
+  over : List ℕ → Next
+  table : List ℕ → Next
+  pair_of : List ℕ → List ℕ → List ℕ → Next
+  wrong : Next
+
+-- The bytes of this kind at the start of a text.
+abbrev pub front : text-Kind → List ℕ → List ℕ
+front kind [] = []
+front kind (x ∷ rest) = cond (belongs kind x) (x ∷ front kind rest) []
+
+abbrev pub pair_with : List ℕ → Option (List ℕ × List ℕ) → Next
+pair_with key none = wrong
+pair_with key (some it) = pair_of key it.0 it.1
+
+-- KEY = "VALUE"
+abbrev pub pair : List ℕ → Next
+pair text = cond (begins [ 61 ] (skip text-Kind.Blank (skip text-Kind.Name text)))
+  (pair_with (front text-Kind.Name text)
+    (value (skip text-Kind.Blank (drop 1 (skip text-Kind.Blank (skip text-Kind.Name text))))))
+  wrong
+
+-- The first byte decides: a space, a line's end, `#`, `[` or a letter.
+abbrev pub step : List ℕ → Next
+step [] = wrong
+step (x ∷ rest) = cond (belongs text-Kind.Blank x || eqb x 10) (over rest)
+  (cond (eqb x 35) (over (skip text-Kind.InLine rest))
+    (cond (begins [ 91, 91, 98, 117, 103, 93, 93 ] (x ∷ rest)) (table (drop 7 (x ∷ rest)))
+      (cond (belongs text-Kind.Name x) (pair (x ∷ rest)) wrong)))
+
+abbrev pub rest_after : List ℕ → toml-Step → Next
+rest_after text (toml-Step.Over next) = over (drop next text)
+rest_after text (toml-Step.Table next) = table (drop next text)
+rest_after text (toml-Step.Pair key value next) = pair_of key value (drop next text)
+rest_after text toml-Step.Wrong = wrong
+
+-- The next place is further on, and inside the text.
+abbrev pub goes_on : ℕ → ℕ → toml-Step → Type 0
+goes_on at end (toml-Step.Over next) = (at < next) × (next ≤ end)
+goes_on at end (toml-Step.Table next) = (at < next) × (next ≤ end)
+goes_on at end (toml-Step.Pair key value next) = (at < next) × (next ≤ end)
+goes_on at end toml-Step.Wrong = ⊤
+
+-- The whole text says these things, in this order, and nothing else.
+pub data Reads : List ℕ → List toml-Item → Type 0 where
+  ended : Reads [] []
+  passes : (text rest : List ℕ) (items : List toml-Item) → step text ≡ over rest → Reads rest items → Reads text items
+  begins_bug : (text rest : List ℕ) (items : List toml-Item) → step text ≡ table rest → Reads rest items
+    → Reads text (toml-Item.Table ∷ items)
+  has_pair : (text key value rest : List ℕ) (items : List toml-Item) → step text ≡ pair_of key value rest
+    → Reads rest items → Reads text (toml-Item.Pair key value ∷ items)
+
+-- ---- braces
+
+-- The byte stands alone on the line, after exactly this many spaces or tabs.
+abbrev pub alone : ℕ → ℕ → List ℕ → Bool
+alone byte indent line = eqb (length line) (indent + length (skip text-Kind.Blank line))
+  && (begins [ byte ] (skip text-Kind.Blank line) && blank (drop 1 (skip text-Kind.Blank line)))
+
+abbrev pub first_alone : ℕ → ℕ → ℕ → List (List ℕ) → Option ℕ
+first_alone byte indent i [] = None
+first_alone byte indent i (line ∷ rest) = cond (alone byte indent line) (Some i) (first_alone byte indent (i + 1) rest)
+
+-- ---- signatures
+
+-- How many `(` and `[` are open after one more byte.
+abbrev pub deeper : ℕ → ℕ → ℕ
+deeper depth x = cond (eqb x 40 || eqb x 91) (depth + 1) (cond (eqb x 41 || eqb x 93) (depth - 1) depth)
+
+-- What follows the first `->` that nothing holds.
+abbrev pub arrow : ℕ → List ℕ → Option (List ℕ)
+arrow depth [] = None
+arrow depth (x ∷ rest) =
+  cond (eqb depth 0 && (eqb x 45 && begins [ 62 ] rest)) (Some (drop 1 rest)) (arrow (deeper depth x) rest)
+
+-- The word, and then only spaces.
+abbrev pub is_last : List ℕ → List ℕ → Bool
+is_last word text = begins word text && blank (drop (length word) text)
+
+abbrev pub is_number : List ℕ → Bool
+is_number text = is_last U8 text || (is_last U16 text || (is_last U32 text || (is_last U64 text || (is_last U128 text
+  || (is_last USIZE text || (is_last I8 text || (is_last I16 text || (is_last I32 text || (is_last I64 text
+  || (is_last I128 text || is_last ISIZE text))))))))))
+
+abbrev pub type_of : List ℕ → source-Returns
+type_of text = cond (begins UNIT text) source-Returns.Nothing
+  (cond (is_last BOOL text) source-Returns.Truth
+    (cond (is_number text) source-Returns.Number
+      (cond (is_last STEPS text) source-Returns.Counter
+        (cond (begins OPTION text) source-Returns.Maybe
+          (cond (begins VEC text) source-Returns.Many (cond (begins DONE text) source-Returns.Done source-Returns.Other))))))
+
+abbrev pub returns_of : Option (List ℕ) → source-Returns
+returns_of none = source-Returns.Nothing
+returns_of (some rest) = type_of (skip text-Kind.Blank rest)
+
+abbrev pub returns : List ℕ → source-Returns
+returns signature = returns_of (arrow 0 signature)
+
+abbrev pub bodies : source-Returns → List source-Body
+bodies source-Returns.Nothing = [ source-Body.Nothing ]
+bodies source-Returns.Truth = [ source-Body.False, source-Body.True ]
+bodies source-Returns.Number = [ source-Body.Zero ]
+bodies source-Returns.Maybe = [ source-Body.Absent ]
+bodies source-Returns.Many = [ source-Body.NoItems ]
+bodies source-Returns.Done = [ source-Body.Success ]
+bodies source-Returns.Counter = [ source-Body.NoSteps ]
+bodies source-Returns.Other = []
+
+abbrev pub code_of : source-Body → List ℕ
+code_of source-Body.False = FALSE
+code_of source-Body.True = TRUE
+code_of source-Body.Absent = NONE
+code_of source-Body.Zero = ZERO
+code_of source-Body.NoItems = NEW_VEC
+code_of source-Body.Success = OK_UNIT
+code_of source-Body.NoSteps = NO_STEPS
+code_of source-Body.Nothing = []
+
+-- Each line with its end.
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (line ∷ rest) = line ++ (10 ∷ joined rest)
+
+-- What stands after a `&`, past a lifetime if there is one.
+abbrev pub borrowed : List ℕ → List ℕ
+borrowed text =
+  cond (begins [ 39 ] text) (skip text-Kind.Blank (skip text-Kind.Name (drop 1 text))) text
+
+abbrev pub lends : List ℕ → Bool
+lends [] = false
+lends (x ∷ rest) = (eqb x 38 && begins MUT (borrowed rest)) || lends rest
+
+-- ---- contracts
+
+-- `⊤ }`
+abbrev pub top_and_close : List ℕ → Bool
+top_and_close text = begins TOP text && begins CLOSE (skip text-Kind.Blank (drop 3 text))
+
+-- `{ ⊤ }`
+abbrev pub empty_body : List ℕ → Bool
+empty_body text = begins OPEN text && top_and_close (skip text-Kind.Blank (drop 1 text))
+
+-- The same, with a name before it or without.
+abbrev pub empty_clause : List ℕ → Bool
+empty_clause text =
+  empty_body (skip text-Kind.Blank (skip text-Kind.Name (skip text-Kind.Blank text)))
+
+-- Some `ensures` says something.
+abbrev pub says : List ℕ → Bool
+says [] = false
+says (x ∷ rest) = (begins ENSURES (x ∷ rest) && not (empty_clause (drop 7 (x ∷ rest)))) || says rest
+
+-- The text begins with `ensures `, the name, and a clause that says something.
+abbrev pub says_here : List ℕ → List ℕ → Bool
+says_here name text = begins ENSURES_BLANK text && (begins name (skip text-Kind.Blank (drop 8 text))
+  && (not (starts text-Kind.Name (drop (length name) (skip text-Kind.Blank (drop 8 text)))) && not (empty_clause (drop 7 text))))
+
+abbrev pub says_of : List ℕ → List ℕ → Bool
+says_of name [] = false
+says_of name (x ∷ rest) = says_here name (x ∷ rest) || says_of name rest
+
+abbrev pub gives_nothing : source-Returns → Bool
+gives_nothing source-Returns.Nothing = true
+gives_nothing source-Returns.Truth = false
+gives_nothing source-Returns.Number = false
+gives_nothing source-Returns.Maybe = false
+gives_nothing source-Returns.Many = false
+gives_nothing source-Returns.Done = false
+gives_nothing source-Returns.Counter = false
+gives_nothing source-Returns.Other = false
+
+abbrev pub answers : List ℕ → List ℕ → source-Answer
+answers signature contract = cond (says contract) source-Answer.Said
+  (cond (gives_nothing (returns signature) && not (lends signature)) source-Answer.NoneToSay source-Answer.Missing)
+
+-- ---- steps in a signature
+
+-- The word is somewhere as a whole word. `inside`: the byte before was one of a name.
+abbrev pub mentions : List ℕ → Bool → List ℕ → Bool
+mentions word inside [] = false
+mentions word inside (x ∷ rest) =
+  (not inside && (begins word (x ∷ rest) && not (starts text-Kind.Name (drop (length word) (x ∷ rest)))))
+  || mentions word (belongs text-Kind.Name x) rest
+
+abbrev pub passes_after : Option (List ℕ) → Bool
+passes_after none = false
+passes_after (some rest) = mentions STEPS false rest
+
+abbrev pub passes_steps : List ℕ → Bool
+passes_steps signature = has LENT_STEPS signature || passes_after (arrow 0 signature)
+
+-- `(T, Steps)`: the `T`.
+abbrev pub inner_of : List ℕ → Option (List ℕ)
+inner_of type = cond (not (begins PAREN type) || ltb (length type) 9) None
+  (cond (begins COMMA_STEPS (drop (length type - 8) type)) (Some (take (length type - 8 - 1) (drop 1 type))) None)
+
+abbrev pub beside_after : Option (List ℕ) → Option (List ℕ)
+beside_after none = None
+beside_after (some rest) = inner_of (skip text-Kind.Blank rest)
+
+abbrev pub beside_steps : List ℕ → Option (List ℕ)
+beside_steps signature = beside_after (arrow 0 signature)
+
+abbrev pub with_steps : List ℕ → List ℕ
+with_steps code = 40 ∷ (cond (eqb (length code) 0) UNIT code ++ STEPS_BEHIND)
+
+-- ---- proof files
+
+abbrev pub after : List ℕ → List ℕ → List ℕ
+after word text = cond (begins word text) (drop (length word) text) text
+
+-- A name of the function: its own, or one that begins with it and `-`.
+abbrev pub owns : List ℕ → List ℕ → Bool
+owns name word =
+  begins name word && (eqb (length word) (length name) || begins DASH (drop (length name) word))
+
+-- A declaration begins at the first column, with no closing mark and no comment.
+abbrev pub starts_block : List ℕ → Bool
+starts_block [] = false
+starts_block (x ∷ rest) = not (eqb x 32 || (eqb x 9 || (eqb x 125 || (eqb x 41 || (eqb x 93
+  || (eqb x 123 || (eqb x 124 || (begins DASHES (x ∷ rest) || begins UNFOLDING (x ∷ rest)))))))))
+
+abbrev pub is_import : List ℕ → Bool
+is_import line = (begins FROM line || begins PUB_FROM line) && (has CRATE_PART line || has CONTRACTS_PART line)
+
+-- The name that a line declares.
+abbrev pub declared : List ℕ → List ℕ
+declared line = front text-Kind.Word
+  (after RECORD (after DATA (after PUB (after ABBREV (after INSTANCE (after UNFOLDABLE (after PUB line)))))))
+
+-- A line without the function's names and the comma behind each. The number: so many bytes are still to be left out.
+abbrev pub unimport : List ℕ → ℕ → List ℕ → List ℕ
+unimport name k [] = []
+unimport name (suc k) (x ∷ rest) = unimport name k rest
+unimport name zero (x ∷ rest) = cond (belongs text-Kind.Word x)
+  (cond (owns name (x ∷ front text-Kind.Word rest))
+    (unimport name (length (front text-Kind.Word rest) + cond (begins COMMA (skip text-Kind.Word rest)) 1 0) rest)
+    ((x ∷ front text-Kind.Word rest) ++ unimport name (length (front text-Kind.Word rest)) rest))
+  (x ∷ unimport name 0 rest)
+
+abbrev pub kept : List ℕ → Bool → Bool → List ℕ → List ℕ
+kept name true import line = []
+kept name false true line = unimport name 0 line ++ [ 10 ]
+kept name false false line = line ++ [ 10 ]
+
+-- The lines that are left, if the line before them was left out, or was part of an import.
+abbrev pub cut : List ℕ → Bool → Bool → List (List ℕ) → List ℕ
+cut name dropped import [] = []
+cut name dropped import (line ∷ rest) =
+  kept name (cond (starts_block line) (owns name (declared line)) dropped)
+    (cond (starts_block line) (is_import line) import) line
+  ++ cut name (cond (starts_block line) (owns name (declared line)) dropped)
+    (cond (starts_block line) (is_import line) import) rest
+
+-- ---- what becomes of a lazy answer
+
+-- error: `NAME` has goals
+abbrev pub own_head : List ℕ → List ℕ
+own_head name = ERROR_IN ++ (name ++ HAS_GOALS)
+
+abbrev pub other_error : List ℕ → ℕ → List (List ℕ) → Option ℕ
+other_error own i [] = None
+other_error own i (line ∷ rest) =
+  cond (begins ERROR line && not (begins own line)) (Some i) (other_error own (i + 1) rest)
+
+abbrev pub lazy_of : Bool → Option ℕ → Option ℕ → report-Lazy
+lazy_of true other goal = report-Lazy.Hole
+lazy_of false (some i) goal = report-Lazy.Broke i
+lazy_of false none (some i) = report-Lazy.Refused i
+lazy_of false none none = report-Lazy.Silent
+
+abbrev pub lazy_verdict : List ℕ → List (List ℕ) → report-Lazy
+lazy_verdict name lines =
+  lazy_of (any_has PASSES lines) (other_error (own_head name) 0 lines) (first_goal 0 lines)
+
+abbrev pub holes : List report-Lazy → ℕ
+holes [] = 0
+holes (report-Lazy.Hole ∷ rest) = 1 + holes rest
+holes (_ ∷ rest) = holes rest
+
+abbrev pub refusals : List report-Lazy → ℕ
+refusals [] = 0
+refusals (report-Lazy.Refused i ∷ rest) = 1 + refusals rest
+refusals (_ ∷ rest) = refusals rest
+
+-- ---- loops
+
+-- The word stands here, and no name goes on behind it.
+abbrev pub whole : List ℕ → List ℕ → Bool
+whole word text = begins word text && not (starts text-Kind.Name (drop (length word) text))
+
+-- A loop at this place, if a word of one begins here.
+abbrev pub loop_here : ℕ → List ℕ → List steps-Loop
+loop_here at text = cond (whole FOR text) [ record { at = at; counted = true; } ]
+  (cond (whole WHILE text || whole LOOP text) [ record { at = at; counted = false; } ] [])
+
+-- `inside`: the byte before was one of a name.
+abbrev pub loops : Bool → ℕ → List ℕ → List steps-Loop
+loops inside at [] = []
+loops inside at (x ∷ rest) =
+  cond inside [] (loop_here at (x ∷ rest)) ++ loops (belongs text-Kind.Name x) (at + 1) rest
+
+-- How many brackets of a value are open after one more byte.
+abbrev pub nest : ℕ → ℕ → ℕ
+nest depth x = cond (eqb x 123 || eqb x 40) (depth + 1) (cond (eqb x 125 || eqb x 41) (depth - 1) depth)
+
+abbrev pub value_of : ℕ → List ℕ → List ℕ
+value_of depth [] = []
+value_of depth (x ∷ rest) = cond (eqb depth 0 && (eqb x 59 || (eqb x 125 || eqb x 41))) []
+  (x ∷ value_of (nest depth x) rest)
+
+-- The word ends with `-measure`.
+abbrev pub names_measure : List ℕ → Bool
+names_measure word = leb 8 (length word) && begins MEASURE (drop (length word - 8) word)
+
+-- The measure that a name gives, if a `=` follows it.
+abbrev pub measure_here : List ℕ → List ℕ → List steps-Measure
+measure_here word text = cond (names_measure word && begins EQUALS text)
+  [ record { name = word; value = value_of 0 (skip text-Kind.Blank (drop 1 text)); } ] []
+
+-- The first list: the name that is being passed.
+abbrev pub measures : List ℕ → List ℕ → List steps-Measure
+measures word [] = []
+measures word (x ∷ rest) = cond (belongs text-Kind.Name x) (measures (word ++ [ x ]) rest)
+  (measure_here word (skip text-Kind.Blank (x ∷ rest)) ++ measures [] rest)
+
+-- What follows the first `{` that no `(` and no `[` holds.
+abbrev pub body_of : ℕ → List ℕ → Option (List ℕ)
+body_of depth [] = None
+body_of depth (x ∷ rest) = cond (eqb depth 0 && eqb x 123) (Some rest) (body_of (deeper depth x) rest)
+
+-- `NAME.one();`
+abbrev pub counts_one : List ℕ → Bool
+counts_one text = ltb 4 (length text - length (skip text-Kind.Path text))
+  && (begins ONE (drop (length text - length (skip text-Kind.Path text) - 4) text) && begins CALLED (skip text-Kind.Path text))
+
+abbrev pub counts_body : Option (List ℕ) → Bool
+counts_body none = false
+counts_body (some rest) = counts_one (skip text-Kind.Space rest)
+
+abbrev pub counts_first : List ℕ → Bool
+counts_first text = counts_body (body_of 0 text)
+
+-- What stands behind the `;` that the text begins with.
+abbrev pub after_statement : List ℕ → Bool
+after_statement [] = false
+after_statement (x ∷ rest) = counts_one (skip text-Kind.Space rest)
+
+abbrev pub counts_let : List ℕ → Bool
+counts_let text = cond (not (begins LET_MUT text)) (counts_one text) (after_statement (skip text-Kind.InStatement text))
+
+abbrev pub counts_call : List ℕ → Bool
+counts_call body = counts_let (skip text-Kind.Space body)
+
+abbrev pub loses : List ℕ → Bool
+loses body = has FORGET body || has UNDROPPED body
+
+-- The word ends where `at` is.
+abbrev pub ends : List ℕ → ℕ → List ℕ → Bool
+ends word at text = leb (length word) at && begins word (drop (at - length word) text)
+
+abbrev pub call_at : List ℕ → ℕ → List ℕ → steps-Call
+call_at name at body = cond (not (begins name (drop at body)) || not (begins PAREN (drop (at + length name) body))) steps-Call.No
+  (cond (ends SELF_DOT at body || ends SELF_PATH at body) steps-Call.Own
+    (cond (ends PATH_MARK at body) steps-Call.Path
+      (cond (ends DOT at body) steps-Call.Dot
+        (cond ((ltb 0 at && starts text-Kind.Name (drop (at - 1) body)) || ends FN_HEAD at body) steps-Call.No steps-Call.Bare))))
+
+abbrev pub calls : steps-Call → Bool → Bool → Bool → Bool
+calls steps-Call.No is_method own named = false
+calls steps-Call.Bare is_method own named = not is_method
+calls steps-Call.Own is_method own named = is_method && own
+calls steps-Call.Dot is_method own named = is_method
+calls steps-Call.Path is_method own named = named
+
+abbrev pub steps : steps-Facts → steps-State
+steps facts = cond (not facts.loops && (not facts.calls && (not facts.passes || facts.counter))) steps-State.Once
+  (cond (facts.passes && facts.uncounted) steps-State.Missing
+    (cond facts.fast steps-State.Bounded
+      (cond facts.said steps-State.Unproved steps-State.Missing)))
+
+abbrev pub deep : Bool → Bool → Bool → steps-Deep
+deep recurses bounded said = cond (not recurses || bounded) steps-Deep.Fine (cond said steps-Deep.Words steps-Deep.Missing)
+
+-- ---- what a verdict rests on, and how a run ended
+
+abbrev pub marked : List ℕ → List ℕ → List (List ℕ) → List (List ℕ)
+marked mark put [] = []
+marked mark put (line ∷ rest) =
+  cond (begins mark line) ((put ++ drop (length mark) line) ∷ marked mark put rest) (marked mark put rest)
+
+-- The first of these that has a line.
+abbrev pub first_lines : List (List ℕ) → List (List ℕ) → List (List ℕ)
+first_lines [] other = other
+first_lines (x ∷ rest) other = x ∷ rest
+
+abbrev pub rests_on : List (List ℕ) → List (List ℕ)
+rests_on lines = first_lines (marked LISTED_AXIOM AXIOM_WORD lines)
+  (first_lines (marked LISTED_THIS THIS_WORD lines) (marked ADAPTER_MARK FOREIGN_CONTRACT lines))
+
+abbrev pub last_line : Option (List ℕ) → List (List ℕ) → Option (List ℕ)
+last_line so_far [] = so_far
+last_line so_far (x ∷ rest) = last_line (Some x) rest
+
+abbrev pub last_status : List (List ℕ) → Option (List ℕ)
+last_status lines = last_line None (marked ENDED_MARK [] lines)
+
+abbrev pub renamed : List ℕ → List ℕ → List ℕ → Option (List ℕ)
+renamed mark put line = cond (begins mark line) (Some (put ++ drop (length mark) line)) None
+
+abbrev pub either_line : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+either_line none other = other
+either_line (some x) other = Some x
+
+abbrev pub compared_line : List ℕ → Option (List ℕ)
+compared_line line = either_line (renamed CODE_SAME SHOWN_SAME line)
+  (either_line (renamed CODE_LAYER_CALLS SHOWN_LAYER_CALLS line)
+    (either_line (renamed CODE_LAYER SHOWN_LAYER line) (renamed CODE_DIFFERENT SHOWN_DIFFERENT line)))
+
+abbrev pub has_marked : List ℕ → List (List ℕ) → Bool
+has_marked mark lines = ltb 0 (length (marked mark [] lines))
+
+abbrev pub exe_holds : List (List ℕ) → Bool
+exe_holds lines = has_marked LINUX_SAME lines
+  && (has_marked COMPARED lines && (has_marked CODE_SAME lines && has_marked NONE_DIFFERENT lines))
+
+-- ---- which calls count
+
+abbrev pub follows : Bool → Bool → Bool → Bool → Bool
+follows takes same depends hands = takes && (same || (depends && not hands))
+
+-- ---- where a contract stands
+
+abbrev pub is_word : List ℕ → List ℕ → Bool
+is_word word text = eqb (length text) (length word) && begins word text
+
+abbrev pub is_local : List ℕ → Bool
+is_local from = eqb (length from) 0 || (is_word CRATE_WORD from || (is_word SELF_WORD from || is_word SUPER_WORD from))
+
+abbrev pub stands_on : Bool → List ℕ → Bool → Bool → Bool → source-Stands
+stands_on of_trait from declared beside says = cond (not of_trait) source-Stands.Header
+  (cond beside (cond declared source-Stands.Trait (cond says source-Stands.Header source-Stands.Elsewhere))
+    (cond (declared && is_local from) source-Stands.Trait source-Stands.Header))
+
+-- ---- when a built script may run again
+
+abbrev pub same_line : List ℕ → List ℕ → Bool
+same_line text word = eqb (length text) (length word) && begins word text
+
+abbrev pub same_lines : List (List ℕ) → List (List ℕ) → Bool
+same_lines [] [] = true
+same_lines [] (y ∷ ys) = false
+same_lines (x ∷ xs) [] = false
+same_lines (x ∷ xs) (y ∷ ys) = same_line x y && same_lines xs ys
+
+-- What a line of `sha256sum` has behind the digest.
+abbrev pub path_of : List ℕ → List ℕ
+path_of line = skip text-Kind.Blank (skip text-Kind.Word line)
+
+abbrev pub is_named : List (List ℕ) → List ℕ → Bool
+is_named [] path = false
+is_named (name ∷ rest) path = same_line path name || is_named rest path
+
+-- The same files in the same order, and each file whose line differs is one that the script names.
+abbrev pub only_named : List (List ℕ) → (then now : List (List ℕ)) → Bool
+only_named named [] [] = true
+only_named named [] (y ∷ ys) = false
+only_named named (x ∷ xs) [] = false
+only_named named (x ∷ xs) (y ∷ ys) =
+  (same_line x y || (same_line (path_of x) (path_of y) && is_named named (path_of y))) && only_named named xs ys
+
+-- ---- what a run answered
+
+-- The number of seconds in the first line that says that the time ran out, and nothing if no line does.
+abbrev pub time_limit : List (List ℕ) → List ℕ
+time_limit [] = []
+time_limit (line ∷ rest) = cond (begins TIME_PART line) (drop 9 line) (time_limit rest)
+
+abbrev pub has_line : List ℕ → List (List ℕ) → Bool
+has_line word [] = false
+has_line word (line ∷ rest) = same_line line word || has_line word rest
+
+abbrev pub is_answered : Bool → Bool → report-Verdict → Bool
+is_answered finished timed_out report-Verdict.Unknown = finished && not timed_out
+is_answered finished timed_out report-Verdict.Missed = finished
+is_answered finished timed_out (report-Verdict.Goal at) = finished
+is_answered finished timed_out report-Verdict.DoesIo = finished
+is_answered finished timed_out report-Verdict.OtherCode = finished
+is_answered finished timed_out (report-Verdict.Broken at) = finished
+
+abbrev pub is_lazy_answered : Bool → Bool → report-Lazy → Bool
+is_lazy_answered finished timed_out report-Lazy.Silent = finished && not timed_out
+is_lazy_answered finished timed_out report-Lazy.Hole = finished
+is_lazy_answered finished timed_out (report-Lazy.Refused at) = finished
+is_lazy_answered finished timed_out (report-Lazy.Broke at) = finished
+
+abbrev pub spaced : List (List ℕ) → List ℕ
+spaced [] = []
+spaced (name ∷ rest) = 32 ∷ (name ++ spaced rest)
+
+abbrev pub why_stopped : List ℕ → List ℕ
+why_stopped [] = STOPPED
+why_stopped (x ∷ rest) = TIME_RAN ++ ((x ∷ rest) ++ SECONDS)
+
+abbrev pub unanswered : List ℕ → List (List ℕ) → List ℕ
+unanswered seconds left = why_stopped seconds ++ (NO_ANSWER ++ (spaced left ++ BY_NAME))
+
+abbrev pub between : ℕ → List ℕ
+between places = cond (eqb places 0) NOT_IN MORE_THAN_ONCE
+
+abbrev pub misplaced_line : answers-Found → List ℕ
+misplaced_line bug = OLD_OF ++ (bug.name ++ (between bug.places ++ (bug.file ++ [ 10 ])))
+
+-- A line for each bug whose `old` isn't at exactly one place.
+abbrev pub misplaced : List answers-Found → List ℕ
+misplaced [] = []
+misplaced (bug ∷ rest) = cond (eqb bug.places 1) (misplaced rest) (misplaced_line bug ++ misplaced rest)
+
+-- ---- lines of a source
+
+abbrev pub indent : List ℕ → ℕ
+indent line = length line - length (skip text-Kind.Blank line)
+
+abbrev pub after_blank : List ℕ → List ℕ
+after_blank line = skip text-Kind.Blank line
+
+abbrev pub continues : List ℕ → List ℕ → Bool
+continues head line = ltb (indent line) (length line) && ltb (indent head) (indent line)
+
+abbrev pub any_begins : List ℕ → List (List ℕ) → Bool
+any_begins word [] = false
+any_begins word (line ∷ rest) = begins word line || any_begins word rest
+
+abbrev pub unchecked : Bool → List (List ℕ) → Bool
+unchecked unproved lines = unproved && not (any_begins DIALECT lines)
+
+abbrev pub capital : List ℕ → Bool
+capital [] = false
+capital (x ∷ rest) = leb 65 x && leb x 90
+
+abbrev pub ends_variant : List ℕ → Bool
+ends_variant text = empty text || (begins COMMA text || (begins CLOSE_BRACE text || begins EQUALS text))
+
+abbrev pub unit_of : List ℕ → Option (List ℕ)
+unit_of text = cond (capital text && ends_variant (skip text-Kind.Space (skip text-Kind.Name text)))
+  (Some (front text-Kind.Name text)) None
+
+abbrev pub declares : List ℕ → List ℕ → Bool
+declares word line =
+  (begins ENUM_WORD (skip text-Kind.Blank line) || begins PUB_START (skip text-Kind.Blank line))
+  && mentions word false line
+
+abbrev pub put_first : Option (List ℕ) → List (List ℕ) → List (List ℕ)
+put_first None rest = rest
+put_first (Some x) rest = x ∷ rest
+
+-- What stands behind the first `{`.
+abbrev pub after_brace : List ℕ → List ℕ
+after_brace [] = []
+after_brace (x ∷ rest) = cond (eqb x 123) rest (after_brace rest)
+
+abbrev pub opens_bracket : ℕ → Bool
+opens_bracket x = eqb x 40 || (eqb x 91 || eqb x 123)
+
+abbrev pub shuts_bracket : ℕ → Bool
+shuts_bracket x = eqb x 41 || (eqb x 93 || eqb x 125)
+
+-- The variants without data in an enum's body, `depth` brackets deep, and with the next variant's name still to come.
+abbrev pub variants_in : ℕ → Bool → List ℕ → List (List ℕ)
+variants_in depth is_next [] = []
+variants_in depth is_next (x ∷ rest) =
+  cond (opens_bracket x) (variants_in (suc depth) is_next rest)
+    (cond (shuts_bracket x) (cond (eqb depth 0) [] (variants_in (depth - 1) is_next rest))
+      (cond (eqb depth 0 && eqb x 44) (variants_in depth true rest)
+        (cond (eqb depth 0 && (is_next && (leb 65 x && leb x 90)))
+          (put_first (unit_of (x ∷ rest)) (variants_in depth false rest))
+          (variants_in depth is_next rest))))
+
+abbrev pub unit_variants : List ℕ → List (List ℕ) → List (List ℕ)
+unit_variants name [] = []
+unit_variants name (line ∷ rest) =
+  cond (declares (ENUM_WORD ++ name) line) (variants_in 0 true (after_brace (joined (line ∷ rest))))
+    (unit_variants name rest)
+
+abbrev pub ended_line : List ℕ → List ℕ
+ended_line name = ENDED_PART ++ name
+
+abbrev pub variant_path : List ℕ → List ℕ → List ℕ
+variant_path path name = path ++ (PATH_MARK ++ name)
+
+-- ---- what `needless` decides
+
+-- The name stands in the text as a whole word. The flag: the byte before is one of a name.
+abbrev pub names : List ℕ → Bool → List ℕ → Bool
+names name inside [] = false
+names name inside (x ∷ rest) =
+  (not inside && (begins name (x ∷ rest) && not (starts text-Kind.Name (drop (length name) (x ∷ rest)))))
+  || names name (belongs text-Kind.Name x) rest
+
+-- What a definition names that answers the goal `name`.
+abbrev pub goal_of : List ℕ → List ℕ
+goal_of name = name ++ GOAL_END
+
+abbrev pub whole_of : Bool → Bool → Bool → Bool
+whole_of passed counted other = passed || (counted && not other)
+
+-- An error that is no function with open goals.
+abbrev pub is_foreign : List ℕ → Bool
+is_foreign line = begins ERROR line && not (begins ERROR_IN line && has HAS_GOALS line)
+
+abbrev pub is_whole : Bool → Bool → Bool → List (List ℕ) → Bool
+is_whole passed counted other [] = whole_of passed counted other
+is_whole passed counted other (line ∷ rest) =
+  is_whole (passed || has PASSES line) (counted || begins FOUND_LINE line) (other || is_foreign line) rest
+
+-- error: `NAME` has goals
+abbrev pub function_of : List ℕ → List ℕ
+function_of line = cond (begins ERROR_IN line && has HAS_GOALS line) (front text-Kind.Name (drop 8 line)) []
+
+-- The goal that a line names, behind its function. The line has no blanks at its start.
+abbrev pub goal_in : List ℕ → List ℕ → List (List ℕ)
+goal_in function line =
+  cond (begins GOAL line && not (empty function)) [ function ++ (45 ∷ front text-Kind.Word (drop 5 line)) ] []
+
+abbrev pub opened : List ℕ → List (List ℕ) → List (List ℕ)
+opened function [] = []
+opened function (line ∷ rest) =
+  cond (begins ERROR line) (opened (function_of line) rest)
+    (goal_in function (skip text-Kind.Blank line) ++ opened function rest)
+
+-- Each name of the second list is in the first.
+abbrev pub within : List (List ℕ) → List (List ℕ) → Bool
+within target [] = true
+within target (name ∷ rest) = has_line name target && within target rest
+
+abbrev pub tried_answer : List ℕ → List (List ℕ) → List Bool → Option Bool
+tried_answer wanted [] closes = none
+tried_answer wanted (one ∷ tried) [] = none
+tried_answer wanted (one ∷ tried) (answer ∷ closes) =
+  cond (same_line one wanted) (some answer) (tried_answer wanted tried closes)
+
+abbrev pub without_member : ℕ → List ℕ → List ℕ
+without_member at wanted = set wanted at 48
+
+abbrev pub is_no : Option Bool → Bool
+is_no none = false
+is_no (some answer) = not answer
+
+-- Each member from the place `i` on is one that the set can't do without. The list is what is left of the set from there.
+abbrev pub is_least : List ℕ → List (List ℕ) → List Bool → ℕ → List ℕ → Bool
+is_least wanted tried closes i [] = true
+is_least wanted tried closes i (x ∷ rest) =
+  cond (eqb x 49) (is_no (tried_answer (without_member i wanted) tried closes)) true
+  && is_least wanted tried closes (suc i) rest
+
+abbrev pub marked_at : List Bool → ℕ → Bool
+marked_at [] i = false
+marked_at (mark ∷ marks) zero = mark
+marked_at (mark ∷ marks) (suc i) = marked_at marks i
+
+abbrev pub is_open_edge : List Bool → ℕ × ℕ → Bool
+is_open_edge marks edge = marked_at marks edge.0 && (ltb edge.1 (length marks) && not (marked_at marks edge.1))
+
+abbrev pub is_open : List Bool → List (ℕ × ℕ) → ℕ → Bool
+is_open marks [] k = false
+is_open marks (edge ∷ edges) zero = is_open_edge marks edge
+is_open marks (edge ∷ edges) (suc k) = is_open marks edges k
+
+-- No marked item uses an item that isn't marked.
+abbrev pub closed : List Bool → List (ℕ × ℕ) → Bool
+closed marks [] = true
+closed marks (edge ∷ edges) = not (is_open_edge marks edge) && closed marks edges
+
+-- Each item of the second list is marked in the first.
+abbrev pub covers : List Bool → List Bool → Bool
+covers marks [] = true
+covers [] (one ∷ start) = false
+covers (mark ∷ marks) (one ∷ start) = (not one || mark) && covers marks start
+
+abbrev pub used_by : List Bool → List (ℕ × ℕ) → ℕ → Bool
+used_by marks [] i = false
+used_by marks (edge ∷ edges) i = (marked_at marks edge.0 && eqb edge.1 i) || used_by marks edges i
+
+-- Each mark from the place `i` on is one of `start`, or has a marked item that uses it.
+abbrev pub grounded : List Bool → List (ℕ × ℕ) → List Bool → ℕ → List Bool → Bool
+grounded start edges marks i [] = true
+grounded start edges marks i (mark ∷ rest) =
+  (not mark || (marked_at start i || used_by marks edges i)) && grounded start edges marks (suc i) rest
+
+abbrev pub unmarked : List Bool → ℕ
+unmarked [] = 0
+unmarked (mark ∷ marks) = cond mark 0 1 + unmarked marks
+
+abbrev pub is_lead : List ℕ → Bool
+is_lead line = empty line || begins DASHES line
+
+abbrev pub next_starts : List (List ℕ) → Bool
+next_starts [] = false
+next_starts (line ∷ rest) = cond (is_lead line) (next_starts rest) (starts_block line)
+
+abbrev pub heads : Bool → List (List ℕ) → List Bool
+heads led [] = []
+heads led (line ∷ rest) =
+  (not led && (starts_block line || (is_lead line && next_starts rest))) ∷ heads (is_lead line) rest
+
+-- The lines of the parts that stay, if the part of the line before has the number `part`.
+abbrev pub without_parts : List Bool → ℕ → List Bool → List (List ℕ) → List ℕ
+without_parts gone part [] lines = []
+without_parts gone part (head ∷ heads) [] = []
+without_parts gone part (head ∷ heads) (line ∷ lines) =
+  cond (marked_at gone (cond head (suc part) part)) [] (line ++ [ 10 ])
+  ++ without_parts gone (cond head (suc part) part) heads lines
+
+-- The text begins with none of the words.
+abbrev pub not_any_of : List ℕ → List (List ℕ) → Bool
+not_any_of text [] = true
+not_any_of text (word ∷ words) = not (begins word text) && not_any_of text words
+
+abbrev pub is_public : List ℕ → Bool
+is_public line =
+  begins PUB line && not_any_of (drop 4 line) [ ABBREV, DATA, RECORD, RULESET, MOD, FROM, USE, INSTANCE ]
+
+-- ---- what `find` decides
+
+-- 1, and one more for each time that the number can be halved before it is 1 or less, at most so often.
+abbrev pub halved : ℕ → ℕ → ℕ
+halved zero rest = 1
+halved (suc fuel) rest = cond (leb rest 1) 1 (suc (halved fuel (rest / 2)))
+
+-- How many of `total` there are for each of the `count` that have the word, or 0 if all have it.
+abbrev pub share : ℕ → ℕ → ℕ
+share count total = cond (ltb count total) (total / (count + 1)) 0
+
+abbrev pub has_number : ℕ → List ℕ → Bool
+has_number word [] = false
+has_number word (x ∷ rest) = eqb x word || has_number word rest
+
+-- The weight of a word, or 0 for one without a weight or with one above 64.
+abbrev pub heft : List ℕ → ℕ → ℕ
+heft [] word = 0
+heft (w ∷ weights) zero = cond (leb w 64) w 0
+heft (w ∷ weights) (suc word) = heft weights word
+
+abbrev pub gain : List ℕ → List ℕ → ℕ → ℕ
+gain line weights word = cond (has_number word line) (heft weights word) 0
+
+-- What the words of the first text that the second has weigh, on top of the number. The sum stops at a million.
+abbrev pub shared_of : List ℕ → List ℕ → List ℕ → ℕ → ℕ
+shared_of [] line weights out = out
+shared_of (word ∷ part) line weights out =
+  shared_of part line weights (cond (ltb out 1000000) (out + gain line weights word) out)
+
+abbrev pub tenths_of : ℕ → ℕ → ℕ
+tenths_of whole part = cond (eqb whole 0) 0 (part * 10 / whole)
+
+abbrev pub tenths : List ℕ → List ℕ → List ℕ → ℕ
+tenths part line weights = tenths_of (shared_of part part weights 0) (shared_of part line weights 0)
+
+abbrev pub larger : ℕ → ℕ → ℕ
+larger out here = cond (ltb out here) here out
+
+abbrev pub smaller : ℕ → ℕ → ℕ
+smaller out here = cond (ltb here out) here out
+
+abbrev pub best_of : List ℕ → List ℕ → ℕ → List (List ℕ) → ℕ
+best_of part weights out [] = out
+best_of part weights out (line ∷ rest) = best_of part weights (larger out (shared_of part line weights 0)) rest
+
+abbrev pub weakest_of : List (List ℕ) → List ℕ → ℕ → List (List ℕ) → ℕ
+weakest_of lines weights out [] = out
+weakest_of lines weights out (premise ∷ rest) =
+  weakest_of lines weights
+    (smaller out (tenths_of (shared_of premise premise weights 0) (best_of premise weights 0 lines))) rest
+
+-- What is left of the first number behind the second, or 0.
+abbrev pub rest_of : ℕ → ℕ → ℕ
+rest_of whole there = cond (ltb there whole) (whole - there) 0
+
+-- What the tenths of the premises say: nothing, if there is none.
+abbrev pub premised : List (List ℕ) → ℕ → ℕ
+premised [] met = 0
+premised (premise ∷ premises) met = met
+
+abbrev pub unfit : ℕ → ℕ → ℕ
+unfit uses nearest = cond (eqb uses 0) 2 (cond (leb 5 nearest) 0 1)
+
+-- The three ranks of a lemma, from how often proofs use it, the tenths of the nearest of its parts, what its conclusion
+-- shares with the goal, what of it is nowhere there, and where it lies.
+abbrev pub ranks : ℕ → ℕ → ℕ → ℕ → ℕ → List (List ℕ)
+ranks uses nearest concluded missing source =
+  [ [ unfit uses nearest, rest_of 1000000 uses, missing, source ],
+    [ rest_of 1000000 uses, missing, source ],
+    [ source, rest_of 10 nearest, missing, 2000000 - concluded ] ]
+
+abbrev pub keys : List ℕ → List (List ℕ) → List ℕ → List ℕ → List (List ℕ) → List ℕ → List ℕ → ℕ → ℕ → List (List ℕ)
+keys conclusion premises words goal known seen weights uses source =
+  ranks uses
+    (larger (tenths conclusion goal weights) (premised premises (weakest_of known weights 10 premises)))
+    (shared_of conclusion goal weights 0) (rest_of (shared_of words words weights 0) (shared_of words seen weights 0))
+    source
+
+abbrev pub before : List ℕ → List ℕ → Bool
+before [] right = false
+before (x ∷ left) [] = false
+before (x ∷ left) (y ∷ right) = cond (eqb x y) (before left right) (ltb x y)
+
+abbrev pub row_at : List (List ℕ) → ℕ → List ℕ
+row_at [] i = []
+row_at (row ∷ rows) zero = row
+row_at (row ∷ rows) (suc i) = row_at rows i
+
+abbrev pub is_free : List Bool → ℕ → Bool
+is_free [] i = false
+is_free (one ∷ taken) zero = not one
+is_free (one ∷ taken) (suc i) = is_free taken i
+
+-- Whether the row is better than the best so far.
+abbrev pub beats : List (List ℕ) → List ℕ → Option ℕ → Bool
+beats rows row none = true
+beats rows row (some at) = before row (row_at rows at)
+
+-- The best free row from the place `i` on, or the one found so far.
+abbrev pub least : List (List ℕ) → List Bool → ℕ → Option ℕ → List (List ℕ) → Option ℕ
+least rows taken i found [] = found
+least rows taken i found (row ∷ rest) =
+  least rows taken (suc i) (cond (is_free taken i && beats rows row found) (some i) found) rest
+
+abbrev pub order_at : List (List (List ℕ)) → ℕ → List (List ℕ)
+order_at [] i = []
+order_at (order ∷ orders) zero = order
+order_at (order ∷ orders) (suc i) = order_at orders i
+
+-- The order whose turn it is after so many places.
+abbrev pub turn_of : List (List (List ℕ)) → ℕ → List (List ℕ)
+turn_of orders done = order_at orders (done % length orders)
+
+-- So many more places, at most: the orders take turns.
+abbrev pub picks : List (List (List ℕ)) → List Bool → ℕ → List ℕ → List ℕ
+picks orders taken zero out = out
+picks orders taken (suc more) out =
+  elim (least (turn_of orders (length out)) taken 0 none (turn_of orders (length out))) [
+    | none ↦ out
+    | some at ↦ picks orders (set taken at true) more (out ++ [ at ])
+  ]
+
+abbrev pub unset : ℕ → List Bool
+unset zero = []
+unset (suc count) = false ∷ unset count
+
+abbrev pub shortlist : List (List (List ℕ)) → ℕ → ℕ → List ℕ
+shortlist [] count most = []
+shortlist (order ∷ orders) count most = picks (order ∷ orders) (unset count) most []
+
+-- ---- where the crates lie
+
+-- The number of bytes up to the last one before a `#` that is no blank.
+abbrev pub inked : List ℕ → ℕ
+inked [] = 0
+inked (x ∷ rest) =
+  cond (eqb x 35) 0 (cond (eqb (inked rest) 0 && belongs text-Kind.Space x) 0 (suc (inked rest)))
+
+abbrev pub named_folder : List ℕ → List ℕ
+named_folder line = take (inked (skip text-Kind.Space line)) (skip text-Kind.Space line)
+
+-- The place of the first folder that is not the given one, if the first of these has the place `i`.
+abbrev pub other_at : List ℕ → ℕ → List (List ℕ) → Option ℕ
+other_at first i [] = none
+other_at first i (folder ∷ folders) = cond (same_line folder first) (other_at first (suc i) folders) (some i)
+
+abbrev pub one_folder : Option ℕ → paths-Place
+one_folder none = paths-Place.Found
+one_folder (some k) = paths-Place.Twice k
+
+abbrev pub resolve : List (List ℕ) → paths-Place
+resolve [] = paths-Place.Nowhere
+resolve (first ∷ rest) = one_folder (other_at first 1 rest)

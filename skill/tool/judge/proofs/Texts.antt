@@ -1,0 +1,39 @@
+-- What the notions of a text say of its rest. Only lists and numbers are here.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.judge.specs use begins, empty, has, places
+from native.List use drop, length
+from std.Bool use cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub too_long : (start text : List ℕ) → length text < length start → begins start text ≡ false
+too_long [] text short = absurd omega
+too_long (x ∷ start) [] short = refl
+too_long (x ∷ start) (y ∷ text) short = grind (too_long start text omega)
+
+pub begins_fits : (start text : List ℕ) → begins start text ≡ true → length start ≤ length text
+begins_fits [] text found = omega
+begins_fits (x ∷ start) [] found = absurd (grind only found)
+begins_fits (x ∷ start) (y ∷ text) found =
+  let rest : begins start text ≡ true = grind in omega (begins_fits start text rest)
+
+pub has_next : (word text : List ℕ) (i : ℕ) → i < length text
+  → has word (drop i text) ≡ begins word (drop i text) || has word (drop (suc i) text)
+has_next word [] i inside = absurd omega
+has_next word (x ∷ rest) zero inside = refl
+has_next word (x ∷ rest) (suc i) inside = has_next word rest i omega
+
+pub places_next : (word text : List ℕ) (i : ℕ) → i < length text
+  → places word (drop i text) ≡ cond (begins word (drop i text)) 1 0 + places word (drop (suc i) text)
+places_next word [] i inside = absurd omega
+places_next word (x ∷ rest) zero inside = refl
+places_next word (x ∷ rest) (suc i) inside = places_next word rest i omega
+
+pub nothing_left : (text : List ℕ) → empty (drop (length text) text) ≡ true
+nothing_left [] = refl
+nothing_left (x ∷ rest) = nothing_left rest
+
+pub something_left : (text : List ℕ) (i : ℕ) → i < length text → empty (drop i text) ≡ false
+something_left [] i inside = absurd omega
+something_left (x ∷ rest) zero inside = refl
+something_left (x ∷ rest) (suc i) inside = something_left rest i omega

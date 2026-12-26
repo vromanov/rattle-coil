@@ -1,0 +1,16 @@
+-- What a part of a list says when it grows. Only lists and numbers are here.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use drop, get_elem?, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The part from `from` up to `i`, and the byte at `i` behind it, is the part up to the next place.
+pub part_grows : (list : List ℕ) (from i x : ℕ) → from ≤ i → get_elem? list i ≡ some x
+  → take ((i + 1) - from) (drop from list) ≡ take (i - from) (drop from list) ++ [ x ]
+part_grows [] from i x below found = absurd (grind only found)
+part_grows (y ∷ rest) zero i x below found = grind only (take_next (y ∷ rest) i found)
+part_grows (y ∷ rest) (suc from) zero x below found = absurd omega
+part_grows (y ∷ rest) (suc from) (suc i) x below found =
+  grind only (part_grows rest from i x omega found)

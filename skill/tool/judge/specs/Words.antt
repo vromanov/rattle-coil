@@ -1,0 +1,519 @@
+-- The words that the compiler and Bazel print, as bytes. The code has them as text, and the proofs compare the two.
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+
+-- 'error'
+abbrev pub ERROR : List ℕ
+ERROR = [ 101, 114, 114, 111, 114 ]
+
+-- 'found'
+abbrev pub FOUND : List ℕ
+FOUND = [ 102, 111, 117, 110, 100 ]
+
+-- 'warning'
+abbrev pub WARNING : List ℕ
+WARNING = [ 119, 97, 114, 110, 105, 110, 103 ]
+
+-- 'error: `'
+abbrev pub ERROR_IN : List ℕ
+ERROR_IN = [ 101, 114, 114, 111, 114, 58, 32, 96 ]
+
+-- '` has goals'
+abbrev pub HAS_GOALS : List ℕ
+HAS_GOALS = [ 96, 32, 104, 97, 115, 32, 103, 111, 97, 108, 115 ]
+
+-- 'goal '
+abbrev pub GOAL : List ℕ
+GOAL = [ 103, 111, 97, 108, 32 ]
+
+-- ', line '
+abbrev pub AT_LINE : List ℕ
+AT_LINE = [ 44, 32, 108, 105, 110, 101, 32 ]
+
+-- ' : '
+abbrev pub COLON : List ℕ
+COLON = [ 32, 58, 32 ]
+
+-- '-->'
+abbrev pub ARROW : List ℕ
+ARROW = [ 45, 45, 62 ]
+
+-- '.antt:'
+abbrev pub ANTT_PLACE : List ℕ
+ANTT_PLACE = [ 46, 97, 110, 116, 116, 58 ]
+
+-- 'passes its trial'
+abbrev pub PASSES : List ℕ
+PASSES = [ 112, 97, 115, 115, 101, 115, 32, 105, 116, 115, 32, 116, 114, 105, 97, 108 ]
+
+-- 'which may do any IO'
+abbrev pub ANY_IO : List ℕ
+ANY_IO = [ 119, 104, 105, 99, 104, 32, 109, 97, 121, 32, 100, 111, 32, 97, 110, 121, 32, 73, 79 ]
+
+-- '['
+abbrev pub BRACKET : List ℕ
+BRACKET = [ 91 ]
+
+-- 'INFO'
+abbrev pub INFO : List ℕ
+INFO = [ 73, 78, 70, 79 ]
+
+-- 'DEBUG'
+abbrev pub DEBUG : List ℕ
+DEBUG = [ 68, 69, 66, 85, 71 ]
+
+-- 'Loading'
+abbrev pub LOADING : List ℕ
+LOADING = [ 76, 111, 97, 100, 105, 110, 103 ]
+
+-- 'Analyzing'
+abbrev pub ANALYZING : List ℕ
+ANALYZING = [ 65, 110, 97, 108, 121, 122, 105, 110, 103 ]
+
+-- 'Computing'
+abbrev pub COMPUTING : List ℕ
+COMPUTING = [ 67, 111, 109, 112, 117, 116, 105, 110, 103 ]
+
+-- 'Fetching'
+abbrev pub FETCHING : List ℕ
+FETCHING = [ 70, 101, 116, 99, 104, 105, 110, 103 ]
+
+-- 'Starting'
+abbrev pub STARTING : List ℕ
+STARTING = [ 83, 116, 97, 114, 116, 105, 110, 103 ]
+
+-- 'Extracting'
+abbrev pub EXTRACTING : List ℕ
+EXTRACTING = [ 69, 120, 116, 114, 97, 99, 116, 105, 110, 103 ]
+
+-- 'Target '
+abbrev pub TARGET : List ℕ
+TARGET = [ 84, 97, 114, 103, 101, 116, 32 ]
+
+-- '  bazel-bin'
+abbrev pub BAZEL_BIN : List ℕ
+BAZEL_BIN = [ 32, 32, 98, 97, 122, 101, 108, 45, 98, 105, 110 ]
+
+-- 'antt: memory is short'
+abbrev pub MEMORY_IS_SHORT : List ℕ
+MEMORY_IS_SHORT = [ 97, 110, 116, 116, 58, 32, 109, 101, 109, 111, 114, 121, 32, 105, 115, 32, 115, 104, 111, 114, 116 ]
+
+-- 'Unable to run'
+abbrev pub UNABLE : List ℕ
+UNABLE = [ 85, 110, 97, 98, 108, 101, 32, 116, 111, 32, 114, 117, 110 ]
+
+-- 'ensures'
+abbrev pub ENSURES : List ℕ
+ENSURES = [ 101, 110, 115, 117, 114, 101, 115 ]
+
+-- '()'
+abbrev pub UNIT : List ℕ
+UNIT = [ 40, 41 ]
+
+-- 'bool'
+abbrev pub BOOL : List ℕ
+BOOL = [ 98, 111, 111, 108 ]
+
+-- 'u8'
+abbrev pub U8 : List ℕ
+U8 = [ 117, 56 ]
+
+-- 'u16'
+abbrev pub U16 : List ℕ
+U16 = [ 117, 49, 54 ]
+
+-- 'u32'
+abbrev pub U32 : List ℕ
+U32 = [ 117, 51, 50 ]
+
+-- 'u64'
+abbrev pub U64 : List ℕ
+U64 = [ 117, 54, 52 ]
+
+-- 'u128'
+abbrev pub U128 : List ℕ
+U128 = [ 117, 49, 50, 56 ]
+
+-- 'usize'
+abbrev pub USIZE : List ℕ
+USIZE = [ 117, 115, 105, 122, 101 ]
+
+-- 'i8'
+abbrev pub I8 : List ℕ
+I8 = [ 105, 56 ]
+
+-- 'i16'
+abbrev pub I16 : List ℕ
+I16 = [ 105, 49, 54 ]
+
+-- 'i32'
+abbrev pub I32 : List ℕ
+I32 = [ 105, 51, 50 ]
+
+-- 'i64'
+abbrev pub I64 : List ℕ
+I64 = [ 105, 54, 52 ]
+
+-- 'i128'
+abbrev pub I128 : List ℕ
+I128 = [ 105, 49, 50, 56 ]
+
+-- 'isize'
+abbrev pub ISIZE : List ℕ
+ISIZE = [ 105, 115, 105, 122, 101 ]
+
+-- 'Option<'
+abbrev pub OPTION : List ℕ
+OPTION = [ 79, 112, 116, 105, 111, 110, 60 ]
+
+-- 'Vec<'
+abbrev pub VEC : List ℕ
+VEC = [ 86, 101, 99, 60 ]
+
+-- 'mut '
+abbrev pub MUT : List ℕ
+MUT = [ 109, 117, 116, 32 ]
+
+-- '{'
+abbrev pub OPEN : List ℕ
+OPEN = [ 123 ]
+
+-- '}'
+abbrev pub CLOSE : List ℕ
+CLOSE = [ 125 ]
+
+-- '⊤'
+abbrev pub TOP : List ℕ
+TOP = [ 226, 138, 164 ]
+
+-- 'pub '
+abbrev pub PUB : List ℕ
+PUB = [ 112, 117, 98, 32 ]
+
+-- 'abbrev '
+abbrev pub ABBREV : List ℕ
+ABBREV = [ 97, 98, 98, 114, 101, 118, 32 ]
+
+-- 'unfoldable '
+abbrev pub UNFOLDABLE : List ℕ
+UNFOLDABLE = [ 117, 110, 102, 111, 108, 100, 97, 98, 108, 101, 32 ]
+
+-- 'instance '
+abbrev pub INSTANCE : List ℕ
+INSTANCE = [ 105, 110, 115, 116, 97, 110, 99, 101, 32 ]
+
+-- 'data '
+abbrev pub DATA : List ℕ
+DATA = [ 100, 97, 116, 97, 32 ]
+
+-- 'record '
+abbrev pub RECORD : List ℕ
+RECORD = [ 114, 101, 99, 111, 114, 100, 32 ]
+
+-- 'from '
+abbrev pub FROM : List ℕ
+FROM = [ 102, 114, 111, 109, 32 ]
+
+-- 'pub from '
+abbrev pub PUB_FROM : List ℕ
+PUB_FROM = [ 112, 117, 98, 32, 102, 114, 111, 109, 32 ]
+
+-- '-'
+abbrev pub DASH : List ℕ
+DASH = [ 45 ]
+
+-- '--'
+abbrev pub DASHES : List ℕ
+DASHES = [ 45, 45 ]
+
+-- ','
+abbrev pub COMMA : List ℕ
+COMMA = [ 44 ]
+
+-- 'false'
+abbrev pub FALSE : List ℕ
+FALSE = [ 102, 97, 108, 115, 101 ]
+
+-- 'true'
+abbrev pub TRUE : List ℕ
+TRUE = [ 116, 114, 117, 101 ]
+
+-- 'None'
+abbrev pub NONE : List ℕ
+NONE = [ 78, 111, 110, 101 ]
+
+-- '0'
+abbrev pub ZERO : List ℕ
+ZERO = [ 48 ]
+
+-- 'Vec::new()'
+abbrev pub NEW_VEC : List ℕ
+NEW_VEC = [ 86, 101, 99, 58, 58, 110, 101, 119, 40, 41 ]
+
+-- 'Result<(),'
+abbrev pub DONE : List ℕ
+DONE = [ 82, 101, 115, 117, 108, 116, 60, 40, 41, 44 ]
+
+-- 'Ok(())'
+abbrev pub OK_UNIT : List ℕ
+OK_UNIT = [ 79, 107, 40, 40, 41, 41 ]
+
+-- '.contracts '
+abbrev pub CONTRACTS_PART : List ℕ
+CONTRACTS_PART = [ 46, 99, 111, 110, 116, 114, 97, 99, 116, 115, 32 ]
+
+-- '.crate.'
+abbrev pub CRATE_PART : List ℕ
+CRATE_PART = [ 46, 99, 114, 97, 116, 101, 46 ]
+
+-- 'unfolding '
+abbrev pub UNFOLDING : List ℕ
+UNFOLDING = [ 117, 110, 102, 111, 108, 100, 105, 110, 103, 32 ]
+
+-- 'for'
+abbrev pub FOR : List ℕ
+FOR = [ 102, 111, 114 ]
+
+-- 'while'
+abbrev pub WHILE : List ℕ
+WHILE = [ 119, 104, 105, 108, 101 ]
+
+-- 'loop'
+abbrev pub LOOP : List ℕ
+LOOP = [ 108, 111, 111, 112 ]
+
+-- '-measure'
+abbrev pub MEASURE : List ℕ
+MEASURE = [ 45, 109, 101, 97, 115, 117, 114, 101 ]
+
+-- '='
+abbrev pub EQUALS : List ℕ
+EQUALS = [ 61 ]
+
+-- 'Steps'
+abbrev pub STEPS : List ℕ
+STEPS = [ 83, 116, 101, 112, 115 ]
+
+-- '&mut Steps'
+abbrev pub LENT_STEPS : List ℕ
+LENT_STEPS = [ 38, 109, 117, 116, 32, 83, 116, 101, 112, 115 ]
+
+-- ', Steps)'
+abbrev pub COMMA_STEPS : List ℕ
+COMMA_STEPS = [ 44, 32, 83, 116, 101, 112, 115, 41 ]
+
+-- '('
+abbrev pub PAREN : List ℕ
+PAREN = [ 40 ]
+
+-- 'Steps::none()'
+abbrev pub NO_STEPS : List ℕ
+NO_STEPS = [ 83, 116, 101, 112, 115, 58, 58, 110, 111, 110, 101, 40, 41 ]
+
+-- ', Steps::none())'
+abbrev pub STEPS_BEHIND : List ℕ
+STEPS_BEHIND = [ 44, 32, 83, 116, 101, 112, 115, 58, 58, 110, 111, 110, 101, 40, 41, 41 ]
+
+-- '.one'
+abbrev pub ONE : List ℕ
+ONE = [ 46, 111, 110, 101 ]
+
+-- '();'
+abbrev pub CALLED : List ℕ
+CALLED = [ 40, 41, 59 ]
+
+-- 'forget('
+abbrev pub FORGET : List ℕ
+FORGET = [ 102, 111, 114, 103, 101, 116, 40 ]
+
+-- 'ManuallyDrop'
+abbrev pub UNDROPPED : List ℕ
+UNDROPPED = [ 77, 97, 110, 117, 97, 108, 108, 121, 68, 114, 111, 112 ]
+
+-- 'self.'
+abbrev pub SELF_DOT : List ℕ
+SELF_DOT = [ 115, 101, 108, 102, 46 ]
+
+-- 'Self::'
+abbrev pub SELF_PATH : List ℕ
+SELF_PATH = [ 83, 101, 108, 102, 58, 58 ]
+
+-- '::'
+abbrev pub PATH_MARK : List ℕ
+PATH_MARK = [ 58, 58 ]
+
+-- '.'
+abbrev pub DOT : List ℕ
+DOT = [ 46 ]
+
+-- 'fn '
+abbrev pub FN_HEAD : List ℕ
+FN_HEAD = [ 102, 110, 32 ]
+
+-- 'let mut '
+abbrev pub LET_MUT : List ℕ
+LET_MUT = [ 108, 101, 116, 32, 109, 117, 116, 32 ]
+
+-- 'ensures '
+abbrev pub ENSURES_BLANK : List ℕ
+ENSURES_BLANK = [ 101, 110, 115, 117, 114, 101, 115, 32 ]
+
+-- '=== listed axiom '
+abbrev pub LISTED_AXIOM : List ℕ
+LISTED_AXIOM = [ 61, 61, 61, 32, 108, 105, 115, 116, 101, 100, 32, 97, 120, 105, 111, 109, 32 ]
+
+-- 'axiom '
+abbrev pub AXIOM_WORD : List ℕ
+AXIOM_WORD = [ 97, 120, 105, 111, 109, 32 ]
+
+-- '=== listed this '
+abbrev pub LISTED_THIS : List ℕ
+LISTED_THIS = [ 61, 61, 61, 32, 108, 105, 115, 116, 101, 100, 32, 116, 104, 105, 115, 32 ]
+
+-- 'this '
+abbrev pub THIS_WORD : List ℕ
+THIS_WORD = [ 116, 104, 105, 115, 32 ]
+
+-- '=== adapter '
+abbrev pub ADAPTER_MARK : List ℕ
+ADAPTER_MARK = [ 61, 61, 61, 32, 97, 100, 97, 112, 116, 101, 114, 32 ]
+
+-- 'foreign contract '
+abbrev pub FOREIGN_CONTRACT : List ℕ
+FOREIGN_CONTRACT = [ 102, 111, 114, 101, 105, 103, 110, 32, 99, 111, 110, 116, 114, 97, 99, 116, 32 ]
+
+-- '=== ended '
+abbrev pub ENDED_MARK : List ℕ
+ENDED_MARK = [ 61, 61, 61, 32, 101, 110, 100, 101, 100, 32 ]
+
+-- '=== code SAME: '
+abbrev pub CODE_SAME : List ℕ
+CODE_SAME = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 83, 65, 77, 69, 58, 32 ]
+
+-- 'same: '
+abbrev pub SHOWN_SAME : List ℕ
+SHOWN_SAME = [ 115, 97, 109, 101, 58, 32 ]
+
+-- '=== code the same code, which calls the system layer: '
+abbrev pub CODE_LAYER_CALLS : List ℕ
+CODE_LAYER_CALLS = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 116, 104, 101, 32, 115, 97, 109, 101, 32, 99, 111, 100, 101, 44, 32, 119, 104, 105, 99, 104, 32, 99, 97, 108, 108, 115, 32, 116, 104, 101, 32, 115, 121, 115, 116, 101, 109, 32, 108, 97, 121, 101, 114, 58, 32 ]
+
+-- 'same, and calls the system layer: '
+abbrev pub SHOWN_LAYER_CALLS : List ℕ
+SHOWN_LAYER_CALLS = [ 115, 97, 109, 101, 44, 32, 97, 110, 100, 32, 99, 97, 108, 108, 115, 32, 116, 104, 101, 32, 115, 121, 115, 116, 101, 109, 32, 108, 97, 121, 101, 114, 58, 32 ]
+
+-- '=== code the system layer, which is another: '
+abbrev pub CODE_LAYER : List ℕ
+CODE_LAYER = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 116, 104, 101, 32, 115, 121, 115, 116, 101, 109, 32, 108, 97, 121, 101, 114, 44, 32, 119, 104, 105, 99, 104, 32, 105, 115, 32, 97, 110, 111, 116, 104, 101, 114, 58, 32 ]
+
+-- 'not compared, the system layer: '
+abbrev pub SHOWN_LAYER : List ℕ
+SHOWN_LAYER = [ 110, 111, 116, 32, 99, 111, 109, 112, 97, 114, 101, 100, 44, 32, 116, 104, 101, 32, 115, 121, 115, 116, 101, 109, 32, 108, 97, 121, 101, 114, 58, 32 ]
+
+-- '=== code DIFFERENT: '
+abbrev pub CODE_DIFFERENT : List ℕ
+CODE_DIFFERENT = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 68, 73, 70, 70, 69, 82, 69, 78, 84, 58, 32 ]
+
+-- 'different: '
+abbrev pub SHOWN_DIFFERENT : List ℕ
+SHOWN_DIFFERENT = [ 100, 105, 102, 102, 101, 114, 101, 110, 116, 58, 32 ]
+
+-- '=== linux same'
+abbrev pub LINUX_SAME : List ℕ
+LINUX_SAME = [ 61, 61, 61, 32, 108, 105, 110, 117, 120, 32, 115, 97, 109, 101 ]
+
+-- '=== compared'
+abbrev pub COMPARED : List ℕ
+COMPARED = [ 61, 61, 61, 32, 99, 111, 109, 112, 97, 114, 101, 100 ]
+
+-- '=== code DIFFERENT: 0:'
+abbrev pub NONE_DIFFERENT : List ℕ
+NONE_DIFFERENT = [ 61, 61, 61, 32, 99, 111, 100, 101, 32, 68, 73, 70, 70, 69, 82, 69, 78, 84, 58, 32, 48, 58 ]
+
+-- 'crate'
+abbrev pub CRATE_WORD : List ℕ
+CRATE_WORD = [ 99, 114, 97, 116, 101 ]
+
+-- 'self'
+abbrev pub SELF_WORD : List ℕ
+SELF_WORD = [ 115, 101, 108, 102 ]
+
+-- 'super'
+abbrev pub SUPER_WORD : List ℕ
+SUPER_WORD = [ 115, 117, 112, 101, 114 ]
+
+-- '=== time '
+abbrev pub TIME_PART : List ℕ
+TIME_PART = [ 61, 61, 61, 32, 116, 105, 109, 101, 32 ]
+
+-- '=== end '
+abbrev pub ENDED_PART : List ℕ
+ENDED_PART = [ 61, 61, 61, 32, 101, 110, 100, 32 ]
+
+-- 'time ran out after '
+abbrev pub TIME_RAN : List ℕ
+TIME_RAN = [ 116, 105, 109, 101, 32, 114, 97, 110, 32, 111, 117, 116, 32, 97, 102, 116, 101, 114, 32 ]
+
+-- ' s'
+abbrev pub SECONDS : List ℕ
+SECONDS = [ 32, 115 ]
+
+-- 'the run stopped before its end'
+abbrev pub STOPPED : List ℕ
+STOPPED = [ 116, 104, 101, 32, 114, 117, 110, 32, 115, 116, 111, 112, 112, 101, 100, 32, 98, 101, 102, 111, 114, 101, 32, 105, 116, 115, 32, 101, 110, 100 ]
+
+-- '. No answer for:'
+abbrev pub NO_ANSWER : List ℕ
+NO_ANSWER = [ 46, 32, 78, 111, 32, 97, 110, 115, 119, 101, 114, 32, 102, 111, 114, 58 ]
+
+-- '\nRun these by name.'
+abbrev pub BY_NAME : List ℕ
+BY_NAME = [ 10, 82, 117, 110, 32, 116, 104, 101, 115, 101, 32, 98, 121, 32, 110, 97, 109, 101, 46 ]
+
+-- 'the `old` of '
+abbrev pub OLD_OF : List ℕ
+OLD_OF = [ 116, 104, 101, 32, 96, 111, 108, 100, 96, 32, 111, 102, 32 ]
+
+-- ' is not in '
+abbrev pub NOT_IN : List ℕ
+NOT_IN = [ 32, 105, 115, 32, 110, 111, 116, 32, 105, 110, 32 ]
+
+-- ' stands more than once in '
+abbrev pub MORE_THAN_ONCE : List ℕ
+MORE_THAN_ONCE = [ 32, 115, 116, 97, 110, 100, 115, 32, 109, 111, 114, 101, 32, 116, 104, 97, 110, 32, 111, 110, 99, 101, 32, 105, 110, 32 ]
+
+-- '#![dialect(Rust)]'
+abbrev pub DIALECT : List ℕ
+DIALECT = [ 35, 33, 91, 100, 105, 97, 108, 101, 99, 116, 40, 82, 117, 115, 116, 41, 93 ]
+
+-- 'enum '
+abbrev pub ENUM_WORD : List ℕ
+ENUM_WORD = [ 101, 110, 117, 109, 32 ]
+
+-- 'pub'
+abbrev pub PUB_START : List ℕ
+PUB_START = [ 112, 117, 98 ]
+
+-- '}'
+abbrev pub CLOSE_BRACE : List ℕ
+CLOSE_BRACE = [ 125 ]
+
+-- '-goal'
+abbrev pub GOAL_END : List ℕ
+GOAL_END = [ 45, 103, 111, 97, 108 ]
+
+-- 'found '
+abbrev pub FOUND_LINE : List ℕ
+FOUND_LINE = [ 102, 111, 117, 110, 100, 32 ]
+
+-- 'ruleset '
+abbrev pub RULESET : List ℕ
+RULESET = [ 114, 117, 108, 101, 115, 101, 116, 32 ]
+
+-- 'mod '
+abbrev pub MOD : List ℕ
+MOD = [ 109, 111, 100, 32 ]
+
+-- 'use '
+abbrev pub USE : List ℕ
+USE = [ 117, 115, 101, 32 ]

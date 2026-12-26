@@ -1,0 +1,142 @@
+//! Which bugs and lazy answers a run has answered, and what is said about the others and about what can't be run.
+//!
+//! What starts the programs, `scripts/check` or another driver, prints each answer as soon as it has it, between a line
+//! `=== name` and a line `=== end name`. If the limit of time stopped the run, it adds a line `=== time N`, with the
+//! limit in seconds. So a run that was stopped still says what it answered.
+
+use crate::report::{Lazy, Verdict};
+use crate::reuse::is;
+use crate::text::{append, begins};
+
+/// What `promises` says of a file whose indexes nothing checks.
+pub const UNCHECKED: &str = "its rule leaves it unproved and it has no `#![dialect(Rust)]`: no index is checked, neither by a proof nor when it runs";
+
+/// One bug's `old`, and at how many places of its file it stands.
+#[derive(Drop)]
+pub struct Found {
+    pub name: Vec<u8>,
+    pub file: Vec<u8>,
+    pub places: usize,
+}
+
+/// The number of seconds in the first line `=== time N`. Nothing, if no line says that the time ran out.
+/// Steps: one look at each line.
+/// Memory: the number's text.
+pub fn time_limit(lines: &[Vec<u8>]) -> Vec<u8>
+    ensures { result ≡ specs.time_limit lines.now }
+{
+    let mut i = 0;
+    while i < lines.len() {
+        if begins(&lines[i], b"=== time ") {
+            let mut seconds = Vec::new();
+            append(&mut seconds, &lines[i][9..]);
+            return seconds;
+        }
+        i += 1;
+    }
+    Vec::new()
+}
+
+/// Whether the run came to the end of the answer for `name`.
+/// Steps: one look at each line.
+/// Memory: the line that is looked for.
+pub fn has_ended(lines: &[Vec<u8>], name: &[u8]) -> bool
+    ensures { result ≡ specs.has_line (specs.ended_line name.now) lines.now }
+{
+    let mut mark = Vec::new();
+    append(&mut mark, b"=== end ");
+    append(&mut mark, name);
+    let mut i = 0;
+    while i < lines.len() {
+        if is(&lines[i], &mark) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether a bug or a lazy answer has an answer. One whose part didn't end has none. Nor has one that says nothing about
+/// the crate when the time ran out: its prover can have been stopped while the script went on.
+pub fn is_answered(ended: bool, timed_out: bool, verdict: Verdict) -> bool
+    ensures { result ≡ specs.is_answered ended timed_out verdict }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    match verdict {
+        Verdict::Unknown => ended && !timed_out,
+        _ => ended,
+    }
+}
+
+/// The same for a lazy answer: one that gave neither a pass nor an error when the time ran out has none.
+pub fn is_lazy_answered(ended: bool, timed_out: bool, verdict: Lazy) -> bool
+    ensures { result ≡ specs.is_lazy_answered ended timed_out verdict }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    match verdict {
+        Lazy::Silent => ended && !timed_out,
+        _ => ended,
+    }
+}
+
+/// Each name behind a space.
+/// Steps: one for each byte.
+/// Memory: room for the names.
+fn spaced(out: &mut Vec<u8>, names: &[Vec<u8>])
+    ensures { out.new ≡ out.old ++ specs.spaced names.now }
+{
+    for name in names {
+        out.push(32);
+        append(out, name);
+    }
+}
+
+/// What `bugs` and `lazy` say if some have no answer: why, and which. `seconds` is what `time_limit` gave.
+/// Memory: the text.
+pub fn unanswered(seconds: &[u8], left: &[Vec<u8>]) -> Vec<u8>
+    ensures { result ≡ specs.unanswered seconds.now left.now }
+{
+    let mut out = Vec::new();
+    if seconds.len() == 0 {
+        append(&mut out, b"the run stopped before its end");
+    } else {
+        append(&mut out, b"time ran out after ");
+        append(&mut out, seconds);
+        append(&mut out, b" s");
+    }
+    append(&mut out, b". No answer for:");
+    spaced(&mut out, left);
+    append(&mut out, b"\nRun these by name.");
+    out
+}
+
+/// A line for each bug whose `old` isn't at exactly one place.
+/// Steps: one for each byte.
+/// Memory: room for the lines.
+fn list_misplaced(out: &mut Vec<u8>, found: &[Found])
+    ensures { out.new ≡ out.old ++ specs.misplaced found.now }
+{
+    for bug in found {
+        if bug.places != 1 {
+            append(out, b"the `old` of ");
+            append(out, &bug.name);
+            if bug.places == 0 {
+                append(out, b" is not in ");
+            } else {
+                append(out, b" stands more than once in ");
+            }
+            append(out, &bug.file);
+            out.push(10);
+        }
+    }
+}
+
+/// What `bugs` says of all the bugs that can't be put in. Nothing, if each can.
+/// Memory: the text.
+pub fn misplaced(found: &[Found]) -> Vec<u8>
+    ensures { result ≡ specs.misplaced found.now }
+{
+    let mut out = Vec::new();
+    list_misplaced(&mut out, found);
+    out
+}

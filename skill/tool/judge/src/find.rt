@@ -1,0 +1,241 @@
+//! What `find` decides: which lemmas to try first for an open goal. A word is a number here, and a text is the numbers of its
+//! words: a statement has its conclusion and its premises, and a goal has its own line and the lines that are known there.
+
+ghost { from native.List use get_elem? as item_at };
+ghost { from std.Option use none };
+
+/// A sum of weights stops to grow here.
+pub const MOST_WEIGHT: usize = 1000000;
+
+/// How much a word says, by how many of `total` statements have it: 1, and one more for each time that the share of
+/// statements with it can be halved.
+/// Steps: at most 63.
+pub fn weight(count: usize, total: usize) -> usize
+    ensures { result ≡ specs.halved 63 (specs.share count total) }
+    ensures bound { result ≤ 64 }
+{
+    let mut rest = if count < total { total / (count + 1) } else { 0 };
+    let mut out = 1;
+    while rest > 1 && out < 64 {
+        rest /= 2;
+        out += 1;
+    }
+    out
+}
+
+/// Whether the text has the word.
+/// Steps: one look at each word of the text.
+pub fn has_word(text: &[usize], word: usize) -> bool
+    ensures { result ≡ specs.has_number word text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == word {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// What a word adds to a sum of weights: its weight, if the line has it. A weight above 64 is none.
+/// Steps: one look at each word of the line.
+pub fn gain(line: &[usize], weights: &[usize], word: usize) -> usize
+    ensures { result ≡ specs.gain line.now weights.now word }
+    ensures bound { result ≤ 64 }
+{
+    if word < weights.len() && weights[word] <= 64 && has_word(line, word) {
+        weights[word]
+    } else {
+        0
+    }
+}
+
+/// The weight of the words of `part` that `line` has.
+/// Steps: one look at each word of `line` for each of `part`.
+pub fn shared(part: &[usize], line: &[usize], weights: &[usize]) -> usize
+    ensures { result ≡ specs.shared_of part.now line.now weights.now 0 }
+    ensures bound { result < 1000064 }
+{
+    let mut out = 0;
+    let mut i = 0;
+    while i < part.len() {
+        if out < MOST_WEIGHT {
+            out += gain(line, weights, part[i]);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// How many tenths of the weight of `part` the line has: 0 for a part without words.
+pub fn tenths(part: &[usize], line: &[usize], weights: &[usize]) -> usize
+    ensures { result ≡ specs.tenths part.now line.now weights.now }
+{
+    let whole = shared(part, part, weights);
+    if whole == 0 {
+        0
+    } else {
+        shared(part, line, weights) * 10 / whole
+    }
+}
+
+/// The line that has most of the part: the weight of what they share.
+/// Steps: one call of `shared` for each line.
+pub fn best(part: &[usize], lines: &[Vec<usize>], weights: &[usize]) -> usize
+    ensures { result ≡ specs.best_of part.now weights.now 0 lines.now }
+    ensures bound { result < 1000064 }
+{
+    let mut out = 0;
+    let mut i = 0;
+    while i < lines.len() {
+        let here = shared(part, &lines[i], weights);
+        if here > out {
+            out = here;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Of the premises: how many tenths the one has that the known lines have least of, and 10 without a premise.
+/// Steps: one call of `best` for each premise.
+pub fn weakest(premises: &[Vec<usize>], lines: &[Vec<usize>], weights: &[usize]) -> usize
+    ensures { result ≡ specs.weakest_of lines.now weights.now 10 premises.now }
+    ensures bound { result ≤ 10 }
+{
+    let mut out = 10;
+    let mut i = 0;
+    while i < premises.len() {
+        let whole = shared(&premises[i], &premises[i], weights);
+        let here = if whole == 0 { 0 } else { best(&premises[i], lines, weights) * 10 / whole };
+        if here < out {
+            out = here;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The ranks of a lemma for a goal: a row of numbers for each of three orders, the smaller the better.
+///
+/// The first order has the lemmas that proofs use and that fit the goal: half of the conclusion is what the goal says, or
+/// half of each premise is known there. Of those, the one that proofs use most often comes first. The second has every
+/// lemma, the most used one first: a lemma helps a goal in more ways than its words show. The third has the lemmas by
+/// where they lie, the crate's own first, and then by how much of them is there: it alone finds a lemma that no proof
+/// used before.
+///
+/// `words` has each word of the statement once, `seen` each word of the goal and of what is known, `uses` in how many
+/// files a proof brings the lemma in, and `source` is 0 for the crate's own lemma, 1 for one of a crate below and 2 for
+/// one of a library.
+/// Memory: the three rows.
+pub fn keys(conclusion: &[usize], premises: &[Vec<usize>], words: &[usize], goal: &[usize], known: &[Vec<usize>],
+    seen: &[usize], weights: &[usize], uses: usize, source: usize) -> Vec<Vec<usize>>
+    ensures {
+        result ≡ specs.keys conclusion.now premises.now words.now goal.now known.now seen.now weights.now uses source
+    }
+{
+    let close = tenths(conclusion, goal, weights);
+    let concluded = shared(conclusion, goal, weights);
+    let met = weakest(premises, known, weights);
+    let whole = shared(words, words, weights);
+    let there = shared(words, seen, weights);
+    let missing = if there < whole { whole - there } else { 0 };
+    let premised = if premises.len() > 0 { met } else { 0 };
+    let nearest = if close < premised { premised } else { close };
+    let seldom = if uses < MOST_WEIGHT { MOST_WEIGHT - uses } else { 0 };
+    let unfit = if uses == 0 { 2 } else if nearest >= 5 { 0 } else { 1 };
+    let mut fitting = Vec::new();
+    fitting.push(unfit);
+    fitting.push(seldom);
+    fitting.push(missing);
+    fitting.push(source);
+    let mut used = Vec::new();
+    used.push(seldom);
+    used.push(missing);
+    used.push(source);
+    let mut near = Vec::new();
+    near.push(source);
+    near.push(if nearest < 10 { 10 - nearest } else { 0 });
+    near.push(missing);
+    near.push(2000000 - concluded);
+    let mut out = Vec::new();
+    out.push(fitting);
+    out.push(used);
+    out.push(near);
+    out
+}
+
+/// Whether the first row stands before the second: at the first place where they differ, it is smaller.
+/// Steps: one look at each place.
+pub fn before(left: &[usize], right: &[usize]) -> bool
+    ensures { result ≡ specs.before left.now right.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < left.len() && i < right.len() {
+        if left[i] != right[i] {
+            return left[i] < right[i];
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The place of the first of the best rows that isn't taken, if one is left.
+/// Steps: one look at each row.
+pub fn least(rows: &[Vec<usize>], taken: &[bool]) -> Option<usize>
+    ensures found {
+        (at : ℕ) → result ≡ Some at → (at < length rows.now) × (item_at taken.now at ≡ Some false)
+    }
+    ensures { result ≡ specs.least rows.now taken.now 0 none rows.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut out = None;
+    let mut i = 0;
+    while i < rows.len() {
+        if i < taken.len() && !taken[i] {
+            let is_better = match out {
+                Some(at) => before(&rows[i], &rows[at]),
+                None => true,
+            };
+            if is_better {
+                out = Some(i);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The places of at most `most` of the `count` lemmas in the order to try them: each order has a row for each lemma, the
+/// orders take turns, each gives its best lemma that isn't taken, and no lemma comes twice.
+/// Steps: one look at each row for each place that it gives.
+/// Memory: the places.
+pub fn shortlist(orders: &[Vec<Vec<usize>>], count: usize, most: usize) -> Vec<usize>
+    ensures { result ≡ specs.shortlist orders.now count most }
+    ensures short { length result ≤ most }
+{
+    let mut out = Vec::new();
+    let mut taken = Vec::new();
+    let mut i = 0;
+    while i < count {
+        taken.push(false);
+        i += 1;
+    }
+    if orders.len() == 0 {
+        return out;
+    }
+    while out.len() < most {
+        let next = least(&orders[out.len() % orders.len()], &taken);
+        match next {
+            Some(at) => {
+                taken[at] = true;
+                out.push(at);
+            }
+            None => break,
+        }
+    }
+    out
+}

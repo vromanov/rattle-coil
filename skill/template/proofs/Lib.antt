@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+-- Rattle tries this set on every goal that has no answer below. `auto` alone leaves `find-returns-clause-miss` open, and the lemma `at_bound` closes it.
+-- `trial` shows what stays open. A lemma that you prove goes into the set, and so does the set of a crate below:
+-- `from Rattle.CRATE.specs.Lemmas use shared`, then `(auto, shared, at_bound)`.
+pub ruleset default_tactic = (auto, at_bound)

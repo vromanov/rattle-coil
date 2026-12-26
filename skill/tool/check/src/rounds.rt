@@ -1,0 +1,110 @@
+//! What `promises` reads of a function's loops: which of them count their rounds, and the measures that `proofs/` gives
+//! for them. What that makes of the promise about steps is in `judge`.
+
+use crate::files::{in_word, is_dir, read, sorted};
+use crate::outcome::lines_of;
+use judge::steps::{self, Loop};
+
+/// The lines of each proof file of a crate.
+#[unconfined]
+pub fn proofs(folder: &str) -> Vec<Vec<Vec<u8>>> {
+    let inside = format!("{folder}/proofs");
+    if !is_dir(&inside) {
+        return Vec::new();
+    }
+    sorted(&inside).iter().filter(|file| file.ends_with(".antt")).map(|file| lines_of(&read(file))).collect()
+}
+
+/// The code of a body without what stands in quotes, where a word such as `for` is no loop and a `{` opens nothing.
+#[unconfined]
+pub fn without_texts(body: &str) -> String {
+    let mut body = body.replace("'\"'", "' '").replace("\\\"", "  ");
+    for mark in ["'{'", "'}'", "'('", "')'", "'['", "']'"] {
+        body = body.replace(mark, "'_'");
+    }
+    body.split('"').step_by(2).collect::<Vec<&str>>().join("\"\"")
+}
+
+/// The record of a function in the proofs as one line, without comments, and the lines that give its size.
+#[unconfined]
+fn record_of(proofs: &[Vec<Vec<u8>>], name: &str) -> (String, Vec<String>) {
+    let size = format!("{name}-size");
+    let (mut record, mut sizes) = (String::new(), Vec::new());
+    for lines in proofs {
+        let mut is_own = false;
+        for line in lines {
+            let text = String::from_utf8_lossy(line);
+            if judge::cut::starts_block(line) {
+                is_own = judge::cut::declares(line, name.as_bytes());
+                if text.strip_prefix(&size).is_some_and(|rest| rest.starts_with([' ', '='])) {
+                    sizes.push(String::from(text.trim_end()));
+                }
+            }
+            if is_own {
+                record.push_str(text.split_once("--").map_or(&text, |(code, _)| code));
+                record.push(' ');
+            }
+        }
+    }
+    (record, sizes)
+}
+
+/// The head of a loop, from its word to its `{`, on one line.
+#[unconfined]
+fn head_of(body: &str, at: usize) -> String {
+    let head = body[at..].split('{').next().unwrap_or("");
+    head.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+/// The name that the compiler gives a `for`: its label, or `loop-` and the first name of its pattern.
+#[unconfined]
+fn name_of_for(body: &str, at: usize) -> String {
+    if let Some(before) = body[..at].trim_end().strip_suffix(':') {
+        let label = before.rsplit('\'').next().unwrap_or("");
+        if !label.is_empty() && label.chars().all(in_word) {
+            return String::from(label);
+        }
+    }
+    let pattern = body[at + "for".len()..].split(" in ").next().unwrap_or("");
+    let first = pattern.split(|letter| !in_word(letter)).find(|&word| !["", "_", "mut", "ref"].contains(&word));
+    format!("loop-{}", first.unwrap_or(""))
+}
+
+/// What a body and its proofs say of the loops.
+pub struct Rounds {
+    pub has_loops: bool,
+    /// The heads of the loops that don't start with `NAME.one();`.
+    pub uncounted: Vec<String>,
+    /// A line for each bound that a loop has for its own rounds, as a help to write the bound of the function.
+    pub measures: Vec<String>,
+}
+
+#[unconfined]
+pub fn rounds(body: &str, name: &str, proofs: &[Vec<Vec<u8>>]) -> Rounds {
+    let loops: Vec<Loop> = steps::loops(body.as_bytes());
+    let bytes = body.as_bytes();
+    let mut uncounted = Vec::new();
+    for it in &loops {
+        if it.at < bytes.len() && !steps::counts_first(bytes, it.at) {
+            uncounted.push(head_of(body, it.at));
+        }
+    }
+    let (record, sizes) = record_of(proofs, name);
+    let fors: Vec<(String, String)> = loops.iter().filter(|it| it.counted)
+        .map(|it| (name_of_for(body, it.at), head_of(body, it.at))).collect();
+    let mut measures = Vec::new();
+    let mut named = Vec::new();
+    for measure in &steps::measures(record.as_bytes()) {
+        let field = String::from_utf8_lossy(&measure.name).into_owned();
+        let value = String::from_utf8_lossy(&measure.value).split_whitespace().collect::<Vec<&str>>().join(" ");
+        measures.push(format!("{field} = {value}"));
+        named.push(String::from(field.strip_suffix("-measure").unwrap_or(&field)));
+    }
+    for (of, head) in &fors {
+        if !named.contains(of) {
+            measures.push(format!("{head}: at most as many rounds as it has items"));
+        }
+    }
+    measures.extend(sizes);
+    Rounds { has_loops: !loops.is_empty(), uncounted, measures }
+}

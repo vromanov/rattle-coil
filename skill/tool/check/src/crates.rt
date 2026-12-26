@@ -1,0 +1,355 @@
+//! The folder of a crate: its name, what it depends on, where that lies, and its copy in a workspace.
+
+use crate::files::{copy, fail, first_word, folder_of, is_dir, is_file, make_dir, name_of, read, remove, sorted, write};
+use judge::paths::{self, Place};
+use judge::reuse;
+use judge::toml::Item;
+
+const PARTS: [&str; 5] = ["src", "specs", "lemmas", "proofs", "BUILD.bazel"];
+
+/// A deliberate bug, as `bugs.toml` has it.
+pub struct Bug {
+    pub name: String,
+    pub meaning: String,
+    pub old: String,
+    pub new: String,
+    pub file: String,
+}
+
+#[unconfined]
+fn variable(name: &str) -> String {
+    match std::env::var(name) {
+        Ok(value) => value,
+        Err(_) => fail(&format!("{name} isn't set. Call the tool by scripts/check")),
+    }
+}
+
+#[unconfined]
+pub fn lab() -> String {
+    variable("RATTLE_LAB")
+}
+
+/// Makes a crate from the template.
+#[unconfined]
+pub fn new(folder: &str) {
+    if is_file(folder) || is_dir(folder) && !sorted(folder).is_empty() {
+        fail(&format!("{folder} isn't empty"));
+    }
+    let name = name_of(folder);
+    let is_name = name.starts_with(|letter: char| letter.is_ascii_lowercase())
+        && name.chars().all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '_');
+    if !is_name {
+        fail(&format!("the folder's name is the crate's name, so it needs small letters, digits and _ only: {name}"));
+    }
+    if name == "steps" {
+        fail("a new crate can't be named steps: it depends on the library of that name");
+    }
+    let beside = format!("{}/steps", folder_of(folder));
+    // One that `crates.paths` leads to is as good as one beside.
+    let is_elsewhere = found_in(folder_of(folder), "steps").is_some_and(|steps| steps != beside);
+    if !is_elsewhere && is_dir(&beside) && !is_file(&format!("{beside}/BUILD.bazel")) {
+        fail(&format!("{beside} is in the way of the library steps: it has no BUILD.bazel"));
+    }
+    let skill = variable("RATTLE_SKILL");
+    let template = format!("{skill}/template");
+    for file in sorted(&template) {
+        let inside = &file[template.len()..];
+        let text = read(&file)
+            .replace("name = \"sample\"", &format!("name = \"{name}\""))
+            .replace("Rattle.sample.", &format!("Rattle.{name}."));
+        let target = format!("{folder}{inside}");
+        make_dir(folder_of(&target));
+        write(&target, &text);
+        println!("{name}{inside}");
+    }
+    // The template depends on it. One that stands there already stays as it is.
+    if is_elsewhere || is_dir(&beside) {
+        return;
+    }
+    let library = format!("{skill}/library/steps");
+    for file in sorted(&library) {
+        let inside = &file[library.len()..];
+        let target = format!("{beside}{inside}");
+        make_dir(folder_of(&target));
+        write(&target, &read(&file));
+        println!("steps{inside}");
+    }
+}
+
+/// The name in the crate's rule.
+#[unconfined]
+pub fn rule_name(folder: &str) -> String {
+    let rule = format!("{folder}/BUILD.bazel");
+    if !is_file(&rule) {
+        fail(&format!("{folder} has no BUILD.bazel, so it is no Rattle crate"));
+    }
+    let text = read(&rule);
+    for kind in ["rattle_library(", "rattle_binary("] {
+        for (at, _) in text.match_indices(kind) {
+            if let Some(rest) = text[at + kind.len()..].trim_start().strip_prefix("name = \"") {
+                let name = first_word(rest);
+                if !name.is_empty() && rest[name.len()..].starts_with('"') {
+                    return String::from(name);
+                }
+            }
+        }
+    }
+    fail(&format!("{rule} has no rattle_library or rattle_binary with a name"))
+}
+
+/// The names of the crates that the rule depends on, wherever they are.
+#[unconfined]
+pub fn depended_on(source: &str) -> Vec<String> {
+    let text = read(&format!("{source}/BUILD.bazel"));
+    text.match_indices("\"//crates/").map(|(at, start)| String::from(first_word(&text[at + start.len()..]))).collect()
+}
+
+/// Copies the crate into the workspace, and each crate below it once. `whole` names its 21 crates 123 times, and a file of
+/// Windows takes long to read from here.
+#[unconfined]
+pub fn place(workspace: &str, source: &str, package: &str) {
+    for (source, package) in closure(source, package) {
+        place_alone(workspace, &source, &package);
+    }
+}
+
+/// The path without links and `..`.
+#[unconfined]
+fn real(path: &str) -> String {
+    match std::fs::canonicalize(path) {
+        Ok(real) => String::from(real.to_string_lossy()),
+        Err(error) => fail(&format!("can't follow {path}: {error}")),
+    }
+}
+
+/// The folders that the file `crates.paths` in `holder` lists, each as its real path. No file: none.
+#[unconfined]
+fn listed_folders(holder: &str) -> Vec<String> {
+    let file = format!("{holder}/crates.paths");
+    let mut folders = Vec::new();
+    if !is_file(&file) {
+        return folders;
+    }
+    for (at, line) in read(&file).lines().enumerate() {
+        let named = String::from_utf8_lossy(&paths::named_folder(line.as_bytes())).into_owned();
+        if named.is_empty() {
+            continue;
+        }
+        let folder = format!("{holder}/{named}");
+        if !is_dir(&folder) {
+            fail(&format!("{file} line {}: `{named}` leads to no folder", at + 1));
+        }
+        folders.push(real(&folder));
+    }
+    folders
+}
+
+/// The folder of the crate `name` for a crate that stands in `holder`: beside it, or in a folder that `crates.paths`
+/// there lists. Nothing, if no folder has it, and an error that names both, if two do.
+#[unconfined]
+pub fn found_in(holder: &str, name: &str) -> Option<String> {
+    found_among(holder, name, &listed_folders(holder), &mut Vec::new())
+}
+
+/// Whether the folder has something of this name. A folder is listed once and kept in `listings`: a Windows drive answers
+/// one listing sooner than a question for each name that isn't there.
+#[unconfined]
+fn has_entry(listings: &mut Vec<(String, Vec<String>)>, folder: &str, name: &str) -> bool {
+    let at = match listings.iter().position(|(known, _)| known == folder) {
+        Some(at) => at,
+        None => {
+            // `new` asks about a folder that it is about to make, which holds nothing.
+            let names = if !is_dir(folder) {
+                Vec::new()
+            } else {
+                match std::fs::read_dir(folder) {
+                    Ok(entries) => entries.flatten().map(|entry| String::from(entry.file_name().to_string_lossy())).collect(),
+                    Err(error) => fail(&format!("can't read {folder}: {error}")),
+                }
+            };
+            listings.push((String::from(folder), names));
+            listings.len() - 1
+        }
+    };
+    listings[at].1.iter().any(|known| known == name)
+}
+
+/// `found_in` with the folders that `crates.paths` of `holder` lists already read.
+#[unconfined]
+fn found_among(holder: &str, name: &str, listed: &[String], listings: &mut Vec<(String, Vec<String>)>)
+    -> Option<String> {
+    let mut found: Vec<String> = Vec::new();
+    for folder in std::iter::once(holder).chain(listed.iter().map(|folder| folder.as_str())) {
+        let there = format!("{folder}/{name}");
+        if has_entry(listings, folder, name) && is_file(&format!("{there}/BUILD.bazel")) {
+            found.push(there);
+        }
+    }
+    // One place needs no real path: there is nothing to compare it with, and following links is slow on a Windows drive.
+    let is_alone = found.len() < 2;
+    let real_ones: Vec<Vec<u8>> = found.iter()
+        .map(|folder| if is_alone { folder.clone().into_bytes() } else { real(folder).into_bytes() }).collect();
+    match paths::resolve(&real_ones) {
+        Place::Found => found.first().cloned(),
+        Place::Nowhere => None,
+        Place::Twice(other) => fail(&format!(
+            "the crate {name} stands in two places: {} and {}. Delete one, or its line in {holder}/crates.paths",
+            found.first().cloned().unwrap_or_default(), found.get(other).cloned().unwrap_or_default()
+        )),
+    }
+}
+
+/// The crate and each one below it: its folder here, and its package in the workspace. The crate comes first. One that was
+/// found in another folder looks for its own from there.
+#[unconfined]
+pub fn closure(source: &str, package: &str) -> Vec<(String, String)> {
+    let mut all = vec![(String::from(source), String::from(package))];
+    // Each `crates.paths` is read once, and a name is looked up once from a folder: a Windows drive answers slowly.
+    let mut lists: Vec<(String, Vec<String>)> = Vec::new();
+    let mut asked: Vec<(String, String)> = Vec::new();
+    let mut listings: Vec<(String, Vec<String>)> = Vec::new();
+    let mut next = 0;
+    while next < all.len() {
+        let source = all[next].0.clone();
+        let holder = folder_of(&source);
+        let list = match lists.iter().position(|(known, _)| known == holder) {
+            Some(at) => at,
+            None => {
+                lists.push((String::from(holder), listed_folders(holder)));
+                lists.len() - 1
+            }
+        };
+        for other in depended_on(&source) {
+            if asked.iter().any(|(from, name)| from == holder && *name == other) {
+                continue;
+            }
+            asked.push((String::from(holder), other.clone()));
+            let Some(folder) = found_among(holder, &other, &lists[list].1, &mut listings) else {
+                let listed = if is_file(&format!("{holder}/crates.paths")) { ", nor in a folder of its crates.paths" } else { "" };
+                fail(&format!("{} depends on //crates/{other}, and there is no crate {holder}/{other}{listed}", name_of(&source)))
+            };
+            let package = format!("crates/{other}");
+            match all.iter().find(|(_, known)| *known == package) {
+                // The workspace has one folder for each name.
+                Some((known, _)) => {
+                    if *known != folder && !reuse::is(real(known).as_bytes(), real(&folder).as_bytes()) {
+                        fail(&format!("two crates are named {other}: {known} and {folder}"));
+                    }
+                }
+                None => all.push((folder, package)),
+            }
+        }
+        next += 1;
+    }
+    all
+}
+
+/// Prints all that a run of the crate reads: the crate's parts and those of each crate below it, each as the folder that
+/// holds the crate, a tab, and the path from the crate's name on. `bugs`: the list of its bugs too.
+#[unconfined]
+pub fn inputs(folder: &str, bugs: bool) {
+    rule_name(folder);
+    for (source, _) in closure(folder, &format!("crates/{}", name_of(folder))) {
+        for part in PARTS {
+            let path = format!("{source}/{part}");
+            if is_dir(&path) || is_file(&path) {
+                println!("{}\t{}/{part}", folder_of(&source), name_of(&source));
+            }
+        }
+    }
+    if bugs && is_file(&format!("{folder}/bugs.toml")) {
+        println!("{}\t{}/bugs.toml", folder_of(folder), name_of(folder));
+    }
+}
+
+#[unconfined]
+pub fn place_alone(workspace: &str, source: &str, package: &str) {
+    let target = format!("{workspace}/{package}");
+    remove(&target);
+    make_dir(&target);
+    for part in PARTS {
+        let from = format!("{source}/{part}");
+        if is_dir(&from) || is_file(&from) {
+            copy(&from, &format!("{target}/{part}"));
+        }
+    }
+}
+
+/// Copies the crate and puts the bug into it.
+#[unconfined]
+pub fn place_broken(workspace: &str, source: &str, package: &str, bug: &Bug) {
+    place_alone(workspace, source, package);
+    let file = format!("{workspace}/{package}/{}", bug.file);
+    match judge::text::replace_once(read(&file).as_bytes(), bug.old.as_bytes(), bug.new.as_bytes()) {
+        Ok(text) => write(&file, &String::from_utf8_lossy(&text)),
+        Err(count) => fail(&format!("bugs.toml: the text of {} occurs {count} times in {}, not once", bug.name, bug.file)),
+    }
+}
+
+#[unconfined]
+fn taken(field: Option<String>, key: &str, bug: &str) -> String {
+    match field {
+        Some(value) => value,
+        None => fail(&format!("bugs.toml: the bug {bug} has no `{key}`")),
+    }
+}
+
+#[unconfined]
+fn finished(mut fields: [Option<String>; 5]) -> Bug {
+    let name = taken(fields[0].take(), "name", "without a name");
+    Bug {
+        meaning: taken(fields[1].take(), "meaning", &name),
+        old: taken(fields[2].take(), "old", &name),
+        new: taken(fields[3].take(), "new", &name),
+        file: fields[4].take().unwrap_or(String::from("src/lib.rt")),
+        name,
+    }
+}
+
+#[unconfined]
+pub fn bugs(source: &str) -> Vec<Bug> {
+    let listed = format!("{source}/bugs.toml");
+    if !is_file(&listed) {
+        fail(&format!("{listed} is missing: it lists the bugs as [[bug]] tables with name, meaning, old and new"));
+    }
+    let text = read(&listed);
+    let items = match judge::toml::read(text.as_bytes()) {
+        Ok(items) => items,
+        Err(at) => {
+            let line = text.as_bytes()[..at].iter().filter(|&&byte| byte == b'\n').count() + 1;
+            fail(&format!("{listed}:{line}: only comments, [[bug]] and key = \"text\" can stand here"))
+        }
+    };
+    let mut bugs = Vec::new();
+    let mut open: Option<[Option<String>; 5]> = None;
+    for item in items {
+        match item {
+            Item::Table => {
+                if let Some(fields) = open.take() {
+                    bugs.push(finished(fields));
+                }
+                open = Some([None, None, None, None, None]);
+            }
+            Item::Pair { key, value } => {
+                let key = String::from_utf8_lossy(&key).into_owned();
+                let Some(at) = ["name", "meaning", "old", "new", "file"].iter().position(|&known| known == key) else {
+                    fail(&format!("bugs.toml: a bug has no `{key}`, only name, meaning, old, new and file"))
+                };
+                let Some(fields) = open.as_mut() else {
+                    fail(&format!("bugs.toml: `{key}` stands before the first [[bug]]"))
+                };
+                if fields[at].is_some() {
+                    fail(&format!("bugs.toml: `{key}` stands twice in one bug"));
+                }
+                fields[at] = Some(String::from_utf8_lossy(&value).into_owned());
+            }
+        }
+    }
+    if let Some(fields) = open.take() {
+        bugs.push(finished(fields));
+    }
+    if bugs.is_empty() {
+        fail(&format!("{listed} has no [[bug]]"));
+    }
+    bugs
+}

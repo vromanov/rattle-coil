@@ -1,0 +1,318 @@
+//! What `needless` decides: which parts of a proof file are of use, which goals a trial left open, and when no lemma of
+//! a set can be left out.
+
+use crate::reuse::is;
+use crate::cut::starts_block;
+use crate::text::{append, begins, belongs, has, skip, stands, Kind};
+
+ghost { from native.List use get_elem? as item_at };
+
+/// Whether `name` stands in `text` as a whole word: no byte of a name stands right before it or right behind it.
+/// Steps: at most one for each byte of `name` at each place.
+pub fn names(text: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.names name.now false text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut inside = false;
+    let mut i = 0;
+    while i < text.len() {
+        if !inside && begins(&text[i..], name) && !stands(&text[i..], name.len(), Kind::Name) {
+            return true;
+        }
+        inside = belongs(text[i], Kind::Name);
+        i += 1;
+    }
+    false
+}
+
+/// Whether the text of a definition says that it answers the goal of its own name, `name-goal`.
+/// Memory: the name of the goal.
+pub fn answers_goal(text: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.names (specs.goal_of name.now) false text.now }
+{
+    let mut goal = Vec::new();
+    append(&mut goal, name);
+    append(&mut goal, b"-goal");
+    names(text, &goal)
+}
+
+/// Whether the output of a trial is a whole answer: it passed, or it came to its count of errors and each error is a
+/// function with open goals. A trial that was stopped, or that met another error, says nothing about a goal.
+/// Steps: one look at each line.
+pub fn is_whole(lines: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_whole false false false lines.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut passed = false;
+    let mut counted = false;
+    let mut other = false;
+    let mut i = 0;
+    while i < lines.len() {
+        if has(&lines[i], b"passes its trial") {
+            passed = true;
+        }
+        if begins(&lines[i], b"found ") {
+            counted = true;
+        }
+        if begins(&lines[i], b"error") && !(begins(&lines[i], b"error: `") && has(&lines[i], b"` has goals")) {
+            other = true;
+        }
+        i += 1;
+    }
+    passed || counted && !other
+}
+
+/// The name of `length` bytes that starts at `from`, as a text of its own.
+/// Memory: the name.
+fn name_at(line: &[u8], from: usize, kind: Kind) -> Vec<u8>
+    requires { from ≤ length line.now }
+    ensures { result ≡ specs.front kind (drop from line.now) }
+{
+    let end = skip(line, from, kind);
+    let mut out = Vec::new();
+    append(&mut out, &line[from..end]);
+    out
+}
+
+/// The function whose goals an error line begins to list, or nothing.
+/// Memory: its name.
+pub fn function_of(line: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.function_of line.now }
+{
+    if begins(line, b"error: `") && has(line, b"` has goals") {
+        name_at(line, 8, Kind::Name)
+    } else {
+        Vec::new()
+    }
+}
+
+/// The goals that a trial lists as open, each as `function-goal`, which is the name of the definition that answers it.
+/// Steps: one look at each line.
+/// Memory: the names.
+pub fn opened(lines: &[Vec<u8>]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.opened [] lines.now }
+{
+    let mut out = Vec::new();
+    let mut function = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if begins(&lines[i], b"error") {
+            function = function_of(&lines[i]);
+        } else {
+            let at = skip(&lines[i], 0, Kind::Blank);
+            if begins(&lines[i][at..], b"goal ") && function.len() > 0 {
+                let goal = name_at(&lines[i], at + 5, Kind::Word);
+                let mut full = Vec::new();
+                append(&mut full, &function);
+                full.push(45);
+                append(&mut full, &goal);
+                out.push(full);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Whether `name` is one of the names.
+/// Steps: one look at each name.
+pub fn is_among(name: &[u8], all: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.has_line name.now all.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < all.len() {
+        if is(&all[i], name) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether each of `open` is one of `target`: the trial left no goal open beside those.
+/// Steps: one look at each name of `target` for each of `open`.
+pub fn within(open: &[Vec<u8>], target: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.within target.now open.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < open.len() {
+        if !is_among(&open[i], target) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether a set of lemmas closes what it has to, if it was tried. A set is a byte for each lemma, `1` for a member.
+/// Steps: one look at each set that was tried.
+pub fn tried_answer(set: &[u8], tried: &[Vec<u8>], closes: &[bool]) -> Option<bool>
+    ensures { result ≡ specs.tried_answer set.now tried.now closes.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < tried.len() && i < closes.len() {
+        if is(&tried[i], set) {
+            return Some(closes[i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The set without the member at `at`.
+/// Memory: the set.
+pub fn without_member(set: &[u8], at: usize) -> Vec<u8>
+    requires { at < length set.now }
+    ensures { result ≡ specs.without_member at set.now }
+{
+    let mut out = Vec::new();
+    append(&mut out, set);
+    out[at] = 48;
+    out
+}
+
+/// Whether each set that leaves out one member of `set` was tried and does not close: then no lemma of it can be left
+/// out. This is what ends the search for the lemmas.
+/// Steps: one look at each set that was tried, for each lemma.
+/// Memory: one set.
+pub fn is_least(set: &[u8], tried: &[Vec<u8>], closes: &[bool]) -> bool
+    ensures { result ≡ specs.is_least set.now tried.now closes.now 0 set.now }
+{
+    let mut i = 0;
+    while i < set.len() {
+        if set[i] == 49 {
+            let fewer = without_member(set, i);
+            match tried_answer(&fewer, tried, closes) {
+                Some(false) => {}
+                _ => return false,
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The first edge that leads from a marked item to one that isn't marked.
+/// Steps: one look at each edge.
+fn open_edge(marked: &[bool], edges: &[(usize, usize)]) -> Option<usize>
+    ensures found {
+        (k : ℕ) → result ≡ Some k → specs.is_open marked.now edges.now k ≡ true
+    }
+    ensures none { result ≡ None → specs.closed marked.now edges.now ≡ true }
+{
+    let mut k = 0;
+    while k < edges.len() {
+        let (from, to) = edges[k];
+        if from < marked.len() && to < marked.len() && marked[from] && !marked[to] {
+            return Some(k);
+        }
+        k += 1;
+    }
+    None
+}
+
+/// Marks each item that an item of `start` uses, directly or through others. `edges` has a pair for each use: who uses,
+/// and whom. Nothing else is marked: each mark is one of `start`, or has a marked item that uses it.
+/// Steps: one look at each edge for each mark.
+/// Memory: the marks.
+pub fn reach(start: &[bool], edges: &[(usize, usize)]) -> Vec<bool>
+    ensures closed { specs.closed result edges.now ≡ true }
+    ensures kept { specs.covers result start.now ≡ true }
+    ensures grounded { specs.grounded start.now edges.now result 0 result ≡ true }
+{
+    let mut marked = Vec::new();
+    let mut i = 0;
+    while i < start.len() {
+        marked.push(start[i]);
+        i += 1;
+    }
+    while let Some(k) = open_edge(&marked, edges) {
+        let (_, to) = edges[k];
+        marked[to] = true;
+    }
+    marked
+}
+
+/// Whether a line of a proof file only leads to what follows: it is empty, or a comment.
+pub fn is_lead(line: &[u8]) -> bool
+    ensures { result ≡ specs.is_lead line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    line.len() == 0 || begins(line, b"--")
+}
+
+/// Whether the first line from `from` on that isn't empty and no comment begins a declaration.
+/// Steps: one look at each line.
+fn next_starts(lines: &[Vec<u8>], from: usize) -> bool
+    requires { from ≤ length lines.now }
+    ensures { result ≡ specs.next_starts (drop from lines.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = from;
+    while i < lines.len() {
+        if !is_lead(&lines[i]) {
+            return starts_block(&lines[i]);
+        }
+        i += 1;
+    }
+    false
+}
+
+/// For each line, whether a part of the file begins there. A part is a line that begins a declaration with the lines that
+/// go on with it, and with the comments and empty lines above it.
+/// Steps: one look at each line, and at the comments below each comment.
+/// Memory: a `bool` for each line.
+pub fn heads(lines: &[Vec<u8>]) -> Vec<bool>
+    ensures { result ≡ specs.heads false lines.now }
+{
+    let mut out = Vec::new();
+    let mut led = false;
+    let mut i = 0;
+    while i < lines.len() {
+        let lead = is_lead(&lines[i]);
+        out.push(!led && (starts_block(&lines[i]) || lead && next_starts(lines, i + 1)));
+        led = lead;
+        i += 1;
+    }
+    out
+}
+
+/// The file without the parts that are gone. Part 0 is what stands before the first head, and `gone` has a `bool` for
+/// each part. No line of another part is lost or changed.
+/// Steps: one for each byte.
+/// Memory: the file.
+pub fn without(lines: &[Vec<u8>], heads: &[bool], gone: &[bool]) -> Vec<u8>
+    requires { length heads.now ≡ length lines.now }
+    ensures { result ≡ specs.without_parts gone.now 0 heads.now lines.now }
+{
+    let mut out = Vec::new();
+    let mut part = 0;
+    let mut i = 0;
+    while i < lines.len() {
+        if heads[i] {
+            part += 1;
+        }
+        if !(part < gone.len() && gone[part]) {
+            append(&mut out, &lines[i]);
+            out.push(10);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Whether the line begins a public definition that can be a lemma: not a notion, a type, a set of rules or an import.
+pub fn is_public(line: &[u8]) -> bool
+    ensures { result ≡ specs.is_public line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if !begins(line, b"pub ") {
+        return false;
+    }
+    let rest = &line[4..];
+    !begins(rest, b"abbrev ") && !begins(rest, b"data ") && !begins(rest, b"record ") && !begins(rest, b"ruleset ")
+        && !begins(rest, b"mod ") && !begins(rest, b"from ") && !begins(rest, b"use ") && !begins(rest, b"instance ")
+}

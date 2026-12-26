@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌+◌, ◌∷◌, ◌≡◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.longest.specs use largest, line_lengths, place
+
+-- The line that is being read only grows, so the largest line is at least as long as it is now.
+pub grows : (current : ℕ) (text : List ℕ) → current ≤ largest (line_lengths current text)
+grows current [] = grind (largest, line_lengths)
+grows current (byte ∷ rest) = grind (largest, line_lengths, grows (current + 1) rest)
+
+-- A largest number above 0 is in the list, so it has a place.
+pub placed : (numbers : List ℕ) → 0 < largest numbers → 0 < place (largest numbers) numbers
+placed [] = grind (largest, place)
+placed (first ∷ rest) = grind (largest, place, placed rest)
+
+-- A line that is being read and ends as the largest is the first of its length in what is left.
+pub stays_first : (current : ℕ) (text : List ℕ) → largest (line_lengths (current + 1) text) ≤ current + 1
+  → place (current + 1) (line_lengths (current + 1) text) ≡ 1
+stays_first current [] = grind (largest, line_lengths, place)
+stays_first current (byte ∷ rest) = grind (largest, line_lengths, place, grows (current + 2) rest)
+
+pub ruleset default_tactic = (auto, grows, placed, stays_first)

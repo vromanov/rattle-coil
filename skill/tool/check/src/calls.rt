@@ -1,0 +1,245 @@
+//! Which functions of its own crate a function calls that take steps. How a call reads, and whether it can be one of a
+//! function, is decided in `judge`.
+
+use crate::audit::{body_of, calls_itself, head, split, without_comment};
+use crate::crates::{depended_on, found_in};
+use crate::files::{first_word, folder_of, has_word, in_word, is_file, read, sorted};
+use crate::lazy::{module_of, owner_of};
+use crate::rounds::without_texts;
+use crate::traits;
+use judge::source;
+use judge::steps::{self, Call};
+
+/// A function of the crate, as a call of it has to find it.
+pub struct Callable {
+    pub file: String,
+    /// The line of its head.
+    pub at: usize,
+    short: String,
+    /// The type or the trait that it is a method of, or nothing.
+    owner: String,
+    /// The trait that it implements there, or nothing.
+    of_trait: String,
+    /// The last part of its module, or nothing for the crate's root.
+    module: String,
+    is_method: bool,
+    /// It hands `Steps` to its caller.
+    pub passes: bool,
+    /// It is a function of `Steps` itself, which only the crate that declares them can write.
+    pub is_counter: bool,
+    /// It has a loop, calls itself, or calls one that takes steps.
+    takes: bool,
+    body: String,
+    /// The folder of its crate, its crate's name beside the one that is read, and the crates that its crate depends on.
+    folder: String,
+    krate: String,
+    deps: Vec<String>,
+    /// Each `use` of its file.
+    uses: Vec<(String, String)>,
+}
+
+/// A call of a function that takes steps.
+pub struct Called {
+    /// As it is written, without its `(`.
+    pub written: String,
+    /// It hands its `Steps` on.
+    pub passes: bool,
+    /// The crate beside, or nothing for the caller's own.
+    pub krate: String,
+}
+
+/// The body without `::<...>`, behind which a call's `(` would not be seen.
+#[unconfined]
+fn without_turbofish(body: &str) -> String {
+    let mut out = String::new();
+    let mut rest = body;
+    while let Some(at) = rest.find("::<") {
+        out.push_str(&rest[..at]);
+        let mut depth = 0;
+        let mut end = rest.len();
+        for (i, letter) in rest[at + 2..].char_indices() {
+            match letter {
+                '<' => depth += 1,
+                '>' if !rest[..at + 2 + i].ends_with('-') => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                end = at + 2 + i + 1;
+                break;
+            }
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The type and the trait of a method, from the start of its name: `impl-TYPE-`, `impl-TRAIT-for-TYPE-` or `TRAIT-`.
+#[unconfined]
+fn type_and_trait(owner: &str) -> (&str, &str) {
+    match owner.strip_prefix("impl-") {
+        Some(rest) => match rest.split_once("-for-") {
+            Some((of_trait, kind)) => (first_word(kind), first_word(of_trait)),
+            None => (first_word(rest), ""),
+        },
+        None => (first_word(owner), first_word(owner)),
+    }
+}
+
+#[unconfined]
+fn read_file(folder: &str, krate: &str, file: &str, found: &mut Vec<Callable>) {
+    let text = read(file);
+    let lines: Vec<&str> = text.lines().collect();
+    let code: Vec<&str> = lines.iter().map(|line| without_comment(line).trim_end()).collect();
+    let module = module_of(&file[folder.len() + 1..]);
+    let last = module.trim_end_matches('-').rsplit('-').next().unwrap_or("");
+    let used = traits::uses(&code);
+    let deps = depended_on(folder);
+    for at in 0..lines.len() {
+        let Some((indent, short)) = head(lines[at]) else {
+            continue;
+        };
+        let owner = if indent.is_empty() { None } else { owner_of(&code, at) };
+        let owner = owner.unwrap_or(String::new());
+        let inline = owner.trim_end_matches('-');
+        let is_mod = !owner.is_empty()
+            && code.iter().any(|line| first_word(line.trim_start().trim_start_matches("pub ").strip_prefix("mod ").unwrap_or("")) == inline);
+        let (kind, of_trait) = if is_mod { ("", "") } else { type_and_trait(&owner) };
+        let (opening, end) = body_of(&lines, at, indent);
+        let header: Vec<&str> = code[at..opening + 1].iter().map(|line| line.trim()).collect();
+        let (signature, _) = split(header.join(" ").trim_end_matches([' ', '{', ';']));
+        let body = code[(opening + 1).min(end)..end].join("\n");
+        let body = without_turbofish(&without_texts(&body));
+        let takes = !steps::loops(body.as_bytes()).is_empty() || calls_itself(short, &body);
+        found.push(Callable {
+            file: String::from(file),
+            at,
+            short: String::from(short),
+            owner: String::from(kind),
+            of_trait: String::from(of_trait),
+            module: String::from(if is_mod { inline } else { last }),
+            is_method: !kind.is_empty(),
+            passes: source::passes(signature.as_bytes()),
+            is_counter: kind == "Steps" && of_trait.is_empty(),
+            takes,
+            body,
+            folder: String::from(folder),
+            krate: String::from(krate),
+            deps: deps.clone(),
+            uses: used.clone(),
+        });
+    }
+}
+
+/// Whether the path `what::` before a name can lead to the function.
+#[unconfined]
+fn is_named(what: &str, callee: &Callable) -> bool {
+    if callee.is_method {
+        // One capital letter is a generic, and its type isn't known.
+        let is_generic = what.len() == 1 && what.starts_with(|letter: char| letter.is_ascii_uppercase());
+        what == callee.owner || what == callee.of_trait || is_generic
+    } else {
+        what == callee.module || what == "self" || what == "super" || callee.module.is_empty() && what == "crate"
+    }
+}
+
+/// Whether the caller's file brings something of the crate, and with `name`, that.
+#[unconfined]
+fn brings(caller: &Callable, krate: &str, name: &str) -> bool {
+    caller.uses.iter().any(|(root, used)| root == krate && (name.is_empty() || used.contains('*') || has_word(used, name)))
+}
+
+/// Whether a call that is written so can lead into the crate beside. `what`: the path's last word, `root` its first.
+#[unconfined]
+fn reaches(caller: &Callable, callee: &Callable, call: Call, root: &str, what: &str) -> bool {
+    let krate = callee.krate.as_str();
+    match call {
+        Call::Bare => brings(caller, krate, &callee.short),
+        // The type of the value isn't known.
+        Call::Dot => brings(caller, krate, ""),
+        Call::Path if callee.is_method => {
+            (root == krate || brings(caller, krate, what)) && (what == callee.owner || what == callee.of_trait)
+        }
+        Call::Path => {
+            let module = if callee.module.is_empty() { krate } else { callee.module.as_str() };
+            what == module && (root == krate || brings(caller, krate, what))
+        }
+        Call::No | Call::Own => false,
+    }
+}
+
+/// The calls in the caller's body of others that take steps and count for it.
+#[unconfined]
+pub fn calls(caller: &Callable, all: &[Callable]) -> Vec<Called> {
+    let body = caller.body.as_str();
+    let mut found: Vec<Called> = Vec::new();
+    for callee in all {
+        let same = callee.folder == caller.folder;
+        let depends = !same && caller.deps.iter().any(|it| *it == callee.krate);
+        // A call of itself is a recursion, which is read apart.
+        let is_itself = same && callee.file == caller.file && callee.at == caller.at;
+        if is_itself || !steps::follows(callee.takes, same, depends, callee.passes) {
+            continue;
+        }
+        for (at, _) in body.match_indices(callee.short.as_str()) {
+            let bytes = body.as_bytes();
+            if at > bytes.len() {
+                break;
+            }
+            let call = steps::call_at(bytes, at, callee.short.as_bytes());
+            let before = &body[..at];
+            let start = before.trim_end_matches(|letter: char| in_word(letter) || letter == ':' || letter == '.').len();
+            let path = before.strip_suffix("::").unwrap_or("");
+            let what = path.rsplit(|letter| !in_word(letter)).next().unwrap_or("");
+            let is_own = same && !callee.owner.is_empty() && caller.owner == callee.owner;
+            let fits = if same {
+                steps::calls(call, callee.is_method, is_own, is_named(what, callee))
+            } else {
+                steps::calls(call, callee.is_method, is_own, true)
+                    && reaches(caller, callee, call, first_word(&body[start..at]), what)
+            };
+            if !fits {
+                continue;
+            }
+            let written = String::from(&body[start..at + callee.short.len()]);
+            let krate = if same { String::new() } else { callee.krate.clone() };
+            match found.iter_mut().find(|known| known.written == written) {
+                Some(known) => known.passes = known.passes && callee.passes,
+                None => found.push(Called { written, passes: callee.passes, krate }),
+            }
+        }
+    }
+    found
+}
+
+/// Every function of the crate, and of each crate below it that is found.
+#[unconfined]
+pub fn functions(folder: &str) -> Vec<Callable> {
+    let mut found = Vec::new();
+    let mut folders = vec![(String::from(folder), String::new())];
+    let mut next = 0;
+    while next < folders.len() {
+        let (source, krate) = folders[next].clone();
+        for file in sorted(&format!("{source}/src")).iter().filter(|file| file.ends_with(".rt")) {
+            read_file(&source, &krate, file, &mut found);
+        }
+        for other in depended_on(&source) {
+            if folders.iter().any(|(_, known)| *known == other) {
+                continue;
+            }
+            if let Some(below) = found_in(folder_of(&source), &other) {
+                folders.push((below, other));
+            }
+        }
+        next += 1;
+    }
+    loop {
+        let more: Vec<usize> = (0..found.len()).filter(|&i| !found[i].takes && !calls(&found[i], &found).is_empty()).collect();
+        if more.is_empty() {
+            return found;
+        }
+        for i in more {
+            found[i].takes = true;
+        }
+    }
+}

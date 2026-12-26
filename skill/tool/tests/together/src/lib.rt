@@ -1,0 +1,38 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The first longest line of a text. A line ends with byte 10, and the last one can lack its end.
+
+use steps::Steps;
+
+/// The number of the first longest line, counted from 1, its length in bytes, and the steps.
+/// A text with no line, which is an empty one, gives 0 and 0.
+pub fn first_longest(text: &[u8]) -> (usize, usize, Steps)
+    ensures length_right { result.1 ≡ specs.largest (specs.line_lengths 0 text.now) }
+    ensures number_right { result.0 ≡ specs.place result.1 (specs.line_lengths 0 text.now) }
+    ensures fast { result.2 ≤ length text.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut ended = 0;
+    let mut current = 0;
+    let mut number = 0;
+    let mut longest = 0;
+    for &byte in text {
+        steps.one();
+        if byte == 10 {
+            if number == 0 {
+                number = 1;
+            }
+            ended += 1;
+            current = 0;
+        } else {
+            current += 1;
+            if current > longest {
+                longest = current;
+                number = ended + 1;
+            }
+        }
+    }
+    (number, longest, steps)
+}

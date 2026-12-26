@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Paths ⦃this_target : ThisTarget⦄ where
+
+-- What the proofs of `paths` rest on: one step of each loop, as the notion of it takes it.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, cond, eqb
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, has_some
+from Rattle.judge.specs use belongs, inked, other_at, one_folder, resolve, row_at, same_line, skip
+from Rattle.judge.types use text-Kind, paths-Place
+from native.List use drop, drop-take, drop_of_length-le, get_elem?, length, take
+from std.Bool use false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from Rattle.judge.crate.needs use paths-named_folder-returns-goal
+
+pub inked_step : (line : List ℕ) (i x : ℕ) → get_elem? line i ≡ some x
+  → inked (drop i line)
+    ≡ cond (eqb x 35) 0 (cond (eqb (inked (drop (i + 1) line)) 0 && belongs text-Kind.Space x) 0 (suc (inked (drop (i + 1) line))))
+inked_step line i x found = ap inked (drop_next line i found)
+
+pub other_step : (first : List ℕ) (found : List (List ℕ)) (i : ℕ) (folder : List ℕ) → get_elem? found i ≡ some folder
+  → other_at first i (drop i found) ≡ cond (same_line folder first) (other_at first (suc i) (drop (i + 1) found)) (some i)
+other_step first found i folder here = ap (λ left. other_at first i left) (drop_next found i here)
+
+pub paths-named_folder-returns {𝓁} : paths-named_folder-returns-goal {𝓁}
+paths-named_folder-returns known =
+  let line = known.args.line.now in
+  let i = known.loop-i.i in
+  let cases : (i < length line) ⊎ (length line ≤ i) = grind in
+  let none_left : inked (drop i line) ≡ 0 = elim cases [
+    | inl below ↦
+      let (x, here) = has_some line i below in
+      grind (auto, inked_step line i x here)
+    | inr past ↦ grind (auto, drop_of_length-le)
+  ] in
+  let from = known.skip-from.result in
+  let end = known.loop-i.end in
+  let piece : known.index.result.now ≡ take (end - from) (drop from line) = known.index.ensures.value ∙ drop-take from end line in
+  grind (auto, none_left, piece, known.skip-from.ensures.passed)

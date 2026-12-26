@@ -1,0 +1,876 @@
+# Deliberate bugs. In each, `old` occurs exactly once in `file` and is replaced by `new`.
+
+[[bug]]
+name = "late_errors_lost"
+meaning = "after 80 lines an error is no longer shown"
+file = "src/report.rt"
+old = " || begins(&lines[i], b\"error\"));"
+new = ");"
+
+[[bug]]
+name = "error_is_noise"
+meaning = "a line that begins with error is dropped as noise"
+file = "src/report.rt"
+old = "    if begins(line, b\"INFO\") {"
+new = "    if begins(line, b\"error\") {"
+
+[[bug]]
+name = "missed_bug_is_silent"
+meaning = "a crate that still passes with the bug counts as refused"
+file = "src/report.rt"
+old = "        return Verdict::Missed;"
+new = "        return Verdict::OtherCode;"
+
+[[bug]]
+name = "missed_counts_as_refused"
+meaning = "the number of refused bugs is too high"
+file = "src/report.rt"
+old = "            Verdict::Missed => {}"
+new = "            Verdict::Missed => refused += 1,"
+
+[[bug]]
+name = "replaces_one_of_many"
+meaning = "a text that occurs twice is replaced at one place, without a word"
+file = "src/text.rt"
+old = "    if count != 1 {"
+new = "    if count == 0 {"
+
+[[bug]]
+name = "replaces_too_much"
+meaning = "the byte after the replaced text is lost too"
+file = "src/text.rt"
+old = "    append(&mut out, &text[at + old.len()..]);"
+new = "    if at + old.len() < text.len() {\n        append(&mut out, &text[at + old.len() + 1..]);\n    }"
+
+[[bug]]
+name = "ten_times_too_kind"
+meaning = "time may grow 100 times too much before the tool says so"
+file = "src/growth.rt"
+old = "(10 * allowed(growth))"
+new = "(100 * allowed(growth))"
+
+[[bug]]
+name = "kept_memory_unseen"
+meaning = "each round may leave 1 GB behind"
+file = "src/growth.rt"
+old = "    1024 < largest(kilobytes)"
+new = "    1024 * 1024 < largest(kilobytes)"
+
+[[bug]]
+name = "refuses_every_file"
+meaning = "the lazy parser: each file is wrong"
+file = "src/toml.rt"
+old = "            Step::Over { next } => i = next,"
+new = "            Step::Over { .. } => return Err(i),"
+
+[[bug]]
+name = "stops_at_the_first_mistake"
+meaning = "what comes after a mistake in bugs.toml is ignored without a word"
+file = "src/toml.rt"
+old = "            Step::Wrong => return Err(i),"
+new = "            Step::Wrong => return Ok(items),"
+
+[[bug]]
+name = "two_bugs_become_one"
+meaning = "the line [[bug]] is passed over"
+file = "src/toml.rt"
+old = "                items.push(Item::Table);\n"
+new = ""
+
+[[bug]]
+name = "newline_stays_a_letter"
+meaning = "a \\n in a text becomes the letter n"
+file = "src/toml.rt"
+old = "        110 => Some(10),"
+new = "        110 => Some(110),"
+
+[[bug]]
+name = "comparing_copies"
+meaning = "each comparison of two texts copies one of them"
+file = "src/text.rt"
+old = "    if text.len() < start.len() {"
+new = "    let copy = text.to_vec();\n    if copy.len() < start.len() {"
+
+[[bug]]
+name = "lazy_verdict_is_blind"
+meaning = "the lazy judge: a proved answer is no hole"
+file = "src/report.rt"
+old = "        return Lazy::Hole;"
+new = "        return Lazy::Silent;"
+
+[[bug]]
+name = "broken_copy_is_refused"
+meaning = "an error of taking out counts as a refusal"
+file = "src/report.rt"
+old = "        Some(i) => Lazy::Broke(i),"
+new = "        Some(i) => Lazy::Refused(i),"
+
+[[bug]]
+name = "refusals_not_counted"
+meaning = "a refused answer counts as not tried"
+file = "src/report.rt"
+old = "            Lazy::Refused(_) => refused += 1,"
+new = "            Lazy::Refused(_) => not_tried += 1,"
+
+[[bug]]
+name = "takes_another_function"
+meaning = "the proofs of add_more go out with those of add"
+file = "src/cut.rt"
+old = "|| begins(&word[name.len()..], b\"-\"))"
+new = "|| true)"
+
+[[bug]]
+name = "import_stays"
+meaning = "a name of the function stays in an import"
+file = "src/cut.rt"
+old = "            i = past(line, end, b\",\");"
+new = "            append(&mut out, &line[i..end]);\n            i = end;"
+
+[[bug]]
+name = "half_a_declaration"
+meaning = "the lines that go on with a declaration stay"
+file = "src/cut.rt"
+old = "        if starts_block(&lines[i]) {"
+new = "        if lines[i].len() > 0 {"
+
+[[bug]]
+name = "true_is_a_promise"
+meaning = "ensures { ⊤ } counts as an answer"
+file = "src/source.rt"
+old = "&& !empty_clause(contract, i + 7) {"
+new = "{"
+
+[[bug]]
+name = "only_false"
+meaning = "a bool is never tried with true"
+file = "src/source.rt"
+old = "            out.push(Body::True);\n"
+new = ""
+
+[[bug]]
+name = "brace_with_more"
+meaning = "a line that only begins with a brace counts as the brace"
+file = "src/source.rt"
+old = " && is_blank(&line[at + 1..])\n}"
+new = "\n}"
+
+[[bug]]
+name = "arrow_of_an_argument"
+meaning = "the -> of a function that is taken counts as the answer's"
+file = "src/source.rt"
+old = "        if depth == 0 && byte == 45"
+new = "        if byte == 45"
+
+[[bug]]
+name = "brace_lost"
+meaning = "the broken file loses the closing brace"
+file = "src/source.rt"
+old = "    join(&mut out, &lines[last..]);"
+new = "    if last < lines.len() {\n        join(&mut out, &lines[last + 1..]);\n    }"
+
+[[bug]]
+name = "done_is_unknown"
+meaning = "a function that only says it is done is never tried"
+file = "src/source.rt"
+old = "        return Returns::Done;"
+new = "        return Returns::Other;"
+
+[[bug]]
+name = "spec_name_goes"
+meaning = "a spec with the function's name is cut from its import"
+file = "src/cut.rt"
+old = " && (has(line, b\".crate.\") || has(line, b\".contracts \"))"
+new = ""
+
+[[bug]]
+name = "unfolding_splits"
+meaning = "an unfolding line ends the declaration that is taken out"
+file = "src/cut.rt"
+old = " && !begins(line, b\"unfolding \")"
+new = ""
+
+[[bug]]
+name = "loop_is_not_seen"
+meaning = "the word loop is no loop"
+file = "src/steps.rt"
+old = " || whole(body, i, b\"loop\")"
+new = ""
+
+[[bug]]
+name = "forty_is_for"
+meaning = "a word that only begins with for is a loop"
+file = "src/steps.rt"
+old = " && !stands(text, at + word.len(), Kind::Name)"
+new = ""
+
+[[bug]]
+name = "value_cut_at_bracket"
+meaning = "a measure is printed only up to its first closing bracket"
+file = "src/steps.rt"
+old = "depth == 0 && (byte == 59"
+new = "(byte == 59"
+
+[[bug]]
+name = "invariant_is_a_measure"
+meaning = "each field of a record counts as a measure"
+file = "src/steps.rt"
+old = "names_measure(&record[from..i]) && "
+new = ""
+
+[[bug]]
+name = "loop_needs_no_count"
+meaning = "a loop whose body isn't found counts its rounds"
+old = "        None => return false,\n    };\n    counts_one("
+new = "        None => return true,\n    };\n    counts_one("
+file = "src/steps.rt"
+
+[[bug]]
+name = "count_anywhere"
+meaning = "a `one` that not every round reaches is enough"
+old = "end > 4 && begins(&text[end - 4..], b\".one\") && begins(&text[end..], b\"();\")"
+new = "has(text, b\".one();\")"
+file = "src/steps.rt"
+
+[[bug]]
+name = "recursion_needs_no_count"
+meaning = "a function that calls itself need not count its calls"
+old = "    if rest.len() == 0 {\n        return false;\n    }"
+new = "    if rest.len() == 0 {\n        return true;\n    }"
+file = "src/steps.rt"
+
+[[bug]]
+name = "forget_keeps_steps"
+meaning = "steps that are forgotten stay in the bound"
+old = "has(body, b\"forget(\") || has(body, b\"ManuallyDrop\")"
+new = "has(body, b\"ManuallyDrop\")"
+file = "src/steps.rt"
+
+[[bug]]
+name = "uncounted_is_bounded"
+meaning = "a bound holds although a loop doesn't count"
+old = "    if facts.passes && facts.uncounted {\n        return State::Missing;\n    }\n"
+new = ""
+file = "src/steps.rt"
+
+[[bug]]
+name = "caller_of_a_loop_is_once"
+meaning = "a function that calls a loop takes no time"
+old = "!facts.loops && !facts.calls"
+new = "!facts.loops"
+file = "src/steps.rt"
+
+[[bug]]
+name = "words_are_a_bound"
+meaning = "a comment bounds the steps"
+old = "{ State::Unproved } else"
+new = "{ State::Bounded } else"
+file = "src/steps.rt"
+
+[[bug]]
+name = "method_call_is_not_seen"
+meaning = "a method that is called on a value takes no time"
+old = "Call::Dot => is_method,"
+new = "Call::Dot => false,"
+file = "src/steps.rt"
+
+[[bug]]
+name = "longer_name_is_a_call"
+meaning = "a name that only ends like the function's is a call of it"
+old = "    if at > 0 && stands(body, at - 1, Kind::Name) || ends(body, at, b\"fn \") {"
+new = "    if ends(body, at, b\"fn \") {"
+file = "src/steps.rt"
+
+[[bug]]
+name = "nothing_to_say_is_missing"
+meaning = "a function with no result and nothing to change lacks an answer"
+old = "Answer::NoneToSay }"
+new = "Answer::Missing }"
+file = "src/source.rt"
+
+[[bug]]
+name = "lazy_counts_are_lost"
+meaning = "the lazy answer beside `Steps` doesn't give them"
+old = "append(&mut out, b\", Steps::none())\");"
+new = "append(&mut out, b\")\");"
+file = "src/source.rt"
+
+[[bug]]
+name = "forwarded_steps_need_no_bound"
+meaning = "a function that hands on the `Steps` of another crate takes no time"
+old = "(!facts.passes || facts.counter)"
+new = "true"
+file = "src/steps.rt"
+
+[[bug]]
+name = "handed_on_without_a_bound"
+meaning = "`Steps` that no clause bounds are enough"
+old = "    if facts.fast {\n        return State::Bounded;"
+new = "    if facts.fast || facts.passes {\n        return State::Bounded;"
+file = "src/steps.rt"
+
+[[bug]]
+name = "the_counting_needs_a_bound"
+meaning = "the functions of `Steps` itself lack a promise"
+old = "(!facts.passes || facts.counter)"
+new = "!facts.passes"
+file = "src/steps.rt"
+
+[[bug]]
+name = "empty_fast_is_a_bound"
+meaning = "`ensures fast { ⊤ }` bounds the steps"
+old = " && !empty_clause(text, 7)"
+new = ""
+file = "src/source.rt"
+
+[[bug]]
+name = "another_name_is_fast"
+meaning = "a clause whose name only begins with `fast` bounds the steps"
+old = " && !stands(text, at + name.len(), Kind::Name)"
+new = ""
+file = "src/source.rt"
+
+[[bug]]
+name = "foreign_contracts_are_not_listed"
+meaning = "a library that takes a contract of Windows is proved without a word"
+old = "    marked(lines, b\"=== adapter \", b\"foreign contract \")"
+new = "    Vec::new()"
+file = "src/verdict.rt"
+
+[[bug]]
+name = "one_axiom_is_no_axiom"
+meaning = "a verdict that takes one axiom doesn't list it"
+old = "if axioms.len() > 0 {"
+new = "if axioms.len() > 1 {"
+file = "src/verdict.rt"
+
+[[bug]]
+name = "unread_verdict_file_is_proved"
+meaning = "a file of axioms in another form counts as none"
+old = "if said.len() > 0 {"
+new = "if said.len() > 9 {"
+file = "src/verdict.rt"
+
+[[bug]]
+name = "marked_lines_are_lost"
+meaning = "a marked line isn't taken"
+old = "            out.push(line);\n"
+new = ""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "program_says_how_it_ended"
+meaning = "a line that the program prints stands for its status"
+old = "        last = Some(line);\n"
+new = "        if i == 0 {\n            last = Some(line);\n        }\n"
+file = "src/verdict.rt"
+
+[[bug]]
+name = "linux_program_need_not_be_the_proved_one"
+meaning = "an exe is given out although the compiler made another Linux program from the MIR"
+old = "marked(lines, b\"=== linux same\", b\"\").len() > 0 && "
+new = ""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "comparison_need_not_end_well"
+meaning = "an exe is given out although the comparison failed"
+old = " && marked(lines, b\"=== compared\", b\"\").len() > 0"
+new = ""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "different_functions_are_accepted"
+meaning = "an exe with other code is given out"
+old = "b\"=== code DIFFERENT: 0:\""
+new = "b\"=== code DIFFERENT: \""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "system_layer_counts_as_same"
+meaning = "what nothing compares is shown as the same"
+old = "b\"not compared, the system layer: \""
+new = "b\"same: \""
+file = "src/verdict.rt"
+
+[[bug]]
+name = "own_method_takes_a_trait_clauses"
+meaning = "a method of an impl without a trait gets the clauses of a trait"
+old = "    if !of_trait {\n        return Stands::Header;\n    }\n"
+new = ""
+file = "src/source.rt"
+
+[[bug]]
+name = "other_trait_takes_the_clauses"
+meaning = "a method of a trait that the crate doesn't declare gets clauses"
+old = "if declared && is_local {"
+new = "if is_local {"
+file = "src/source.rt"
+
+[[bug]]
+name = "same_name_elsewhere_is_ours"
+meaning = "a trait of the same name from a path or a `use` of elsewhere counts as this crate's"
+old = "if declared && is_local {"
+new = "if declared {"
+file = "src/source.rt"
+
+[[bug]]
+name = "trait_of_another_crate_is_a_gap"
+meaning = "a row whose contract isn't read is judged by its header"
+old = "return if says { Stands::Header } else { Stands::Elsewhere };"
+new = "return Stands::Header;"
+file = "src/source.rt"
+
+[[bug]]
+name = "longer_word_is_crate"
+meaning = "a crate whose name begins with `self` is this one"
+old = "text.len() == word.len() && begins(text, word)"
+new = "begins(text, word)"
+file = "src/source.rt"
+
+[[bug]]
+name = "neighbour_trait_is_not_read"
+meaning = "a trait that stands beside the crate gives no clauses"
+old = "            return Stands::Trait;\n        }\n"
+new = "            return Stands::Elsewhere;\n        }\n"
+file = "src/source.rt"
+
+[[bug]]
+name = "loop_of_a_neighbour_is_free"
+meaning = "a call of another crate's loop takes no time"
+old = "takes && (same || depends && !passes)"
+new = "takes && same"
+file = "src/steps.rt"
+
+[[bug]]
+name = "handed_on_steps_count_twice"
+meaning = "a neighbour's `Steps` that can't be lost are asked for again"
+old = "takes && (same || depends && !passes)"
+new = "takes && (same || depends)"
+file = "src/steps.rt"
+
+[[bug]]
+name = "any_crate_can_be_called"
+meaning = "a function of a crate that the caller doesn't depend on counts"
+old = "takes && (same || depends && !passes)"
+new = "takes && (same || !passes)"
+file = "src/steps.rt"
+
+[[bug]]
+name = "broken_code_is_refused"
+meaning = "a bug that doesn't compile counts as refused by the proof"
+file = "src/report.rt"
+old = "        return Verdict::Broken(i);"
+new = "        return Verdict::OtherCode;"
+
+[[bug]]
+name = "broken_counts_as_refused"
+meaning = "the number of refused bugs takes in those that don't compile"
+file = "src/report.rt"
+old = "            Verdict::Broken(_) => broken += 1,"
+new = "            Verdict::Broken(_) => refused += 1,"
+
+[[bug]]
+name = "unknown_is_refused"
+meaning = "a run that says nothing of the crate counts as refused"
+file = "src/report.rt"
+old = "        None => Verdict::Unknown,"
+new = "        None => Verdict::OtherCode,"
+
+[[bug]]
+name = "every_place_is_of_the_proof"
+meaning = "an error in the code counts as a proof that doesn't fit"
+file = "src/report.rt"
+old = "has(&lines[i], b\".antt:\") && "
+new = "has(&lines[i], b\":\") && "
+
+[[bug]]
+name = "takes_the_next_place"
+meaning = "a message takes the place of the one after it"
+file = "src/report.rt"
+old = "        } else if begins(&lines[i], b\"error\") {\n            in_proof = false;\n        }"
+new = "        }"
+
+[[bug]]
+name = "own_text_of_the_bug_is_no_fit"
+meaning = "a syntax error that the bug wrote into a proof counts as a proof that doesn't fit"
+file = "src/report.rt"
+old = " && !has(&lines[i], changed);"
+new = ";"
+
+[[bug]]
+name = "goal_with_a_bang_is_unseen"
+meaning = "the goal of `todo!` isn't a goal"
+file = "src/report.rt"
+old = "    let name = skip(line, start + 5, Kind::Word);"
+new = "    let name = skip(line, start + 5, Kind::Name);"
+
+[[bug]]
+name = "goals_without_a_name_are_broken"
+meaning = "a head of open goals without a goal line counts as code that doesn't compile"
+file = "src/report.rt"
+old = "    if let Some(i) = seen.head {\n        return Verdict::Goal(i);\n    }\n"
+new = ""
+
+[[bug]]
+name = "reuse_forgets_the_tool"
+meaning = "a script of another tool or compiler runs again"
+file = "src/reuse.rt"
+old = "same_lines(&then.shared, &now.shared) && "
+new = ""
+
+[[bug]]
+name = "reuse_forgets_the_crates_below"
+meaning = "a change in a crate below doesn't run Bazel"
+file = "src/reuse.rt"
+old = "same_lines(&then.below, &now.below) && "
+new = ""
+
+[[bug]]
+name = "reuse_forgets_a_new_file"
+meaning = "a new file of the crate doesn't run Bazel"
+file = "src/reuse.rt"
+old = "    if then.len() != now.len() {\n"
+new = "    if then.len() > now.len() {\n"
+
+[[bug]]
+name = "reuse_takes_a_renamed_file"
+meaning = "a file under another name counts as the old one"
+file = "src/reuse.rt"
+old = "!is(before, path) || "
+new = ""
+
+[[bug]]
+name = "reuse_takes_any_change"
+meaning = "a change of BUILD.bazel doesn't run Bazel"
+file = "src/reuse.rt"
+old = " || !is_named(path, named)"
+new = ""
+
+[[bug]]
+name = "reuse_reads_a_prefix_as_the_line"
+meaning = "a line that only begins so counts as the same"
+file = "src/reuse.rt"
+old = "    text.len() == word.len() && begins(text, word)"
+new = "    begins(text, word)"
+
+[[bug]]
+name = "reuse_forgets_a_line_below"
+meaning = "one file more below doesn't run Bazel"
+file = "src/reuse.rt"
+old = "    if one.len() != other.len() {\n"
+new = "    if one.len() > other.len() {\n"
+
+[[bug]]
+name = "answers_stop_unseen"
+meaning = "a stop by time is overlooked"
+file = "src/answers.rt"
+old = "begins(&lines[i], b\"=== time \")"
+new = "begins(&lines[i], b\"=== Time \")"
+
+[[bug]]
+name = "answers_longer_name_ends"
+meaning = "the end of a longer name counts for a shorter one"
+file = "src/answers.rt"
+old = "        if is(&lines[i], &mark) {"
+new = "        if begins(&lines[i], &mark) {"
+
+[[bug]]
+name = "answers_stopped_prover_counts"
+meaning = "a prover that the time stopped counts as an answer"
+file = "src/answers.rt"
+old = "Verdict::Unknown => ended && !timed_out,"
+new = "Verdict::Unknown => ended,"
+
+[[bug]]
+name = "answers_silent_lazy_counts"
+meaning = "a lazy answer that the time stopped counts as given"
+file = "src/answers.rt"
+old = "Lazy::Silent => ended && !timed_out,"
+new = "Lazy::Silent => ended,"
+
+[[bug]]
+name = "answers_left_unnamed"
+meaning = "the cases without an answer aren't named"
+file = "src/answers.rt"
+old = "        out.push(32);\n        append(out, name);\n"
+new = "        out.push(32);\n"
+
+[[bug]]
+name = "answers_first_bad_text_only"
+meaning = "only the first bad `old` is named"
+file = "src/answers.rt"
+old = "        if bug.places != 1 {\n"
+new = "        if bug.places != 1 && out.len() == 0 {\n"
+
+[[bug]]
+name = "answers_twice_is_fine"
+meaning = "an `old` that stands twice isn't named"
+file = "src/answers.rt"
+old = "        if bug.places != 1 {\n"
+new = "        if bug.places == 0 {\n"
+
+[[bug]]
+name = "places_counts_once"
+meaning = "an `old` that stands twice is counted once"
+file = "src/text.rt"
+old = "            count += 1;\n        }\n"
+new = "            count = 1;\n        }\n"
+
+[[bug]]
+name = "statement_takes_the_next"
+meaning = "a line at the same indent goes on the statement above"
+file = "src/source.rt"
+old = "indent(head) < depth"
+new = "indent(head) <= depth"
+
+[[bug]]
+name = "unchecked_calls_proved"
+meaning = "a proved module is said to be unchecked"
+file = "src/source.rt"
+old = "    if !unproved {\n        return false;\n    }\n"
+new = ""
+
+[[bug]]
+name = "unchecked_misses_the_dialect"
+meaning = "a module in the dialect is said to be unchecked"
+file = "src/source.rt"
+old = "begins(&lines[i], b\"#![dialect(Rust)]\")"
+new = "begins(&lines[i], b\"#[dialect(Rust)]\")"
+
+[[bug]]
+name = "enum_takes_data_variants"
+meaning = "a variant with data is answered without it"
+file = "src/source.rt"
+old = "text[next] != 44 && text[next] != 125 && text[next] != 61 {"
+new = "text[next] != 44 && text[next] != 125 && text[next] != 61 && text[next] != 40 {"
+
+[[bug]]
+name = "enum_takes_fields"
+meaning = "a type inside a variant is taken for a variant"
+file = "src/source.rt"
+old = "} else if depth == 0 && is_next && 65 <= byte"
+new = "} else if is_next && 65 <= byte"
+
+[[bug]]
+name = "enum_runs_past_its_end"
+meaning = "what stands behind the enum is read as its body"
+file = "src/source.rt"
+old = "            if depth == 0 {\n                return out;\n            }\n            depth -= 1;\n"
+new = "            if depth > 0 {\n                depth -= 1;\n            }\n"
+
+[[bug]]
+name = "enum_one_variant_a_line"
+meaning = "of the variants on one line only the first is read"
+file = "src/source.rt"
+old = "} else if depth == 0 && byte == 44 {"
+new = "} else if depth == 0 && byte == 10 {"
+
+[[bug]]
+name = "enum_needs_a_comma"
+meaning = "the last variant without a comma is not read"
+file = "src/source.rt"
+old = "text[next] != 44 && text[next] != 125 && "
+new = "text[next] != 44 && "
+
+[[bug]]
+name = "enum_of_a_longer_name"
+meaning = "an enum whose name only begins so is read"
+file = "src/source.rt"
+old = "&& mentions(line, word)"
+new = "&& has(line, word)"
+
+[[bug]]
+name = "names_part_of_word"
+meaning = "a name counts inside a longer name"
+file = "src/needless.rt"
+old = " && !stands(&text[i..], name.len(), Kind::Name) {"
+new = " {"
+
+[[bug]]
+name = "stopped_trial_is_whole"
+meaning = "a trial that was stopped counts as a whole answer"
+file = "src/needless.rt"
+old = "passed || counted && !other"
+new = "passed || !other"
+
+[[bug]]
+name = "other_error_is_whole"
+meaning = "a trial with a compile error counts as a whole answer"
+file = "src/needless.rt"
+old = "passed || counted && !other"
+new = "passed || counted"
+
+[[bug]]
+name = "goal_without_function"
+meaning = "a goal line outside a function is taken as open"
+file = "src/needless.rt"
+old = " && function.len() > 0 {"
+new = " {"
+
+[[bug]]
+name = "all_within"
+meaning = "a set that leaves a goal open counts as closing it"
+file = "src/needless.rt"
+old = "            return false;\n        }\n        i += 1;\n    }\n    true\n}\n\n/// Whether a set of lemmas"
+new = "        }\n        i += 1;\n    }\n    true\n}\n\n/// Whether a set of lemmas"
+
+[[bug]]
+name = "everything_is_used"
+meaning = "each item counts as used, so nothing is needless"
+file = "src/needless.rt"
+old = "marked.push(start[i]);"
+new = "marked.push(true);"
+
+[[bug]]
+name = "last_use_forgotten"
+meaning = "the last use of the list is not followed"
+file = "src/needless.rt"
+old = "while k < edges.len() {"
+new = "while k + 1 < edges.len() {"
+
+[[bug]]
+name = "untried_is_least"
+meaning = "a lemma that was never left out counts as needed"
+file = "src/needless.rt"
+old = "Some(false) => {}"
+new = "Some(false) | None => {}"
+
+[[bug]]
+name = "next_part_gone"
+meaning = "the part behind a needless proof is taken out"
+file = "src/needless.rt"
+old = "if !(part < gone.len() && gone[part]) {"
+new = "if !(part + 1 < gone.len() && gone[part + 1]) {"
+
+[[bug]]
+name = "comment_stays_behind"
+meaning = "the comment above a definition goes with the one before it"
+file = "src/needless.rt"
+old = "!led && (starts_block(&lines[i]) || lead && next_starts(lines, i + 1))"
+new = "starts_block(&lines[i])"
+
+[[bug]]
+name = "notion_is_lemma"
+meaning = "a notion counts as a lemma for the rule set"
+file = "src/needless.rt"
+old = "!begins(rest, b\"abbrev \") && "
+new = ""
+
+[[bug]]
+name = "common_words_weigh_most"
+meaning = "a word that every statement has weighs as much as a rare one"
+file = "src/find.rt"
+old = "let mut rest = if count < total { total / (count + 1) } else { 0 };"
+new = "let mut rest = if count < total { total } else { 0 };"
+
+[[bug]]
+name = "weight_of_absent_word"
+meaning = "a word of the part counts although the line lacks it"
+file = "src/find.rt"
+old = "if word < weights.len() && weights[word] <= 64 && has_word(line, word) {"
+new = "if word < weights.len() && weights[word] <= 64 {"
+
+[[bug]]
+name = "last_word_unseen"
+meaning = "the last word of a line isn't looked at"
+file = "src/find.rt"
+old = "while i < text.len() {\n        if text[i] == word {"
+new = "while i + 1 < text.len() {\n        if text[i] == word {"
+
+[[bug]]
+name = "worst_line_is_best"
+meaning = "a premise counts by the last line that has a word of it, not the line that has most"
+file = "src/find.rt"
+old = "if here > out {"
+new = "if here > 0 {"
+
+[[bug]]
+name = "one_premise_is_enough"
+meaning = "the premise that is met best counts, not the one that is met least"
+file = "src/find.rt"
+old = "if here < out {\n            out = here;"
+new = "if here < out && i == 0 {\n            out = here;"
+
+[[bug]]
+name = "larger_row_wins"
+meaning = "the worse rank stands first"
+file = "src/find.rt"
+old = "return left[i] < right[i];"
+new = "return left[i] > right[i];"
+
+[[bug]]
+name = "taken_again"
+meaning = "a lemma that both ranks put first comes twice"
+file = "src/find.rt"
+old = "if i < taken.len() && !taken[i] {"
+new = "if i < taken.len() {"
+
+[[bug]]
+name = "one_too_many"
+meaning = "one lemma more than asked for is given"
+file = "src/find.rt"
+old = "while out.len() < most {"
+new = "while out.len() <= most {"
+
+[[bug]]
+name = "nearness_is_ignored"
+meaning = "in the third order a library lemma ties with the crate's own one"
+file = "src/find.rt"
+old = "near.push(source);"
+new = "near.push(0);"
+
+[[bug]]
+name = "seldom_used_first"
+meaning = "the lemma that proofs use least stands first"
+file = "src/find.rt"
+old = "let seldom = if uses < MOST_WEIGHT { MOST_WEIGHT - uses } else { 0 };"
+new = "let seldom = uses;"
+
+[[bug]]
+name = "unfit_counts_as_fitting"
+meaning = "a used lemma whose parts aren't there fits"
+file = "src/find.rt"
+old = "else if nearest >= 5 { 0 } else { 1 };"
+new = "else { 0 };"
+
+[[bug]]
+name = "one_order_only"
+meaning = "the other orders never take their turn"
+file = "src/find.rt"
+old = "let next = least(&orders[out.len() % orders.len()], &taken);"
+new = "let next = least(&orders[0], &taken);"
+
+[[bug]]
+name = "comment_is_a_path"
+meaning = "what stands behind a `#` counts as a part of the path"
+file = "src/paths.rt"
+old = "while i < line.len() && line[i] != 35 {"
+new = "while i < line.len() {"
+
+[[bug]]
+name = "blanks_stay_behind"
+meaning = "the blanks at the end of a line are a part of the path"
+file = "src/paths.rt"
+old = "if !belongs(line[i], Kind::Space) {"
+new = "if i < line.len() {"
+
+[[bug]]
+name = "names_one_folder_twice"
+meaning = "the error names the first folder two times, not the two that have the crate"
+file = "src/paths.rt"
+old = "return Place::Twice(i);"
+new = "return Place::Twice(0);"
+
+[[bug]]
+name = "second_folder_unseen"
+meaning = "a second folder that has the crate is not noticed"
+file = "src/paths.rt"
+old = "if !is(&found[i], &found[0]) {"
+new = "if i > 1 && !is(&found[i], &found[0]) {"
+
+[[bug]]
+name = "one_folder_is_two"
+meaning = "a folder that two lines name counts as two"
+file = "src/paths.rt"
+old = "if !is(&found[i], &found[0]) {"
+new = "if i < found.len() {"

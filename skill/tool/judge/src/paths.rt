@@ -1,0 +1,57 @@
+//! Where the crates lie that a crate depends on: beside it, or in a folder that the file `crates.paths` of its folder
+//! names. The tool reads the file and looks into the folders, and this says which folder a line names and which one holds
+//! a crate.
+
+use crate::reuse::is;
+use crate::text::{append, belongs, skip, Kind};
+
+/// The path that a line of `crates.paths` names: what stands before a `#`, without the blanks at its ends. Empty: the line
+/// names none.
+/// Steps: one look at each byte.
+/// Memory: the path.
+pub fn named_folder(line: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.named_folder line.now }
+{
+    let from = skip(line, 0, Kind::Space);
+    let mut end = from;
+    let mut i = from;
+    while i < line.len() && line[i] != 35 {
+        if !belongs(line[i], Kind::Space) {
+            end = i + 1;
+        }
+        i += 1;
+    }
+    let mut out = Vec::new();
+    append(&mut out, &line[from..end]);
+    out
+}
+
+/// Where a crate is that a rule names.
+pub enum Place {
+    /// In the folder that is the first of those that have it.
+    Found,
+    Nowhere,
+    /// In two folders: the first of those that have it, and the one at this place.
+    Twice(usize),
+}
+
+/// Which folder holds the crate. `found` has the folders that have it, each as its real path, so one that two lines name
+/// is one: the folder beside first, if it has it, and then those that `crates.paths` lists. Beside is a place like the
+/// others: a forgotten old folder there is never proved against without a word.
+/// Steps: one look at each folder.
+pub fn resolve(found: &[Vec<u8>]) -> Place
+    ensures { result ≡ specs.resolve found.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if found.len() == 0 {
+        return Place::Nowhere;
+    }
+    let mut i = 1;
+    while i < found.len() {
+        if !is(&found[i], &found[0]) {
+            return Place::Twice(i);
+        }
+        i += 1;
+    }
+    Place::Found
+}

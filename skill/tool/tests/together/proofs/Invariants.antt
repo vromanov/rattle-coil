@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, cond, eqb, length, ltb, max, ℕ, ◌+◌, ◌||◌, ◌≡◌, ◌≤◌
+from Rattle.longest.crate.given use first_longest-given
+from Rattle.longest.specs use largest, line_lengths, place
+
+-- What is done and what is left make the whole. `left` starts in the line that is being read.
+abbrev pub first_longest {𝓁} : first_longest-given {𝓁, _}
+first_longest = record {
+  loop-byte = λ now.
+    (now.steps + length now.byte-iterator ≡ length now.text.now)
+      × (now.ended + now.current ≤ now.steps)
+      × (now.current ≤ now.longest)
+      × (now.number ≡ 0 → now.ended + now.current + now.longest ≡ 0)
+      × (max now.longest (largest (line_lengths now.current now.byte-iterator))
+          ≡ largest (line_lengths 0 now.text.now))
+      × (cond (ltb now.longest (largest (line_lengths now.current now.byte-iterator)) || eqb now.number 0)
+              (now.ended + place (largest (line_lengths now.current now.byte-iterator))
+                                 (line_lengths now.current now.byte-iterator))
+              now.number
+          ≡ place (largest (line_lengths 0 now.text.now)) (line_lengths 0 now.text.now));
+}
