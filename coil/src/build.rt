@@ -46,6 +46,8 @@ fn adapters(theorem: &[u8], name: &str, found: &mut BTreeSet<String>) {
 #[unconfined]
 fn given(opened: &Opened) -> Result<Vec<String>, String> {
     let kept = |name: &str| opened.run.store.home(name);
+    // Only what a step of this plan wrote: a file that an older version of the library left is not read.
+    let written: BTreeSet<String> = opened.planned.steps.iter().flat_map(|step| texts(&step.outputs)).collect();
     let mut lines: Vec<Vec<u8>> = Vec::new();
     let mut unproved = Vec::new();
     for library in &opened.libraries {
@@ -56,7 +58,7 @@ fn given(opened: &Opened) -> Result<Vec<String>, String> {
         let name = text(&library.name);
         let mut found = BTreeSet::new();
         for file in [format!("{folder}/{name}.theorem"), format!("{folder}/{name}.crate.theorem")] {
-            if opened.run.store.exists(&kept(&file)) {
+            if written.contains(&file) {
                 adapters(&store::read(&kept(&file))?, &name, &mut found);
             }
         }
@@ -66,10 +68,9 @@ fn given(opened: &Opened) -> Result<Vec<String>, String> {
             unproved.push(format!("what the modules {} of {name} promise: its rule leaves them unproved", modules.join(", ")));
         }
     }
-    // The first library is the one that was named.
-    let axioms = format!("crates/{0}/{0}.verdict.axioms", opened.name);
-    if opened.run.store.exists(&kept(&axioms)) {
-        for line in String::from_utf8_lossy(&store::read(&kept(&axioms))?).lines() {
+    // A program's plan has one step of a verdict, which lists what it takes as given.
+    for axioms in written.iter().filter(|file| file.ends_with(".verdict.axioms")) {
+        for line in String::from_utf8_lossy(&store::read(&kept(axioms))?).lines() {
             lines.push(format!("=== listed {line}").into_bytes());
         }
     }

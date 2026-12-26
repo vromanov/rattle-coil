@@ -80,6 +80,8 @@ pub struct Store {
     listed: BTreeMap<String, BTreeMap<String, (u64, u64)>>,
     /// How many files were read for their digests.
     pub files_read: usize,
+    /// A build believes no file of the state for its size and time: each is read, once in a run.
+    pub is_fresh: bool,
 }
 
 /// The names of the folders that were listed, each with its file's number and attributes.
@@ -107,6 +109,7 @@ impl Store {
             hashed: BTreeMap::new(),
             listed: BTreeMap::new(),
             files_read: 0,
+            is_fresh: false,
         };
         for folder in [&store.store, &store.checked, &format!("{}/external", store.store), &store.stages] {
             store.folder(folder)?;
@@ -199,8 +202,8 @@ impl Store {
         if !self.logic.contains(name) && self.exists(&stored) { stored } else { format!("{}/{name}", self.toolchain) }
     }
 
-    /// The digest of a file, or of a folder's names and files. A file of the store that has the size and the time of
-    /// its last write that it had when it was hashed is not read again.
+    /// The digest of a file, or of a folder's names and files. A file that has the size and the time of its last write
+    /// that it had when it was hashed is not read again, unless it is of the state and `is_fresh`.
     #[unconfined]
     pub fn digest(&mut self, name: &str) -> Result<String, String> {
         if let Some(known) = self.digests.get(name) {
@@ -259,7 +262,8 @@ impl Store {
     /// The digest of the file of this name, which is at `place` with this size and time of its last write.
     #[unconfined]
     fn digest_of(&mut self, name: &str, place: &str, size: u64, written: u64) -> Result<String, String> {
-        if let Some((then_size, then_written, digest)) = self.hashed.get(name) {
+        let is_taken = !self.is_fresh || place.starts_with(&self.toolchain);
+        if let Some((then_size, then_written, digest)) = self.hashed.get(name).filter(|_| is_taken) {
             if *then_size == size && *then_written == written {
                 return Ok(digest.clone());
             }
@@ -472,10 +476,14 @@ impl Store {
         Ok(())
     }
 
-    /// Takes a copy of the file or folder, where a step wrote it in the stage, to where it is kept.
+    /// Takes a copy of the file or folder, where a step wrote it in the stage, to where it is kept, and deletes it in the
+    /// stage: the standard library's outputs are gigabytes. A copy takes its rights from where it is made, a file that is
+    /// moved would keep the container's.
     #[unconfined]
     pub fn keep_output(&mut self, name: &str) -> Result<(), String> {
         self.forget(name);
-        self.copy(&format!("{}/{name}", self.stage), &self.home(name))
+        let written = format!("{}/{name}", self.stage);
+        self.copy(&written, &self.home(name))?;
+        self.remove(&written)
     }
 }

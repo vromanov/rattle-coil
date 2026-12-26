@@ -22,6 +22,7 @@ mod rules;
 mod sandbox;
 mod sha;
 mod store;
+mod tidy;
 mod trial;
 mod win;
 
