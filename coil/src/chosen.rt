@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! Which toolchain a run takes. A toolchain that others use is never changed: a new one gets a folder of its own below
 //! `toolchains` in Coil's home, and the file `current` there names it only when `coil prepare` ended well. A run reads
 //! the name once, at its start, and holds that folder until it ends, so that no other run deletes it. Nothing here is

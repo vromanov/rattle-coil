@@ -202,14 +202,21 @@ fn broken(run: &Run, name: &str, bugs: &[Bug], inputs: &[String]) -> Result<Vec<
 /// The bugs of the library in this folder, or those that are named.
 pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool) -> Result<bool, String> {
     let flag = if full { " --full" } else { "" };
-    let question = Question::ask(folder, format!("bugs{flag} {}", asked.join(" ")), false).ok();
+    let mut opened = trial::open(folder, "bugs", false)?;
+    opened.run.needs_cache = true;
+    // What the library's trial reads says whether its answer is known.
+    let below = trial::steps_below(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
+    let question = match below {
+        Ok((true, _)) => Question::of_trial(folder, format!("bugs{flag} {}", asked.join(" ")), &mut opened).ok(),
+        _ => None,
+    };
     if !again {
         if let Some(known) = question.as_ref().and_then(|question| question.recall()) {
+            opened.close()?;
             print!("{known}");
             return Ok(true);
         }
     }
-    let mut opened = trial::open(folder, "bugs", false)?;
     let all = listed(&opened.folder)?;
     let total = all.len();
     let bugs = chosen(all, asked)?;
@@ -219,7 +226,6 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool) -> Result<b
     };
     // All that can't be put in are named at once, before anything runs.
     let files = broken(&opened.run, &opened.name, &bugs, &texts(&step.inputs))?;
-    opened.run.needs_cache = true;
     // The state is closed whatever came out: a run without an answer leaves what it forgot.
     let (passes, printed) = match trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names) {
         Ok(done) => done,

@@ -132,6 +132,16 @@ def bugs(what: str, known: bool, *names: str) -> None:
 
 bugs("a first run of a bug", False, bug["name"])
 bugs("a second one is known", True, bug["name"])
+below = one / "steps/src/lib.rt"
+text = below.read_bytes()
+body = text.replace(b"let (mine, other) = Half::pair();", b"let _unused: u8 = 0; let (mine, other) = Half::pair();", 1)
+contract = text.replace(b"self.old + 1 }", b"self.old + 1 }\n        ensures { self.old < self.new }", 1)
+check("the library below is as the next two expect", body != text and contract != text)
+below.write_bytes(body)
+bugs("another body below: the answer is kept", True, bug["name"])
+below.write_bytes(contract)
+bugs("another contract below: it runs again", False, bug["name"])
+below.write_bytes(text)
 listed = one / "words/bugs.toml"
 text = listed.read_bytes()
 listed.write_bytes(text + b"\n")

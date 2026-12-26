@@ -7,6 +7,8 @@ use crate::crates::Known;
 use crate::project::{self, Places};
 use crate::sha::hex_digest;
 use crate::store;
+use crate::trial::{Opened, text, texts};
+use plan::Kind;
 use crate::win::{Api, IS_FOLDER, list, local_time, program_path, stat};
 
 /// An answer that no run asked for in so many days is deleted.
@@ -41,6 +43,10 @@ pub fn proves_nothing(answer: &str) -> bool {
 /// What `build` says of a program with foreign code that it built and ran, and that ended as wanted.
 pub const ONLY_TRIED: &str = "verdict: none: built and tried, foreign code";
 
+/// What tells the `coil` that runs from another one in what it may answer: `coil exe` writes here, in its copy of the
+/// sources, the digest of all that decides. A `coil.exe` of another builder has `unset`, and is known by all of its bytes.
+const SOURCES: &str = include_str!("sources.digest");
+
 /// What one run is asked, and the digest that its answer had when it began.
 pub struct Question {
     api: Api,
@@ -49,6 +55,8 @@ pub struct Question {
     name: String,
     is_build: bool,
     key: String,
+    /// Of a question that only the library's trial answers: the digest of the library's own files then.
+    own: Option<String>,
 }
 
 impl Question {
@@ -56,9 +64,96 @@ impl Question {
     pub fn ask(folder: &str, words: String, is_build: bool) -> Result<Question, String> {
         let api = Api::open()?;
         let (project, name) = crate::trial::library_folder(&api, folder)?;
-        let mut question = Question { api, words, project, name, is_build, key: String::new() };
+        let mut question = Question { api, words, project, name, is_build, key: String::new(), own: None };
         question.key = question.digest(None)?;
         Ok(question)
+    }
+
+    /// The question of these words about a library that its trial alone answers, such as of its bugs: the key is that of
+    /// the inputs of the trial's step, as the plan names them, so a change below that leaves what the trial reads keeps
+    /// the answer. The steps below the trial have run: `trial::steps_below`.
+    pub fn of_trial(folder: &str, words: String, opened: &mut Opened) -> Result<Question, String> {
+        let api = Api::open()?;
+        let (project, name) = crate::trial::library_folder(&api, folder)?;
+        let trial = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
+        let Some(trial) = trial else {
+            return Err(String::from("the plan has no step of a trial"));
+        };
+        let mut question = Question { api, words, project, name, is_build: false, key: String::new(), own: None };
+        let toolchain = crate::trial::toolchain_folder();
+        let mut all = question.head(&toolchain)?;
+        for word in texts(&trial.words) {
+            all.push_str(&format!("word {word}\n"));
+        }
+        for input in &trial.inputs {
+            let input = text(input);
+            all.push_str(&format!("{input} {}\n", opened.run.store.digest(&input)?));
+        }
+        if question.words.starts_with("bugs") {
+            let listed = format!("{}/{}/bugs.toml", question.project, question.name);
+            all.push_str(&format!("bugs.toml {}\n", hex_digest(&question.api, &store::read(&listed)?)?));
+        }
+        all.push_str(&question.beside()?);
+        question.own = Some(question.own_files()?);
+        question.key = hex_digest(&question.api, all.as_bytes())?;
+        Ok(question)
+    }
+
+    /// What every key begins with: `coil`, the toolchain and the words.
+    fn head(&self, toolchain: &str) -> Result<String, String> {
+        // A coil.exe that doesn't say what it was built from is known by all of its bytes.
+        let sources = match SOURCES.trim() {
+            "unset" => hex_digest(&self.api, &store::read(&program_path(&self.api)?)?)?,
+            sources => String::from(sources),
+        };
+        let mut all = format!("coil {sources}\ncompiler {}\nwords {}\n", compiler(&self.api, toolchain)?, self.words);
+        // `find` takes the authors' lemmas from their pack, which is no part of the toolchain's key.
+        if self.words.starts_with("find") {
+            let pack = format!("{toolchain}/authors.pack");
+            if stat(&self.api, &pack).is_some() {
+                all.push_str(&format!("authors {}\n", hex_digest(&self.api, &store::read(&pack)?)?));
+            }
+        }
+        Ok(all)
+    }
+
+    /// The digest of the files of the library itself, as they are in the project now.
+    fn own_files(&self) -> Result<String, String> {
+        let folder = format!("{}/{}", self.project, self.name);
+        let mut all = String::new();
+        let mut names = vec![String::from("BUILD.bazel")];
+        for part in ["src", "specs", "lemmas", "proofs"] {
+            names.extend(crate::rules::files(&folder, part, "")?);
+        }
+        if self.words.starts_with("bugs") {
+            names.push(String::from("bugs.toml"));
+        }
+        for name in names {
+            all.push_str(&format!("{name} {}\n", hex_digest(&self.api, &store::read(&format!("{folder}/{name}"))?)?));
+        }
+        hex_digest(&self.api, all.as_bytes())
+    }
+
+    /// `needless` names a lemma that no crate beside uses, so what those crates prove with is a part of its question.
+    fn beside(&self) -> Result<String, String> {
+        let mut all = String::new();
+        if !self.words.starts_with("needless") {
+            return Ok(all);
+        }
+        for entry in list(&self.api, &self.project)? {
+            if entry.attributes & IS_FOLDER == 0 || entry.name == self.name
+                || stat(&self.api, &format!("{}/{}/BUILD.bazel", self.project, entry.name)).is_none() {
+                continue;
+            }
+            let folder = format!("{}/{}", self.project, entry.name);
+            for part in ["specs", "proofs"] {
+                for file in crate::rules::files(&folder, part, "")? {
+                    let digest = hex_digest(&self.api, &store::read(&format!("{folder}/{file}"))?)?;
+                    all.push_str(&format!("beside {}/{file} {digest}\n", entry.name));
+                }
+            }
+        }
+        Ok(all)
     }
 
     /// The digest of the question as its files are now. With `store`, a file that the run copied there is read there.
@@ -82,34 +177,8 @@ impl Question {
                 }
             }
         }
-        if self.words.starts_with("bugs") {
-            names.push(format!("crates/{}/bugs.toml", self.name));
-        }
-        // `needless` names a lemma that no crate beside uses, so what those crates prove with is a part of its question.
-        if self.words.starts_with("needless") {
-            for entry in list(api, &self.project)? {
-                if entry.attributes & IS_FOLDER == 0 || entry.name == self.name
-                    || stat(api, &format!("{}/{}/BUILD.bazel", self.project, entry.name)).is_none() {
-                    continue;
-                }
-                let folder = format!("crates/{}", entry.name);
-                for part in ["specs", "proofs"] {
-                    for file in crate::rules::files(&places.real(&folder), part, "")? {
-                        names.push(format!("{folder}/{file}"));
-                    }
-                }
-            }
-        }
         names.sort();
-        let tool = hex_digest(api, &store::read(&program_path(api)?)?)?;
-        let mut all = format!("coil {tool}\ncompiler {}\nwords {}\n", compiler(api, &toolchain_folder)?, self.words);
-        // `find` takes the authors' lemmas from their pack, which is no part of the toolchain's key.
-        if self.words.starts_with("find") {
-            let pack = format!("{toolchain_folder}/authors.pack");
-            if stat(api, &pack).is_some() {
-                all.push_str(&format!("authors {}\n", hex_digest(api, &store::read(&pack)?)?));
-            }
-        }
+        let mut all = self.head(&toolchain_folder)?;
         for name in names {
             let copy = store.map(|store| format!("{store}/{name}")).filter(|copy| stat(api, copy).is_some());
             let place = match copy {
@@ -136,6 +205,11 @@ impl Question {
     /// Whether the files are still those of the question: those of the project, and the copies in `store` that the run
     /// read. Asked while the run still holds its state.
     pub fn is_unchanged(&self, store: &str) -> bool {
+        // What the trial read below is in the key as the run had it. The library's own files are read again from the
+        // project for some copies.
+        if let Some(own) = &self.own {
+            return self.own_files().is_ok_and(|now| now == *own);
+        }
         [None, Some(store)].into_iter().all(|store| self.digest(store).is_ok_and(|now| now == self.key))
     }
 

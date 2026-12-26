@@ -1,6 +1,8 @@
 #![targets("x86_64-linux")]
 #![total]
 
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! The texts of the call table that Rattle's logic reads, which is made from the port's model of x86: the model's
 //! modules under the table's name, and the files that list the modules of each folder. A name or a text is its bytes.
 //! It reads no file.

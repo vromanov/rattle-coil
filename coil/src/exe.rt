@@ -32,6 +32,13 @@ use std::time::Instant;
 /// The targets that a program can be made for, the first one unless one is named.
 const SYSTEMS: [&str; 2] = ["x86_64-windows", "x86_64-linux"];
 
+/// The file that a crate takes with `include_str!` to know what it was built from. It holds `unset` in the project,
+/// and `coil exe` writes the digest into the copy that it compiles.
+const SOURCES: &str = "src/sources.digest";
+
+/// A source that says this in its first lines isn't part of that digest. All others are, also a new one.
+const OUT: &str = "//! Not part of the key of kept answers";
+
 /// A source that Rust reads too writes what only plain Rattle reads behind this mark, at a line's start. With `--plain`
 /// the copy of such a `.rs` file has no marks and ends in `.rt`, so it is plain Rattle, with no check while it runs.
 const MARK: &str = "//@rattle ";
@@ -265,9 +272,31 @@ fn read_all(api: &Api, folders: &Folders, name: &str, program: Option<&str>) -> 
 /// The names of the standard library's files that a program's compiler reads.
 const BUILT: [&str; 4] = ["rti", "rtb", "rtc", "rtg"];
 
-/// Where `coil prepare` keeps the standard library's built crates. If they aren't there, a `prepare` that is at work is
+/// The digest of what decides in a program: each source and rules file of its crates and of the port's kit that doesn't
+/// say that it is out, and the key of the toolchain, which has the compiler and the standard library.
+fn sources_digest(api: &Api, toolchain_key: &str, crates: &[Crate]) -> Result<String, String> {
+    let mut lines = vec![format!("toolchain {toolchain_key}")];
+    for one in crates.iter().filter(|one| !matches!(one.place, Place::Standard(_))) {
+        let mut files = rules::files(&one.folder, "src", "")?;
+        files.extend(["BUILD.bazel", "WINDOWS.bazel"].map(String::from));
+        for file in files {
+            let path = format!("{}/{file}", one.folder);
+            if file == SOURCES || !Path::new(&path).is_file() {
+                continue;
+            }
+            let data = store::read(&path)?;
+            if !String::from_utf8_lossy(&data).lines().take(5).any(|line| line.starts_with(OUT)) {
+                lines.push(format!("{}/{file} {}", one.name, hex_digest(api, &data)?));
+            }
+        }
+    }
+    lines.sort();
+    hex_digest(api, lines.join("\n").as_bytes())
+}
+
+/// Where `coil prepare` keeps the standard library's built crates, and the toolchain's key. If they aren't there, a `prepare` that is at work is
 /// waited for: this command writes none of them.
-fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate]) -> Result<String, String> {
+fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate]) -> Result<(String, String), String> {
     let mut known = Store::new(api, toolchain_folder, state, Vec::new(), "exe")?;
     let key = known.toolchain_key()?;
     known.save()?;
@@ -285,7 +314,7 @@ fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate
             return Err(format!("the standard library isn't built for this toolchain: run coil prepare for {toolchain_folder}"));
         }
     }
-    Ok(built)
+    Ok((built, key))
 }
 
 /// The path below the folder `prefix`, which may be none.
@@ -501,7 +530,7 @@ fn stand_in(api: &Api, state: &str, system: &str, crates: &mut [Crate]) -> Resul
 fn compile(
     state: &str, toolchain_folder: &str, compiler: &str, project: &str, crates: &[Crate], output: &str, asked: &Asked,
 ) -> Result<Option<String>, String> {
-    let built = standard_built(Api::open()?, toolchain_folder, state, crates)?;
+    let (built, toolchain_key) = standard_built(Api::open()?, toolchain_folder, state, crates)?;
     let words = match link::command(&units(crates, project), 0, compiler.as_bytes(), output.as_bytes(), asked.system.as_bytes()) {
         Ok(words) => words,
         Err(Error::Unknown) => return Err(String::from("a crate depends on one that isn't there")),
@@ -541,6 +570,13 @@ fn compile(
     let loaded = format!("{}/antt.dll", trial::parent(&program));
     sandbox.grant(&[program.clone(), loaded], false, &format!("{state}/rights"))?;
     fill(&api, &stage, project, &built, crates, asked)?;
+    for one in crates {
+        let Place::Project(name) = &one.place else { continue };
+        if Path::new(&format!("{}/{SOURCES}", one.folder)).is_file() {
+            let digest = sources_digest(&api, &toolchain_key, crates)?;
+            store::write(&format!("{stage}/{}/{SOURCES}", below(project, name)), digest.as_bytes())?;
+        }
+    }
     if crate::sandbox::command_line(&words).chars().count() > LONGEST_LINE {
         store::write(&format!("{stage}/tmp/words"), format!("{}\n", words[1..].join("\n")).as_bytes())?;
         words = vec![words[0].clone(), String::from("@tmp/words")];

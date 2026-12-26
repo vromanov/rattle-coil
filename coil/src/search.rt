@@ -6,7 +6,7 @@ use crate::answers::{Answer, Question};
 use crate::store;
 use crate::tool::files::{full, is_dir, make_dir, read, remove, walk, write};
 use crate::tool::{find, lazy, needless, outcome};
-use crate::trial::{self, show};
+use crate::trial::{self, Opened, show};
 use crate::variants::{self, Variant};
 use plan::Kind;
 use std::time::Instant;
@@ -39,8 +39,14 @@ fn without_again(words: &[String]) -> (Vec<&str>, bool) {
 struct Keeper(Option<Question>);
 
 impl Keeper {
-    fn new(folder: &str, kind: &str, words: &[&str], is_kept: bool) -> Keeper {
-        Keeper(is_kept.then(|| Question::ask(folder, format!("{kind} {}", words.join(" ")), false).ok()).flatten())
+    /// Asks after the steps below the library's trial: what that reads is the key.
+    fn new(folder: &str, kind: &str, words: &[&str], is_kept: bool, opened: &mut Opened) -> Keeper {
+        opened.run.needs_cache = true;
+        let below = is_kept.then(|| trial::steps_below(&mut opened.run, &opened.tools, &opened.planned, &opened.names));
+        match below {
+            Some(Ok((true, _))) => Keeper(Question::of_trial(folder, format!("{kind} {}", words.join(" ")), opened).ok()),
+            _ => Keeper(None),
+        }
     }
 
     /// Prints the answer that is kept, unless the run is to check anew.
@@ -109,11 +115,12 @@ pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, Str
     let folder = full(folder);
     let (words, again) = without_again(words);
     // `--write` changes files, so what it says is not kept.
-    let keeper = Keeper::new(&folder, kind, &words, !words.contains(&"--write"));
+    let mut opened = trial::open(&folder, kind, false)?;
+    let keeper = Keeper::new(&folder, kind, &words, !words.contains(&"--write"), &mut opened);
     if keeper.recalled(again) {
+        opened.close()?;
         return Ok(true);
     }
-    let mut opened = trial::open(&folder, kind, false)?;
     let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
     let Some(step) = step else {
         return Err(String::from("the plan has no step of a trial"));
@@ -205,13 +212,14 @@ pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, Str
 pub fn lazy_answers(folder: &str, words: &[String]) -> Result<bool, String> {
     let folder = full(folder);
     let (words, again) = without_again(words);
-    let question = Keeper::new(&folder, "lazy", &words, true);
+    let mut opened = trial::open(&folder, "lazy", false)?;
+    let question = Keeper::new(&folder, "lazy", &words, true, &mut opened);
     if question.recalled(again) {
+        opened.close()?;
         return Ok(true);
     }
     let is_full = words.contains(&"--full");
     let asked: Vec<&str> = words.into_iter().filter(|word| *word != "--full").collect();
-    let mut opened = trial::open(&folder, "lazy", false)?;
     let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
     let Some(step) = step else {
         return Err(String::from("the plan has no step of a trial"));

@@ -48,8 +48,10 @@ To write no needless proof, and to find a weak promise:
 A crate can use the one beside it as `deps = ["//crates/NAME"]`. For one that lies in another folder, the folder that holds the
 crates has a file `crates.paths`: such folders, one path a line, from that folder, and `#` begins a comment. With the file, a name in two places is an error,
 and beside is a place like the listed ones. A crate found there looks for its own crates from there.
-`build` and `bugs` keep each answer that is as wanted: the same text, tool and compiler get it in 0.1 s, in each worktree, and the last
-line says since when it is known. So never leave a check out to save time. `--again` checks anew.
+`build`, `bugs`, `lazy`, `needless` and `find` keep each answer that is as wanted, for all worktrees, and the last line says since when
+it is known. A `build` rests on each file of the crate and of all below it. The others rest on the crate's files and on what a trial reads
+of those below, so a changed body there keeps their answer and a changed contract drops it. So never leave a check out to save time.
+`--again` checks anew.
 Run a long one in the background, not under `timeout`.
 
 ## What all code promises

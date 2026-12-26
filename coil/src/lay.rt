@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! `coil lay LINES PORT PROGRAMS [FOLDER]`: the toolchain folder, from a checkout of the port and the two programs.
 //! LINES is `toolchain.txt`, PORT the checkout, PROGRAMS the folder with `rattle.exe` and `antt.dll`. It runs none of
 //! them. FOLDER gets the logic, the standard library, the call table that is made of the port's model of x86, the two

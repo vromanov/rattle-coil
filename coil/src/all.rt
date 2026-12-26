@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! `coil all`: the build and the bugs of each library, one summary, and the whole output of each that isn't as wanted.
 //! Each is a run of `coil` of its own, so one that fails leaves no state held. Nothing here is promised.
 

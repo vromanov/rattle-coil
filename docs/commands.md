@@ -153,11 +153,21 @@ No cache of a trial is read.
 Known since DATE TIME: the text, coil and the toolchain are the same. --again checks anew
 ```
 
-The question is the command, `coil.exe`, the toolchain, and each file of the crate and of all below it: `src`,
-`specs`, `lemmas`, `proofs`, `BUILD.bazel`, and for `bugs` also `bugs.toml`. Files count by their path below the
-folder that holds the crates, so each copy of a repository asks the same question. For `needless` the question also has
-the `specs` and `proofs` of the crates beside, and for `find` the authors' documents. The answer of a trial, of
-`needless --write` and a refusal are never kept.
+The question is the command, what `coil.exe` was built from, the toolchain and the files. Files count by their path
+below the folder that holds the crates, so each copy of a repository asks the same question.
+
+| Command | Files of the question |
+|---|---|
+| `build` | `src`, `specs`, `lemmas`, `proofs` and `BUILD.bazel` of the library and of all below it |
+| `bugs`, `lazy`, `needless`, `find` | those of the library, and of each library below only what a trial reads, such as its contracts |
+
+So a changed body in a library below keeps the bugs' answer, and a changed contract there drops it. `bugs` also has
+`bugs.toml`, `needless` the `specs` and `proofs` of the crates beside, and `find` the authors' documents. The answer of
+a trial, of `needless --write` and a refusal are never kept.
+
+What `coil.exe` was built from is each source of its crates, and the toolchain that built it. A source that says
+`Not part of the key of kept answers` in its first lines doesn't count, so a change of it keeps all answers. A new
+file counts.
 
 ## Crates in other folders
 
