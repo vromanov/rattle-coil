@@ -49,6 +49,12 @@ pub ruleset default_tactic = (auto, append-nil, append_assoc, digits.reads_on, d
 
 Measured in `rattle/words`: of 16 goals answered by hand, Rattle alone closes 4, and with the crate's 8 lemmas 11. `build` proves it so too, and the
 proofs shrink from 363 lines to 213.
+**Begin with the authors' own sets.** `docs rattle`, "Answering goals", has a table: which set for which code. `with_elements` and `with_lists` (`Rattle.core.specs.Lemmas.Auto`)
+for slices, lists and `==`, `at_bound` (`Rattle.core.specs.Lemmas.Unsafe.Elements`) for an index inside of a slice, `with_powers` for `1 << k`, `digit_laws` and `bit_laws` (`native.Bits`),
+`with_iterators`, `with_maps`, `lanes` for SIMD, `signed`. We overlooked it until 2026-12-26: no set of ours had one, and 51 files name `at_bound` by hand. With the first three in the
+set, 19 of 72 hand proofs in six libraries became needless, in `tree` 11 of 14, in `button` and `list` none. What they cost a trial isn't measured yet, so measure it.
+**Before the proofs, the design.** `docs large` is one page: settle the promise, run and time the code before you prove it, write the plain version first, put the mathematics into
+lemmas that cite no goal, and keep guesses out of the proof by a check of their result. It calls proofs redone after a change of design the largest avoidable cost.
 **What you prove by hand has to serve the next goal.** The answer to a goal, `f-returns`, fits this one place, and Rattle can't use it elsewhere. So take
 its general part out as a lemma about your notions, put that into the rule set, and look whether the goal and its neighbours now close by themselves.
 Keep in the rule set only lemmas without which a goal comes back.
