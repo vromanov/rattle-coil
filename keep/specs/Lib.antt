@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod specs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌
+from Rattle.keep.types use Read
+
+-- The bytes of an item, each 0 and 1 behind a 1.
+abbrev pub escaped : List ℕ → List ℕ
+escaped [] = []
+escaped (b ∷ rest) = cond (eqb b 0 || eqb b 1) [ 1, b ] [ b ] ++ escaped rest
+
+abbrev pub item : List ℕ → List ℕ
+item bytes = escaped bytes ++ [ 0 ]
+
+abbrev pub listed : List (List ℕ) → List ℕ
+listed [] = []
+listed (x ∷ rest) = item x ++ listed rest
+
+-- The names and digests of the inputs, one after the other.
+abbrev pub named : List Read → List (List ℕ)
+named [] = []
+named (r ∷ rest) = r.name ∷ r.digest ∷ named rest
+
+abbrev pub empty : List ℕ → Bool
+empty [] = true
+empty (x ∷ rest) = false
+
+-- Reads a text back: `word` is the item that is being read, `list` the items of the list so far. A 1 takes the byte
+-- after it as it is, except a 2 at the start of an item, which closes the list.
+abbrev pub read : List ℕ → Bool → List ℕ → List (List ℕ) → List (List (List ℕ)) → List (List (List ℕ))
+read [] escape word list lists = lists
+read (b ∷ rest) true word list lists =
+  cond (eqb b 2 && empty word)
+    (read rest false [] [] (lists ++ [ list ]))
+    (read rest false (word ++ [ b ]) list lists)
+read (b ∷ rest) false word list lists =
+  cond (eqb b 0)
+    (read rest false [] (list ++ [ word ]) lists)
+    (cond (eqb b 1) (read rest true word list lists) (read rest false (word ++ [ b ]) list lists))
+
+abbrev pub decoded : List ℕ → List (List (List ℕ))
+decoded text = read text false [] [] []

@@ -1,0 +1,38 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.keep.crate.given use has_to_run-given, items-given, item-given, text-given
+from Rattle.keep.specs use listed, escaped, named
+from RattleGenerated.Prelude use List, [], ◌≡◌, ◌++◌, ◌∷◌
+from native.List use length, take
+
+abbrev pub has_to_run {𝓁} : has_to_run-given {𝓁, _}
+has_to_run = record {
+  loop-i = λ now.
+    (now.i ≤ length now.now.now) × (length now.made_with.now ≡ length now.now.now)
+    × (take now.i now.made_with.now ≡ take now.i now.now.now);
+  loop-i-measure = λ now. length now.now - now.i;
+}
+
+abbrev pub items {𝓁} : items-given {𝓁, _}
+items = record {
+  loop-i = λ now. (now.i ≤ length now.list.now) × (now.out.old ≡ now.args.out.old ++ listed (take now.i now.list.now));
+  loop-i-measure = λ now. length now.list - now.i;
+}
+
+abbrev pub item {𝓁} : item-given {𝓁, _}
+item = record {
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now) × (now.out.old ≡ now.args.out.old ++ escaped (take now.i now.bytes.now));
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub text {𝓁} : text-given {𝓁, _}
+text = record {
+  loop-i = λ now.
+    (now.i ≤ length now.inputs.now)
+    × (now.out ≡ listed now.program.now ++ [ 1, 2 ] ++ listed now.words.now ++ [ 1, 2 ]
+      ++ listed (named (take now.i now.inputs.now)));
+  loop-i-measure = λ now. length now.inputs - now.i;
+}

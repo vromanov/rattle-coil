@@ -1,0 +1,90 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Whether a step has to run. A step's text says all that its output was made from: the program, each word, and the
+//! name and digest of each input. Two different steps never have the same text, so an output is kept only where the
+//! text is the one that it was made with.
+//!
+//! The text is a list of items for each of the three, each item with its 0 and 1 bytes escaped by a 1 and ended by
+//! a 0, and each list ended by a 1 and a 2, which no item begins with.
+
+/// An input of a step: what it is called and what was in it.
+#[derive(Drop)]
+pub struct Read {
+    pub name: Vec<u8>,
+    pub digest: Vec<u8>,
+}
+
+/// The text of a step.
+/// Steps: one for each byte.
+/// Memory: the text, at most twice the bytes and two for each item.
+pub fn text(program: &[Vec<u8>], words: &[Vec<u8>], inputs: &[Read]) -> Vec<u8>
+    ensures { specs.decoded result ≡ [ program.now, words.now, specs.named inputs.now ] }
+{
+    let mut out = Vec::new();
+    items(&mut out, program);
+    close(&mut out);
+    items(&mut out, words);
+    close(&mut out);
+    let mut i = 0;
+    while i < inputs.len() {
+        item(&mut out, &inputs[i].name);
+        item(&mut out, &inputs[i].digest);
+        i += 1;
+    }
+    close(&mut out);
+    out
+}
+
+/// Whether the step has to run: its text isn't the one that its output was made with.
+/// Steps: at most one for each byte.
+pub fn has_to_run(made_with: &[u8], now: &[u8]) -> bool
+    ensures { result ≡ false → made_with.now ≡ now.now }
+    ensures { made_with.now ≡ now.now → result ≡ false }
+{
+    if made_with.len() != now.len() {
+        return true;
+    }
+    let mut i = 0;
+    while i < now.len() {
+        if made_with[i] != now[i] {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Steps: one for each byte.
+fn items(out: &mut Vec<u8>, list: &[Vec<u8>])
+    ensures { out.new ≡ out.old ++ specs.listed list.now }
+{
+    let mut i = 0;
+    while i < list.len() {
+        item(out, &list[i]);
+        i += 1;
+    }
+}
+
+/// Steps: one for each byte.
+fn item(out: &mut Vec<u8>, bytes: &[u8])
+    ensures { out.new ≡ out.old ++ specs.item bytes.now }
+{
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if byte == 0 || byte == 1 {
+            out.push(1);
+        }
+        out.push(byte);
+        i += 1;
+    }
+    out.push(0);
+}
+
+fn close(out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ [ 1, 2 ] }
+{
+    out.push(1);
+    out.push(2);
+}

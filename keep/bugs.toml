@@ -1,0 +1,61 @@
+# Deliberate bugs. In each, `old` occurs exactly once in the file and is replaced by `new`.
+
+[[bug]]
+name = "forgets_an_input"
+meaning = "the first input is left out of the text, so a change in it keeps the old output"
+file = "src/lib.rt"
+old = """        item(&mut out, &inputs[i].name);
+        item(&mut out, &inputs[i].digest);"""
+new = """        if i > 0 {
+            item(&mut out, &inputs[i].name);
+            item(&mut out, &inputs[i].digest);
+        }"""
+
+[[bug]]
+name = "forgets_digests"
+meaning = "the text has the inputs' names but not what was in them"
+file = "src/lib.rt"
+old = "        item(&mut out, &inputs[i].digest);\n"
+new = "        item(&mut out, &inputs[i].name);\n"
+
+[[bug]]
+name = "forgets_the_program"
+meaning = "a new compiler keeps the outputs of the old one"
+file = "src/lib.rt"
+old = "    items(&mut out, program);"
+new = "    items(&mut out, words);"
+
+[[bug]]
+name = "no_escape"
+meaning = "an item with a 0 byte reads as two items"
+file = "src/lib.rt"
+old = "        if byte == 0 || byte == 1 {"
+new = "        if byte == 1 {"
+
+[[bug]]
+name = "no_list_end"
+meaning = "a word at the end of the words and one at the start of the inputs have the same text"
+file = "src/lib.rt"
+old = "    items(&mut out, words);\n    close(&mut out);"
+new = "    items(&mut out, words);"
+
+[[bug]]
+name = "never_runs"
+meaning = "a step whose text changed keeps its output"
+file = "src/lib.rt"
+old = "        if made_with[i] != now[i] {\n            return true;"
+new = "        if made_with[i] != now[i] {\n            return false;"
+
+[[bug]]
+name = "compares_lengths_only"
+meaning = "two texts of the same length are taken as the same"
+file = "src/lib.rt"
+old = "        if made_with[i] != now[i] {"
+new = "        if made_with[i] != made_with[i] {"
+
+[[bug]]
+name = "always_runs"
+meaning = "each step runs each time"
+file = "src/lib.rt"
+old = "        i += 1;\n    }\n    false\n}"
+new = "        i += 1;\n    }\n    true\n}"
