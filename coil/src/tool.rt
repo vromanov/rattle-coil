@@ -8,6 +8,7 @@ pub mod find;
 pub mod lazy;
 pub mod library;
 pub mod needless;
+pub mod pattern;
 pub mod outcome;
 pub mod rounds;
 pub mod traits;

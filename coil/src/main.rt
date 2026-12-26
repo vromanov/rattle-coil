@@ -43,7 +43,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER]\n       coil find FOLDER [GOAL...]\n       coil lazy FOLDER [FUNCTION...] [--full]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil authors PORT TOOLCHAIN\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER]\n       coil find FOLDER [GOAL...]\n       coil lazy FOLDER [FUNCTION...] [--full]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil authors PORT TOOLCHAIN\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -172,6 +172,10 @@ fn main() -> ExitCode {
         }
         [command, names @ ..] if command == "docs" => {
             tool::library::docs(&borrowed(names));
+            return ExitCode::SUCCESS;
+        }
+        [command, patterns @ ..] if command == "examples" && !patterns.is_empty() => {
+            tool::library::examples(&borrowed(patterns));
             return ExitCode::SUCCESS;
         }
         [command, asked @ ..] if command == "look" && !asked.is_empty() => {

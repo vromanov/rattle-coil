@@ -17,6 +17,7 @@ It is built by `coil exe coil NEW.exe` in the root of this repository. `coil/coi
 coil new FOLDER                                 # a new library that passes, with `steps` beside it
 coil promises FOLDER                            # which functions lack a promise that all code keeps
 coil look WORD...                               # what a function promises, and lemmas with the word
+coil examples PATTERN...                        # how the authors write something: lines that a regular expression finds
 coil show FILE:FROM-TO...                       # lines of a file that `look` or a document named
 coil docs [NAME...]                             # the documents about the language
 coil needless FOLDER [--lemmas] [--write FOLDER] # hand proofs and lemmas that Rattle does not need

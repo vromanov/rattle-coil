@@ -1,6 +1,7 @@
 //! What the official library and its documents say.
 
-use crate::tool::files::{plain, is_dir, cut, fail, first_word, folder_of, has_word, in_word, is_file, pad, pad_left, read, say, sorted, walk};
+use crate::tool::pattern::Pattern;
+use crate::tool::files::{cut, fail, first_word, folder_of, has_word, in_word, is_dir, is_file, pad, pad_left, plain, read, say, sorted, walk};
 use crate::tool::crates::listed_folders;
 use judge::source;
 use std::fs;
@@ -517,35 +518,54 @@ pub fn look(asked: &[&str]) {
     }
 }
 
-/// The input has a line `FILE:NUMBER:TEXT` for each place.
-pub fn examples(pattern: &str) {
-    let mut input = Vec::new();
-    let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut input);
-    let input = String::from_utf8_lossy(&input);
-    let mut files: Vec<(&str, usize, usize)> = Vec::new();
-    for line in input.split('\n') {
-        let mut parts = line.splitn(3, ':');
-        let (Some(file), Some(number)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        match files.last_mut() {
-            Some((last, _, count)) if *last == file => *count += 1,
-            _ => files.push((file, number.parse::<usize>().unwrap_or(1), 1)),
+/// The texts that `examples` searches, each with its name: the authors' examples, tests, standard library and proofs of
+/// what proves, in that order, so that the examples come first.
+fn searched() -> Vec<(String, String)> {
+    let all = authors();
+    let below = |top: &str| {
+        let prefix = format!("rattle/{top}/");
+        all.iter().filter(move |(name, _)| name.starts_with(&prefix) && (name.ends_with(".rt") || name.ends_with(".antt")))
+            .cloned().collect::<Vec<_>>()
+    };
+    let mut found = below("examples");
+    found.extend(below("tests"));
+    let library = here("rattle/library");
+    let mut files = Vec::new();
+    walk(&library, &mut files);
+    files.sort();
+    found.extend(files.iter().filter(|file| file.ends_with(".rt") || file.ends_with(".antt"))
+        .map(|file| (named(file), read(file))));
+    found.extend(below("compiler/proving"));
+    found
+}
+
+/// `coil examples`: the lines that a regular expression finds in the authors' sources, the first eight files of them.
+pub fn examples(patterns: &[&str]) {
+    let all = searched();
+    for pattern in patterns {
+        let matcher = Pattern::new(pattern)
+            .unwrap_or_else(|problem| fail(&format!("this is no regular expression that is read: {pattern}: {problem}")));
+        // Each file that has a line, its first such line, and how many it has.
+        let mut files: Vec<(&str, &str, usize, usize)> = Vec::new();
+        for (file, text) in &all {
+            let mut found = text.lines().enumerate().filter(|(_, line)| matcher.is_in(line)).map(|(at, _)| at + 1);
+            if let Some(first) = found.next() {
+                files.push((file, text, first, 1 + found.count()));
+            }
         }
-    }
-    for &(file, number, count) in files.iter().take(8) {
-        let more = if count > 1 { format!("  and {} more lines", count - 1) } else { String::new() };
-        let mut out = format!("--- {}:{number}{more}\n", named(file));
-        let text = read(file);
-        let from = number.saturating_sub(3);
-        for line in text.lines().skip(from).take(number + 6 - from) {
-            out.push_str(cut(line, 170));
-            out.push('\n');
+        for &(file, text, number, count) in files.iter().take(8) {
+            let more = if count > 1 { format!("  and {} more lines", count - 1) } else { String::new() };
+            let mut out = format!("--- {file}:{number}{more}\n");
+            let from = number.saturating_sub(3);
+            for line in text.lines().skip(from).take(number + 6 - from) {
+                out.push_str(cut(line, 170));
+                out.push('\n');
+            }
+            say(&out);
         }
-        say(&out);
+        let places: usize = files.iter().map(|(_, _, _, count)| count).sum();
+        println!("== {pattern}: {places} lines, the first of {} files shown", files.len().min(8));
     }
-    let places: usize = files.iter().map(|(_, _, count)| count).sum();
-    println!("== {pattern}: {places} lines, the first of {} files shown", files.len().min(8));
 }
 
 pub fn show(places: &[&str]) {
