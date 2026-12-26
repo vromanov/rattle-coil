@@ -22,7 +22,7 @@ pub struct Known {
 }
 
 /// The folder as Windows opens it: without links and `..`, spelled as the disk has it, and with `/`.
-fn real(api: &Api, folder: &str) -> Result<String, String> {
+pub fn real(api: &Api, folder: &str) -> Result<String, String> {
     let from = path_units(folder);
     // Opened only to ask about it (no access), shared with all, the folder itself (FILE_FLAG_BACKUP_SEMANTICS).
     let handle = call(api.kernel.get("CreateFileW"), &[from.as_ptr() as usize, 0, 7, 0, 3, 0x0200_0000, 0]);

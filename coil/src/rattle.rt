@@ -1,0 +1,676 @@
+//! `coil dll PORT SOURCES FOLDER` and `coil rattle PORT SOURCES FOLDER`: the two programs of a toolchain, from sources.
+//! PORT is a checkout of the port at `COMMIT`, SOURCES the repository with our patches to it, and FOLDER the output.
+//! `dll` makes `FOLDER/antt.dll` with Cargo. `rattle` then makes `FOLDER/rattle.exe` and, beside it, the names of its
+//! functions in `FOLDER/rattle.exe.map`. It takes the `rattle.exe` of the toolchain as the seed: the seed builds a
+//! compiler whose Windows layer has our fix, and that one builds `rattle.exe`. Every program of the port runs in the
+//! container of `coil`. No file that is made says where it was made. Nothing here is promised.
+
+use crate::crates::real;
+use crate::lay::{call_table, copy};
+use crate::sandbox::{self, Sandbox};
+use crate::sha::hex_digest;
+use crate::store;
+use crate::trial;
+use crate::win::{Api, call, close, copy_file};
+use std::fs;
+use std::path::Path;
+use windows::wide;
+
+/// The commit of the port that the patches and the committed files belong to.
+const COMMIT: &str = "31a6c67d5a6d033e9030105f54adb5ca9afe2735";
+/// Cargo takes the toolchain that the port pins.
+const CARGO_TOOLCHAIN: &str = "+nightly-2026-08-15";
+/// The two passes that the port's `bazel/rust.bzl` turns off for all foreign crates, and a linker that writes no time
+/// stamp and no folder of the symbols' file.
+const FLAGS: [&str; 4] = [
+    "-Cllvm-args=-opt-disable=ipsccp,argpromotion",
+    "-Cllvm-args=-opt-bisect-verbose=false",
+    "-Clink-arg=/Brepro",
+    "-Clink-arg=/PDBALTPATH:%_PDB%",
+];
+/// The crate that `rattle.exe` is, by its folder in the port's `rattle`.
+const COMPILER: &str = "compiler/cli/rattle";
+/// How many threads the compiler takes to build itself. Its memory grows with them, by about 8 GB for each: 2 threads
+/// take 17 GB and under 3 minutes, 4 take 33 GB. The bytes don't depend on the number.
+const THREADS: u32 = 2;
+/// The cap on the memory of a program of this command, which is more than `coil` gives a proof.
+const MEMORY_BYTES: u64 = 24 << 30;
+/// The crates that every program of the port may name without a dependency.
+const LIBRARY_CRATES: &str = "core,os,access,global,alloc,heap,std";
+
+fn read_text(path: &str) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|error| format!("{path} can't be read: {error}"))
+}
+
+fn make_folder(path: &str) -> Result<(), String> {
+    fs::create_dir_all(path).map_err(|error| format!("{path} can't be made: {error}"))
+}
+
+/// Copies the file over what an earlier run left there.
+fn replace(api: &Api, from: &str, to: &str) -> Result<(), String> {
+    store::remove(api, to)?;
+    copy_file(api, from, to)
+}
+
+/// Where `PATH` has the program.
+fn program(name: &str) -> Result<String, String> {
+    for folder in std::env::var("PATH").unwrap_or_default().split(';') {
+        let at = format!("{folder}/{name}.exe");
+        if !folder.is_empty() && Path::new(&at).is_file() {
+            return Ok(at);
+        }
+    }
+    Err(format!("{name}.exe isn't in any folder of PATH: install it"))
+}
+
+/// The end of what a program said.
+fn last_lines(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let from = lines.len().saturating_sub(20);
+    lines[from..].join("\n")
+}
+
+/// Runs a program to its end, with all that it says in `log`.
+fn run(api: &Api, program: &str, words: &[&str], folder: &str, log: &str) -> Result<(), String> {
+    let mut all: Vec<String> = vec![String::from(program)];
+    all.extend(words.iter().map(|word| String::from(*word)));
+    let code = sandbox::run_beside(api, program, &all, folder, log)?;
+    if code == 0 {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&store::read(log)?).into_owned();
+    Err(format!("`{program} {}` ended with {code}:\n{}\nAll that it said is in {log}", words.join(" "), last_lines(&said)))
+}
+
+/// Sets or, with no value, removes a variable of the programs that are started from now on.
+fn set_variable(api: &Api, name: &str, value: Option<&str>) {
+    let name = wide(name);
+    let value = value.map(wide);
+    let at = value.as_ref().map_or(0, |value| value.as_ptr() as usize);
+    call(api.kernel.get("SetEnvironmentVariableW"), &[name.as_ptr() as usize, at]);
+}
+
+/// The flags of every build of Cargo, which name no folder: the manifest of the DLL has Cargo take the folders out of
+/// the source paths.
+fn set_flags(api: &Api) {
+    set_variable(api, "CARGO_ENCODED_RUSTFLAGS", Some(&FLAGS.join("\u{1f}")));
+    set_variable(api, "RUSTC_WRAPPER", None);
+}
+
+/// Refuses a checkout of the port that isn't the one the patches were made for.
+fn check_commit(api: &Api, port: &str, folder: &str) -> Result<(), String> {
+    let log = format!("{folder}/port.log");
+    run(api, &program("git")?, &["-C", port, "rev-parse", "HEAD"], folder, &log)?;
+    let head = String::from_utf8_lossy(&store::read(&log)?).trim().to_string();
+    if head != COMMIT {
+        return Err(format!("{port} is at {head}, and the patches are for {COMMIT}: check that commit out"));
+    }
+    Ok(())
+}
+
+/// Applies the patches below `tree`, which gets a repository of its own, so that git takes no other for it.
+fn apply(api: &Api, tree: &str, sources: &str, patches: &[&str], log: &str) -> Result<(), String> {
+    let git = program("git")?;
+    if !Path::new(&format!("{tree}/.git")).is_dir() {
+        run(api, &git, &["init", "-q"], tree, log)?;
+    }
+    for patch in patches {
+        let file = format!("{sources}/patches/{patch}.patch");
+        run(api, &git, &["-c", "core.autocrlf=false", "apply", &file], tree, log)?;
+    }
+    Ok(())
+}
+
+/// `FOLDER`, made if it isn't there, by the path that leads to it through no link.
+fn output(api: &Api, folder: &str) -> Result<String, String> {
+    make_folder(folder)?;
+    real(api, folder)
+}
+
+/// Builds `antt.dll`.
+pub fn dll(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
+    let api = Api::open()?;
+    let folder = output(&api, folder)?;
+    let sources = real(&api, sources)?;
+    check_commit(&api, port, &folder)?;
+    let tree = format!("{folder}/dll-tree");
+    let taken = format!("{folder}/dll-port");
+    store::remove(&api, &tree)?;
+    store::remove(&api, &taken)?;
+    for part in ["Cargo.toml", "Cargo.lock", "dll/src/lib.rs", "dll/antt.shims", "facade/Cargo.toml"] {
+        copy(&api, &format!("{sources}/{part}"), &format!("{tree}/{part}"), &[])?;
+    }
+    for part in ["winlibc/Cargo.toml", "winlibc/Cargo.lock", "winlibc/src", "pack", "steps"] {
+        copy(&api, &format!("{sources}/{part}"), &format!("{tree}/{part}"), &[])?;
+    }
+    // Only AnTT's tests read the fixtures, which are most of its size, and no build reads the other three.
+    let skipped = ["mathlib", "third_party", "fixtures", "bench"].map(|part| format!("{port}/antt/{part}"));
+    let image = "rattle/bootstrap/image";
+    copy(&api, &format!("{port}/antt"), &format!("{taken}/antt"), &skipped)?;
+    for part in ["rattle/compiler/antt-facade/src", &format!("{image}/allocator.rs"), &format!("{image}/allocator")] {
+        copy(&api, &format!("{port}/{part}"), &format!("{taken}/{part}"), &[])?;
+    }
+    apply(&api, &taken, &sources, &["antt", "antt-facade", "allocator", "files"], &format!("{folder}/patch.log"))?;
+    copy(&api, &format!("{taken}/antt"), &format!("{tree}/antt"), &[])?;
+    copy(&api, &format!("{taken}/rattle/compiler/antt-facade/src"), &format!("{tree}/facade/src"), &[])?;
+    copy(&api, &format!("{taken}/{image}/allocator.rs"), &format!("{tree}/dll/src/allocator.rs"), &[])?;
+    copy(&api, &format!("{taken}/{image}/allocator"), &format!("{tree}/dll/src/allocator"), &[])?;
+
+    set_flags(&api);
+    let log = format!("{folder}/dll.log");
+    println!("Cargo builds antt.dll, which takes a while: {log}");
+    let target = format!("{tree}/target");
+    let words = [CARGO_TOOLCHAIN, "build", "--release", "--offline", "--locked", "--target-dir", &target];
+    run(&api, &program("cargo")?, &words, &tree, &log)?;
+    let made = format!("{folder}/antt.dll");
+    replace(&api, &format!("{target}/release/antt.dll"), &made)?;
+    store::remove(&api, &taken)?;
+    println!("{made}: SHA-256 {}", hex_digest(&api, &store::read(&made)?)?);
+    Ok(true)
+}
+
+/// The last part of a crate's name, such as `other_targets` of `compiler/backend/codegen/targets:other_targets`.
+fn short(label: &str) -> &str {
+    label.rsplit(['/', ':']).next().unwrap_or(label)
+}
+
+/// The folder of a crate.
+fn package(label: &str) -> &str {
+    label.split(':').next().unwrap_or(label)
+}
+
+/// What the crate depends on, as the port's `bootstrap/steps.sh` reads it: each label that its build file lists.
+fn dependencies(rattle: &str, label: &str) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    if label != "library/core" {
+        found.push(String::from("library/core"));
+    }
+    for line in read_text(&format!("{rattle}/{}/BUILD.bazel", package(label)))?.lines() {
+        let line = line.trim_start();
+        let line = line.strip_prefix("deps = [").unwrap_or(line);
+        let listed = line.strip_prefix("\"//").and_then(|rest| rest.split_once('"'));
+        if let Some((below, _)) = listed {
+            found.push(String::from(below));
+        }
+    }
+    Ok(found)
+}
+
+/// A crate and what it depends on.
+#[derive(Drop)]
+struct Unit {
+    label: String,
+    below: Vec<String>,
+}
+
+/// The crate and all below it, each after its dependencies.
+fn crates(rattle: &str, top: &str) -> Result<Vec<Unit>, String> {
+    let mut seen: Vec<String> = vec![String::from(top)];
+    let mut order: Vec<Unit> = Vec::new();
+    // Each crate that is being listed, with how many of its dependencies were looked at.
+    let mut open: Vec<(Unit, usize)> =
+        vec![(Unit { label: String::from(top), below: dependencies(rattle, top)? }, 0)];
+    while let Some((unit, at)) = open.pop() {
+        let Some(next) = unit.below.get(at).cloned() else {
+            order.push(unit);
+            continue;
+        };
+        open.push((unit, at + 1));
+        if !seen.contains(&next) {
+            seen.push(next.clone());
+            let below = dependencies(rattle, &next)?;
+            open.push((Unit { label: next, below }, 0));
+        }
+    }
+    Ok(order)
+}
+
+/// The file of a crate's root module, from the port's `rattle`. A generated one is below `build`.
+fn root(rattle: &str, label: &str) -> Result<String, String> {
+    let folder = package(label);
+    let places = [format!("{folder}/src/lib.rt"), format!("{folder}/src/main.rt"), format!("build/{folder}/src/lib.rt")];
+    for place in places {
+        if Path::new(&format!("{rattle}/{place}")).is_file() {
+            return Ok(place);
+        }
+    }
+    Err(format!("the crate {label} has no root in {rattle}"))
+}
+
+/// Each file below the folder whose name ends in `ending`, by its path from there.
+fn files(folder: &str, ending: &str) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    let mut waiting = vec![String::new()];
+    while let Some(at) = waiting.pop() {
+        let listed = if at.is_empty() { String::from(folder) } else { format!("{folder}/{at}") };
+        let entries = fs::read_dir(&listed).map_err(|error| format!("{listed} can't be listed: {error}"))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("{listed} can't be listed: {error}"))?;
+            let Ok(name) = entry.file_name().into_string() else {
+                return Err(format!("{listed} has a name that isn't Unicode"));
+            };
+            let path = if at.is_empty() { name } else { format!("{at}/{name}") };
+            if Path::new(&format!("{folder}/{path}")).is_dir() {
+                waiting.push(path);
+            } else if path.ends_with(ending) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// What the port's `bazel/hash_sources.sh` prints for the sources of the compiler: a short hash of the files' names
+/// and contents. A generated file counts by its place in the tree without `build/`.
+fn source_hash(api: &Api, rattle: &str, units: &[Unit]) -> Result<String, String> {
+    let mut lines: Vec<String> = Vec::new();
+    for unit in units {
+        if unit.label.contains("cli/source-hash") {
+            continue;
+        }
+        let from_root = root(rattle, &unit.label)?;
+        let folder = from_root.rsplit_once('/').map_or("", |(folder, _)| folder);
+        for file in files(&format!("{rattle}/{folder}"), ".rt")? {
+            let path = format!("{folder}/{file}");
+            let digest = hex_digest(api, &store::read(&format!("{rattle}/{path}"))?)?;
+            lines.push(format!("{digest}  {}\n", path.strip_prefix("build/").unwrap_or(&path)));
+        }
+    }
+    lines.sort();
+    let digest = hex_digest(api, lines.concat().as_bytes())?;
+    Ok(String::from(&digest[..16]))
+}
+
+/// What the port's `bazel/hash_library.sh` prints: the library's name, the hash of its files, and the files.
+fn library_line(api: &Api, name: &str, folder: &str) -> Result<String, String> {
+    let listed = files(folder, ".antt")?;
+    let mut contents: Vec<u8> = Vec::new();
+    for file in &listed {
+        contents.extend_from_slice(&store::read(&format!("{folder}/{file}"))?);
+        contents.push(0);
+    }
+    let mut hashed: Vec<u8> = (contents.len() as u64).to_le_bytes().to_vec();
+    hashed.extend_from_slice(&contents);
+    let digest = hex_digest(api, &hashed)?;
+    Ok(format!("{name} {digest} {}\n", listed.join(" ")))
+}
+
+/// The line of each library that the port's `bazel/BUILD.bazel` states, as its `hash_logic` writes them.
+fn logic_lines(api: &Api, rattle: &str) -> Result<String, String> {
+    let mut lines = String::new();
+    let mut inside = false;
+    for line in read_text(&format!("{rattle}/bazel/BUILD.bazel"))?.lines() {
+        if line.contains("name = \"compiler_logic\"") || line.contains("name = \"stated_logic\"") {
+            inside = true;
+        }
+        if line.starts_with(')') {
+            inside = false;
+        }
+        let entry = line.trim().strip_prefix("\"//").and_then(|rest| rest.strip_suffix("\","));
+        let Some((label, name)) = entry.and_then(|entry| entry.split_once("\": \"")) else {
+            continue;
+        };
+        if !inside {
+            continue;
+        }
+        let folder = match label {
+            "antt:std" => String::from("antt/lib"),
+            "antt:native" => String::from("antt/lib/native"),
+            "antt:reals" => String::from("antt/lib/reals"),
+            "logic/linux/table" => String::from("build/call-table"),
+            label => match label.strip_prefix("antt:") {
+                Some(part) => format!("antt/port/{part}"),
+                None => String::from(label),
+            },
+        };
+        lines.push_str(&library_line(api, name, &format!("{rattle}/{folder}/src"))?);
+    }
+    if lines.is_empty() {
+        return Err(format!("{rattle}/bazel/BUILD.bazel states no library"));
+    }
+    Ok(lines)
+}
+
+/// Writes the three crates that are computed from other sources, as the port's `generate_sources` does. `listing` is
+/// what AnTT printed of the assembly.
+fn generate(api: &Api, tree: &str, listing: &[u8]) -> Result<(), String> {
+    let rattle = format!("{tree}/rattle");
+    let tables = "compiler/backend/abi/tables/listings";
+    let mut lines = store::read(&format!("{rattle}/{tables}/line.rt"))?;
+    lines.extend(listing.iter().copied().filter(|&byte| byte != b'"' && byte != b'\r'));
+    store::write(&format!("{rattle}/build/{tables}/src/lib.rt"), &lines)?;
+
+    call_table(api, tree, &format!("{rattle}/build/call-table/src"))?;
+    let logic = format!(
+        "#![dialect(Rust)]\npub const HASHES: &str = \"{}\";\n",
+        logic_lines(api, &rattle)?
+    );
+    store::write(&format!("{rattle}/build/compiler/proving/logic-hashes/src/lib.rt"), logic.as_bytes())?;
+
+    let hash = source_hash(api, &rattle, &crates(&rattle, COMPILER)?)?;
+    let source = format!("#![dialect(Rust)]\npub const HASH: &[u8] = b\"{hash}\";\n");
+    store::write(&format!("{rattle}/build/compiler/cli/source-hash/src/lib.rt"), source.as_bytes())
+}
+
+/// Where the C compiler of the layer lies: `COIL_MINGW`, or `mingw64` below `coil`'s folder.
+fn mingw() -> Result<String, String> {
+    let set = std::env::var("COIL_MINGW").ok().filter(|folder| !folder.is_empty());
+    let folder = set.unwrap_or_else(|| format!("{}/mingw64", trial::home())).replace('\\', "/");
+    if !Path::new(&format!("{folder}/bin/gcc.exe")).is_file() {
+        return Err(format!("there is no {folder}/bin/gcc.exe: docs/toolchain.md says which compiler goes there"));
+    }
+    Ok(folder)
+}
+
+/// Writes the file again with the line ends of the port's files, which Python on Windows doesn't write.
+fn unix_lines(path: &str) -> Result<(), String> {
+    let text = read_text(path)?.replace("\r\n", "\n");
+    store::write(path, text.as_bytes())
+}
+
+/// Makes `runtime_windows/src/blobs.rt` of the patched sources, the machine code of the layer for Linux's system
+/// calls, by the steps of the port's `asm/build.sh`.
+fn blobs(api: &Api, tools: &str, layer: &str, objects: &str, log: &str) -> Result<(), String> {
+    let asm = format!("{layer}/asm");
+    let python = program("python")?;
+    let tool = |name: &str| format!("{tools}/bin/{name}.exe");
+    let windows = format!("{objects}/windows.rt");
+    run(api, &python, &["-I", "imports.py", &windows], &asm, log)?;
+    unix_lines(&windows)?;
+    run(api, &tool("as"), &["--64", "-o", "prestart.o", "prestart.S"], &asm, log)?;
+    run(api, &tool("objcopy"), &["-O", "binary", "-j", ".text", "prestart.o", "prestart.bin"], &asm, log)?;
+    run(api, &tool("objdump"), &["-r", "prestart.o"], &asm, log)?;
+    if read_text(log)?.contains("R_X86") {
+        return Err(format!("prestart has relocations: {log}"));
+    }
+    run(api, &tool("as"), &["-o", "dispatch.o", "dispatch.S"], &asm, log)?;
+    let flags = [
+        "-c", "-O2", "-std=gnu11", "-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-stack-protector",
+        "-mno-stack-arg-probe", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-jump-tables",
+        "-mgeneral-regs-only", "-masm=intel", "-Wall", "-Werror", "-o", "emu.o", "emu.c",
+    ];
+    run(api, &tool("gcc"), &flags, &asm, log)?;
+    run(api, &tool("objdump"), &["-r", "emu.o", "dispatch.o"], &asm, log)?;
+    let absolute = read_text(log)?
+        .lines()
+        .any(|line| line.contains("IMAGE_REL_AMD64") && !line.split_whitespace().nth(1).is_some_and(|k| k.contains("REL32")));
+    if absolute {
+        return Err(format!("the layer has absolute relocations: {log}"));
+    }
+    let link = ["-T", "link.ld", "--image-base", "0", "-e", "dispatch", "-o", "emu.exe", "dispatch.o", "emu.o"];
+    run(api, &tool("ld"), &link, &asm, log)?;
+    run(api, &tool("objcopy"), &["-O", "binary", "-j", ".text", "emu.exe", "dispatch.bin"], &asm, log)?;
+    run(api, &tool("objdump"), &["-d", "emu.exe"], &asm, log)?;
+    let first = read_text(log)?.lines().find(|line| line.contains("<dispatch>:")).map(String::from);
+    if !first.as_deref().is_some_and(|line| line.starts_with("0000000000001000 ")) {
+        return Err(format!("dispatch isn't first in the layer: {log}"));
+    }
+    let made = format!("{layer}/src/blobs.rt");
+    run(api, &python, &["-I", "blobs.py", &made], &asm, log)?;
+    unix_lines(&made)
+}
+
+/// Builds the port's `asm/test/harness.c` over the bytes that were just made, and runs its cases: in `scratch`, and
+/// with a console of its own, since it types into its console. Then its fuzz of names and calls, in the container,
+/// where a name that led out of its folder could write nothing.
+fn test_layer(api: &Api, tools: &str, layer: &str, stages: &mut Stages, log: &str) -> Result<(), String> {
+    let test = format!("{layer}/asm/test");
+    let script = read_text(&format!("{test}/gen.sh"))?;
+    let generator = script.split_once("<<'PY'\n").and_then(|(_, rest)| rest.split_once("\nPY\n"));
+    let Some((generator, _)) = generator else {
+        return Err(format!("{test}/gen.sh has no script that writes the harness's headers"));
+    };
+    store::write(&format!("{test}/headers.py"), generator.as_bytes())?;
+    run(api, &program("python")?, &["-I", "headers.py"], &test, log)?;
+    let words = [
+        "-O1", "-static", "-o", "harness.exe", "harness.c", "thunk.S", "-lshell32", "-lsynchronization", "-luser32",
+    ];
+    run(api, &format!("{tools}/bin/gcc.exe"), &words, &test, log)?;
+
+    let harness = format!("{test}/harness.exe");
+    let scratch = format!("{}/layer-test", stages.folder);
+    store::remove(api, &scratch)?;
+    make_folder(&scratch)?;
+    let said = format!("{}/layer-test.log", stages.folder);
+    let code = sandbox::run_apart(api, &harness, &[harness.clone()], &scratch, &said)?;
+    let text = String::from_utf8_lossy(&store::read(&said)?).into_owned();
+    let failed = text.lines().filter(|line| line.starts_with("FAIL ")).count();
+    if code != 0 || failed != 0 || !text.contains("prestart: ") {
+        return Err(format!("the layer's tests ended with {code} and {failed} failures: {said}\n{}", last_lines(&text)));
+    }
+    let passed = text.lines().filter(|line| line.starts_with("ok   ")).count();
+
+    let stage = stages.stage(api, "fuzz")?;
+    let copied = format!("{stage}/harness.exe");
+    copy_file(api, &harness, &copied)?;
+    let output = stages.run(&stage, &format!("{stage}/tmp"), &copied, &["fuzz", "1", "20000"])?;
+    let output = String::from_utf8_lossy(&output).into_owned();
+    let summary = output.lines().find(|line| line.starts_with("fuzz 1: ")).unwrap_or("");
+    if !summary.contains(" 0 changes outside the folder") {
+        return Err(format!("the layer's fuzz: {summary}. All that it said is in {stage}.log"));
+    }
+    println!("the layer: {passed} of its cases pass, none fails. {summary}");
+    Ok(())
+}
+
+/// What the compiler is asked, to build itself for Windows: a word on each line.
+fn compiler_words(rattle: &str, units: &[Unit], output: &str) -> Result<String, String> {
+    let mut words = format!(
+        "build\n--unproved\n-O3\n--unchecked-targets\n--threads\n{THREADS}\n--target\nx86_64-windows\n--crate-name\nrattle\n--output\n\
+         {output}\n--library-crates\n{LIBRARY_CRATES}\n--dll\nantt.dll\n"
+    );
+    for unit in units {
+        let name = if unit.label == COMPILER { "rattle" } else { short(&unit.label) };
+        let mut word = format!("{name}={}", root(rattle, &unit.label)?);
+        for below in &unit.below {
+            word.push(',');
+            word.push_str(short(below));
+        }
+        words.push_str(&word);
+        words.push('\n');
+    }
+    Ok(words)
+}
+
+/// Where a compiler runs: a folder that the container may change, with the sources in `rattle`.
+#[derive(Drop)]
+struct Stages {
+    api: Api,
+    sandbox: Sandbox,
+    folder: String,
+}
+
+impl Stages {
+    /// An empty folder of this name, which the container may change. It gets the right while it is empty.
+        fn stage(&mut self, api: &Api, name: &str) -> Result<String, String> {
+        let at = format!("{}/{name}", self.folder);
+        store::remove(api, &at)?;
+        make_folder(&at)?;
+        self.sandbox.grant(&[at.clone()], true, &format!("{}/rights", self.folder))?;
+        make_folder(&format!("{at}/tmp"))?;
+        Ok(at)
+    }
+
+    /// A folder with a compiler and the DLL that it loads, which the container may read and run.
+        fn compiler(&mut self, api: &Api, name: &str, rattle: &str, dll: &str) -> Result<String, String> {
+        let at = format!("{}/{name}", self.folder);
+        store::remove(api, &at)?;
+        make_folder(&at)?;
+        self.sandbox.grant(&[at.clone()], false, &format!("{}/rights", self.folder))?;
+        copy_file(api, rattle, &format!("{at}/rattle.exe"))?;
+        copy_file(api, dll, &format!("{at}/antt.dll"))?;
+        Ok(format!("{at}/rattle.exe"))
+    }
+
+    /// Runs a program in the container, in `folder` of this stage.
+        fn run(&self, stage: &str, folder: &str, program: &str, words: &[&str]) -> Result<Vec<u8>, String> {
+        let mut all: Vec<String> = vec![String::from(program)];
+        all.extend(words.iter().map(|word| String::from(*word)));
+        let log = format!("{stage}.log");
+        let job = self.sandbox.shared_job(MEMORY_BYTES)?;
+        let running = self.sandbox.begin(program, &all, folder, &format!("{stage}/tmp"), &log, job);
+        let ended = running.and_then(|running| self.sandbox.finish(running));
+        close(&self.api, job);
+        let (code, _) = ended?;
+        let said = store::read(&log)?;
+        if code != 0 {
+            let said = String::from_utf8_lossy(&said).into_owned();
+            return Err(format!("{program} ended with {code:#x}:\n{}\nAll that it said is in {log}", last_lines(&said)));
+        }
+        Ok(said)
+    }
+}
+
+/// Builds `rattle.exe` of the sources in `rattle`, with `compiler`, in the stage of this name.
+fn build(api: &Api, stages: &mut Stages, name: &str, rattle: &str, compiler: &str, dll: &str) -> Result<String, String> {
+    let stage = stages.stage(api, name)?;
+    copy(api, rattle, &stage, &[])?;
+    copy_file(api, dll, &format!("{stage}/antt.dll"))?;
+    let words = compiler_words(&stage, &crates(&stage, COMPILER)?, "out/rattle.exe")?;
+    store::write(&format!("{stage}/tmp/words"), words.as_bytes())?;
+    make_folder(&format!("{stage}/out"))?;
+    println!("{compiler} builds rattle.exe: {stage}.log");
+    stages.run(&stage, &stage, compiler, &["@tmp/words"])?;
+    Ok(format!("{stage}/out/rattle.exe"))
+}
+
+/// Refuses committed wrappers that aren't those that the built compiler asks for: `antt.dll` has them.
+fn check_shims(api: &Api, stages: &mut Stages, rattle: &str, compiler: &str, committed: &str) -> Result<(), String> {
+    let stage = stages.stage(api, "shims")?;
+    copy(api, rattle, &stage, &[])?;
+    make_folder(&format!("{stage}/out"))?;
+    let units = crates(&stage, "compiler/antt")?;
+    let Some(last) = units.last() else {
+        return Err(String::from("there is no crate compiler/antt"));
+    };
+    println!("{compiler} writes the wrappers that it asks for");
+    for unit in &units {
+        let steps: &[&str] = if unit.label == last.label { &["shims"] } else { &["interface", "codegen-interface"] };
+        for step in steps {
+            let name = short(&unit.label);
+            let mut words: Vec<String> = [*step, "--library-crates", LIBRARY_CRATES, "--crate-name", name, "--output"]
+                .iter()
+                .map(|word| String::from(*word))
+                .collect();
+            words.push(format!("out/{name}.{step}"));
+            for below in &unit.below {
+                let below = short(below);
+                words.push(String::from("--interface"));
+                words.push(format!("out/{below}.interface"));
+                words.push(String::from("--codegen-interface"));
+                words.push(format!("out/{below}.codegen-interface"));
+            }
+            words.push(root(&stage, &unit.label)?);
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            stages.run(&stage, &stage, compiler, &words)?;
+        }
+    }
+    let written = format!("{stage}/out/{}.shims", short(&last.label));
+    if store::read(&written)? != store::read(committed)? {
+        return Err(format!(
+            "the compiler asks for other wrappers than {committed} has: copy {written} over it, commit it, and run \
+             `coil dll` and `coil rattle` again"
+        ));
+    }
+    Ok(())
+}
+
+/// Builds `rattle.exe` and the map of its functions.
+pub fn rattle(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
+    let api = Api::open()?;
+    let folder = output(&api, folder)?;
+    let sources = real(&api, sources)?;
+    let dll = format!("{folder}/antt.dll");
+    if !Path::new(&dll).is_file() || !Path::new(&format!("{folder}/dll-tree/antt/Cargo.toml")).is_file() {
+        return Err(format!("{folder} has no antt.dll with its sources: run `coil dll PORT SOURCES {folder}` first"));
+    }
+    let toolchain = trial::toolchain_folder();
+    let seed = format!("{toolchain}/{}", crate::project::toolchain(&format!("{toolchain}/toolchain.txt"))?.rattle);
+    let tools = mingw()?;
+    check_commit(&api, port, &folder)?;
+
+    let tree = format!("{folder}/tree");
+    store::remove(&api, &tree)?;
+    // `rattle/antt` leads to the parts of AnTT that the logic takes, so the rest of AnTT isn't copied here.
+    let skipped = [format!("{port}/rattle/build")];
+    for part in ["rattle", "x86-model"] {
+        copy(&api, &format!("{port}/{part}"), &format!("{tree}/{part}"), &skipped)?;
+    }
+
+    // AnTT's command line, which prints one of the generated files. It is built where `coil dll` laid out the patched
+    // AnTT: the port's own doesn't build for Windows.
+    let patched_antt = format!("{folder}/dll-tree");
+    set_flags(&api);
+    let log = format!("{folder}/antt.log");
+    println!("Cargo builds AnTT: {log}");
+    let target = format!("{patched_antt}/target-antt");
+    let lock = format!("{folder}/lock/Cargo.lock");
+    store::remove(&api, &lock)?;
+    copy(&api, &format!("{patched_antt}/antt/Cargo.lock"), &lock, &[])?;
+    let lockfile = format!("resolver.lockfile-path='{lock}'");
+    // The port's stand-in for mimalloc, `bootstrap/image/for-antt`, is made for Linux.
+    let allocator = format!("patch.crates-io.mimalloc.path='{sources}/mimalloc'");
+    let libc = format!("patch.crates-io.libc.path='{patched_antt}/winlibc'");
+    let words = [
+        CARGO_TOOLCHAIN, "build", "--release", "--offline", "--package", "antt", "--target-dir", &target, "--config",
+        &lockfile, "--config", &allocator, "--config", &libc,
+        // It prints one listing, so it needs no whole-program optimization, which takes many minutes.
+        "--config", "profile.release.lto=false", "--config", "profile.release.codegen-units=16",
+    ];
+    run(&api, &program("cargo")?, &words, &format!("{patched_antt}/antt"), &log)?;
+
+    let digest = hex_digest(&api, folder.as_bytes())?;
+    let mut stages = Stages {
+        api: Api::open()?,
+        sandbox: Sandbox::open(Api::open()?, &digest, &format!("{folder}/granted"))?,
+        folder: folder.clone(),
+    };
+    // Outside the container: there AnTT passes over the project's file, since it can't list the folders above it. It is
+    // built of the sources whose build scripts Cargo already runs like this, and it is no compiler of the port.
+    println!("AnTT prints the assembly");
+    let printed = format!("{folder}/print.log");
+    let print = [
+        "nf", "--whole", "--no-cache", "compiler/backend/abi/tables/assembly/src/Print.antt", "text",
+    ];
+    run(&api, &format!("{target}/release/antt.exe"), &print, &format!("{tree}/rattle"), &printed)?;
+    // The log also has what AnTT says beside the listing, which is the one line that begins with a quote.
+    let printed = read_text(&printed)?;
+    let lines: Vec<&str> = printed.lines().filter(|line| line.starts_with('"')).collect();
+    let [listing] = lines.as_slice() else {
+        return Err(format!("AnTT printed no listing: {folder}/print.log"));
+    };
+    let listing = format!("{listing}\n");
+    generate(&api, &tree, listing.as_bytes())?;
+
+    // The sources of `rattle.exe` for Windows, then those of the compiler that builds it, which has our Windows layer.
+    let patch_log = format!("{folder}/patch.log");
+    apply(&api, &tree, &sources, &["windows", "whole"], &patch_log)?;
+    let patched = format!("{folder}/patched");
+    store::remove(&api, &patched)?;
+    copy(&api, &format!("{tree}/rattle"), &format!("{patched}/rattle"), &[])?;
+    apply(&api, &patched, &sources, &["emu", "map"], &patch_log)?;
+    let layer = format!("{patched}/rattle/compiler/backend/runtime_windows");
+    let objects = format!("{patched}/rattle/compiler/backend/object/src");
+    let layer_log = format!("{folder}/layer.log");
+    println!("{tools}/bin/gcc.exe builds the layer for Linux's system calls, and the port's tests run over it");
+    blobs(&api, &tools, &layer, &objects, &layer_log)?;
+    test_layer(&api, &tools, &layer, &mut stages, &layer_log)?;
+
+    let first = stages.compiler(&api, "seed", &seed, &format!("{}/antt.dll", trial::parent(&seed)))?;
+    let patched_rattle = format!("{patched}/rattle");
+    let second = build(&api, &mut stages, "a", &patched_rattle, &first, &dll)?;
+    let second = stages.compiler(&api, "a-compiler", &second, &dll)?;
+    let made = build(&api, &mut stages, "b", &format!("{tree}/rattle"), &second, &dll)?;
+    let third = stages.compiler(&api, "b-compiler", &made, &dll)?;
+    check_shims(&api, &mut stages, &format!("{tree}/rattle"), &third, &format!("{sources}/dll/antt.shims"))?;
+    replace(&api, &made, &format!("{folder}/rattle.exe"))?;
+    replace(&api, &format!("{made}.map"), &format!("{folder}/rattle.exe.map"))?;
+    // The copies of the sources are large, and the logs say what was done with them.
+    replace(&api, &format!("{layer}/src/blobs.rt"), &format!("{folder}/blobs.rt"))?;
+    for part in ["tree", "patched", "a", "b", "shims", "fuzz", "seed", "a-compiler", "b-compiler", "layer-test", "lock"] {
+        store::remove(&api, &format!("{folder}/{part}"))?;
+    }
+    println!("{folder}/rattle.exe: SHA-256 {}", hex_digest(&api, &store::read(&format!("{folder}/rattle.exe"))?)?);
+    Ok(true)
+}

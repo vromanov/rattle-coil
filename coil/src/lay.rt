@@ -25,10 +25,14 @@ const AUTHORS: [&str; 5] = ["skills", "rattle/docs", "rattle/tests", "rattle/exa
 const TEXTS: [&str; 3] = [".rt", ".antt", ".md"];
 const KIT_RULES: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\nrattle_library(name = \"windows\", deps = [\"@rattle//library/std\"])\n";
 
-/// Copies the file, or the folder with all in it. A link of the checkout gives what it leads to.
-fn copy(api: &Api, from: &str, to: &str) -> Result<(), String> {
+/// Copies the file, or the folder with all in it but what `skipped` names. A link of the checkout gives what it leads
+/// to.
+pub fn copy(api: &Api, from: &str, to: &str, skipped: &[String]) -> Result<(), String> {
     let mut waiting = vec![(String::from(from), String::from(to))];
     while let Some((from, to)) = waiting.pop() {
+        if skipped.contains(&from) {
+            continue;
+        }
         if Path::new(&from).is_dir() {
             fs::create_dir_all(&to).map_err(|error| format!("{to} can't be made: {error}"))?;
             let entries = fs::read_dir(&from).map_err(|error| format!("{from} can't be listed: {error}"))?;
@@ -103,7 +107,7 @@ fn header(file: &[u8]) -> usize {
 
 /// Writes the call table below `to`: each module of the port's model that `model.lock` names, under the table's name,
 /// and the files that list the modules of each folder.
-fn call_table(api: &Api, port: &str, to: &str) -> Result<(), String> {
+pub fn call_table(api: &Api, port: &str, to: &str) -> Result<(), String> {
     let lock = format!("{port}/rattle/logic/linux/table/model.lock");
     let lines = fs::read_to_string(&lock).map_err(|error| format!("{lock} can't be read: {error}"))?;
     let mut modules: Vec<Vec<u8>> = Vec::new();
@@ -156,7 +160,7 @@ fn fill(api: &Api, lines: &str, port: &str, programs: &str, to: &str) -> Result<
                     if *kind == "logic" || *kind == "linux" {
                         let target = format!("{rattle}/{folder}");
                         if !Path::new(&target).exists() {
-                            copy(api, &format!("{port}/rattle/{folder}"), &target)?;
+                            copy(api, &format!("{port}/rattle/{folder}"), &target, &[])?;
                         }
                     }
                 }
@@ -169,16 +173,16 @@ fn fill(api: &Api, lines: &str, port: &str, programs: &str, to: &str) -> Result<
         for part in PARTS {
             let from = format!("{port}/rattle/library/{library}/{part}");
             if Path::new(&from).exists() {
-                copy(api, &from, &format!("{rattle}/library/{library}/{part}"))?;
+                copy(api, &from, &format!("{rattle}/library/{library}/{part}"), &[])?;
             }
         }
     }
     call_table(api, port, &format!("{to}/{TABLE}"))?;
     for program in ["rattle.exe", "antt.dll"] {
-        copy(api, &format!("{programs}/{program}"), &format!("{rattle}/{program}"))?;
+        copy(api, &format!("{programs}/{program}"), &format!("{rattle}/{program}"), &[])?;
     }
     // The port's `windows` crate, for `coil exe`. It lies outside `external`, so it changes the key of no proof.
-    copy(api, &format!("{port}/rattle/library/windows/src"), &format!("{to}/kit/windows/src"))?;
+    copy(api, &format!("{port}/rattle/library/windows/src"), &format!("{to}/kit/windows/src"), &[])?;
     store::write(&format!("{to}/kit/windows/BUILD.bazel"), KIT_RULES.as_bytes())?;
     pack_authors(port, &format!("{to}/authors.pack"))?;
     store::write(&format!("{to}/toolchain.txt"), written.as_bytes())
