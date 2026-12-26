@@ -1,4 +1,5 @@
 # Deliberate bugs. In each, `old` occurs exactly once in src/lib.rt and is replaced by `new`. Another file: `file = "src/x.rt"`.
+# `\n` is a new line only between double quotes. Between single ones it stays two characters, as TOML says.
 
 [[bug]]
 name = "lazy_answer"

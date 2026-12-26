@@ -116,6 +116,7 @@ Here `known.args` has the arguments, and `known.STEP.ensures.value` is what a ca
 | `eqb (suc i) 0` doesn't compute | `ap (λ yes. cond yes ..) ((eqb-eq-false_iff i 0).1 proof)` |
 | "`bit_and` is not in scope", a numeral has no type | From `Prim.Native.Nat`. Add `{A = ℕ}` |
 | products do not cancel | State `a * c + b * c ≡ (a + b) * c` as a lemma, proved by `grind` |
+| "each part is inside of the page" stays open once a function places many parts | Place them in a function of their own that promises it for its whole list: `specs.EachInside page result.0`. In the gallery of the disk map six parts passed in one function, and a seventh did not |
 | the goal is about a joined list | One lemma says that an item is in the front or in the back. Use it for both |
 
 Three more, from code with threads:
