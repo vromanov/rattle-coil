@@ -702,9 +702,11 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
             (Some(root), state)
         }
     };
-    std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
+    // Only the folder comes before its lock: all that is in a state is made and read by the run that holds it.
+    std::fs::create_dir_all(&state).map_err(|error| format!("{state} can't be made: {error}"))?;
     let what = "another run is at work with this project: waiting for it";
     let held = wait_lock(&api, &format!("{state}/lock"), what)?;
+    std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
     store::write(&format!("{state}/project"), project_folder.as_bytes())?;
     let is_loud = variable("COIL_TIMES").is_some();
     let clock = Clock::open(&api, format!("{state}/logs/times.log"), is_loud, &format!("{command} {folder}"));
@@ -792,7 +794,11 @@ impl Opened {
         self.run.clock.phase("the end", ending);
         let tidied = self.tidy();
         close(&self.api, self.held);
-        saved.and(tidied)
+        // The answer is made by now. Housekeeping that fails is told, and never turns it into another one.
+        for problem in [saved.err(), tidied.err()].into_iter().flatten() {
+            eprintln!("coil: after the run, and the answer stands: {problem}");
+        }
+        Ok(())
     }
 }
 

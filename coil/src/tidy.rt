@@ -11,6 +11,8 @@ pub const DEFAULT_GB: u64 = 10;
 pub const DEFAULT_DAYS: u64 = 14;
 /// A day, in the 100 ns by which Windows counts the time of a write.
 const DAY: u64 = 864_000_000_000;
+/// What a run used so shortly ago isn't deleted for the limit: the next command of the same work is likely to come.
+const LATELY: u64 = DAY / 24;
 
 pub struct Limits {
     pub bytes: u64,
@@ -77,21 +79,22 @@ fn taken(api: &Api, folder: &str, seen: &mut BTreeSet<u64>) -> Result<u64, Strin
     Ok(bytes)
 }
 
-/// Deletes a state that no run holds. The answer is whether it did.
+/// Deletes a state that no run holds. The answer is whether it did: a file that another program has open, or a run that
+/// takes the state again in this moment, leaves it for a later run.
 fn delete_state(api: &Api, folder: &str) -> Result<bool, String> {
     let named = format!("{folder}/lock");
     let Ok(held) = lock(api, &named) else {
         return Ok(false);
     };
+    let mut is_gone = true;
     for entry in list(api, folder)? {
         if entry.name != "lock" {
-            store::remove(api, &format!("{folder}/{}", entry.name))?;
+            is_gone &= store::remove(api, &format!("{folder}/{}", entry.name)).is_ok();
         }
     }
     close(api, held);
-    delete_file(api, &named)?;
-    delete_folder(api, folder)?;
-    Ok(true)
+    // The lock goes last, and only from a folder that is empty otherwise: with it the folder is still a state.
+    Ok(is_gone && delete_file(api, &named).is_ok() && delete_folder(api, folder).is_ok())
 }
 
 /// Keeps what is under `root`, the states, and under `parts`, the shared parts, within the limits. Without a root only
@@ -123,7 +126,7 @@ pub fn tidy(
         let days = now.saturating_sub(when) / DAY;
         let why = if days >= limits.days {
             format!("no run used it for {days} days")
-        } else if total > limits.bytes {
+        } else if total > limits.bytes && now.saturating_sub(when) >= LATELY {
             format!("all that is kept took {}, more than {}", gigabytes(total), gigabytes(limits.bytes))
         } else {
             continue;
