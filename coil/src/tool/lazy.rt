@@ -22,6 +22,8 @@ struct Function {
     answers: Vec<Vec<u8>>,
     /// Why nothing is tried, when nothing is.
     why: String,
+    /// It has a contract, and nothing was tried against it: then the run is no pass.
+    is_gap: bool,
 }
 
 /// The module of a file of `src`, as the start of a name: `src/a/b.rt` is `a-b-`.
@@ -179,17 +181,39 @@ fn codes_of(kind: Returns, written: &[u8], self_type: &str, sources: &[Vec<Vec<u
     }
 }
 
-/// The code of each lazy answer for a signature. Beside `Steps`, it answers for the other half.
+/// The code of each lazy answer of a type as written. A tuple gets the answers of its parts side by side: the first
+/// takes the first answer of each part, the next the second, and a part without one more keeps its last. Nothing, if a
+/// part has no answer.
 #[unconfined]
-fn answers_of(signature: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
-    match source::beside_steps(signature) {
-        Some(inner) => codes_of(source::kind_of(&inner, 0), &inner, self_type, sources).into_iter()
-            .map(|code| source::with_steps(&code)).collect(),
-        None => {
-            let written = source::arrow(signature).map_or(&signature[..0], |after| &signature[after..]);
-            codes_of(source::returns(signature), written, self_type, sources)
+fn codes_for(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+    let written = written.trim();
+    if let Some(inner) = written.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+        let parts = source::parts(inner.as_bytes());
+        if parts.len() > 1 {
+            let codes: Vec<Vec<Vec<u8>>> =
+                parts.iter().map(|part| codes_for(&String::from_utf8_lossy(part), self_type, sources)).collect();
+            if codes.iter().any(|part| part.is_empty()) {
+                return Vec::new();
+            }
+            let most = codes.iter().map(|part| part.len()).max().unwrap_or(0);
+            return (0..most).map(|k| {
+                let taken: Vec<Vec<u8>> = codes.iter().map(|part| part[k.min(part.len() - 1)].clone()).collect();
+                source::tupled(&taken)
+            }).collect();
         }
     }
+    codes_of(source::kind_of(written.as_bytes(), 0), written.as_bytes(), self_type, sources)
+}
+
+/// The code of each lazy answer for a signature.
+#[unconfined]
+fn answers_of(signature: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+    let Some(after) = source::arrow(signature) else {
+        return codes_of(source::returns(signature), b"", self_type, sources);
+    };
+    let written = String::from_utf8_lossy(&signature[after..]);
+    let written = written.split_once(" where ").map_or(&written[..], |(before, _)| before);
+    codes_for(written, self_type, sources)
 }
 
 /// The lines of each file of the crate's source, without comments.
@@ -242,11 +266,14 @@ fn functions(folder: &str) -> Vec<Function> {
             let self_type = block.split_once("-for-").map_or(block, |(_, of)| of).split('-').next().unwrap_or("");
             let answers = answers_of(header.signature.as_bytes(), self_type, &sources);
             let mut why = String::new();
+            let mut is_gap = false;
             if !is_known {
+                is_gap = true;
                 why = String::from("what it stands in isn't understood");
             } else if is_unproved(&rule, &module) {
                 why = String::from("the crate's rule leaves it unproved");
             } else if header.braces.is_none() && says_clause(&header.contract) {
+                is_gap = true;
                 why = String::from("its `{` and `}` don't stand alone on their lines");
             } else if !says_clause(&header.contract) {
                 why = String::from("no contract");
@@ -256,6 +283,7 @@ fn functions(folder: &str) -> Vec<Function> {
                     }
                 }
             } else if answers.is_empty() {
+                is_gap = true;
                 let kind = header.signature.rsplit_once("->").map_or("", |(_, kind)| kind.trim());
                 why = format!("no answer can be made for `{}`", cut(kind, 40));
             }
@@ -263,12 +291,13 @@ fn functions(folder: &str) -> Vec<Function> {
                 declared.push(format!("{owner}{short}"));
             }
             let (open, close) = header.braces.unwrap_or((0, 0));
-            found.push(Function { name, file: String::from(file), open, close, answers, why });
+            found.push(Function { name, file: String::from(file), open, close, answers, why, is_gap });
         }
     }
     for (wanted, at) in inherited {
         let trait_name = wanted.split('-').next().unwrap_or("");
         if declared.contains(&wanted) {
+            found[at].is_gap = found[at].close == 0 || found[at].answers.is_empty();
             found[at].why = if found[at].close == 0 {
                 String::from("its contract is in the trait, and its `{` and `}` don't stand so that a body can be put between")
             } else if found[at].answers.is_empty() {
@@ -392,11 +421,13 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> boo
     let code_width = longest.max(10) + 2;
     let mut verdicts = Vec::new();
     let mut without = 0;
+    let mut gaps = 0;
     let mut number = 0;
     let mut left: Vec<Vec<u8>> = Vec::new();
     for function in &functions {
         if !function.why.is_empty() {
             without += 1;
+            gaps += usize::from(function.is_gap);
             println!("{}{}not tried: {}", pad(&function.name, width), pad("-", code_width), function.why);
             continue;
         }
@@ -427,5 +458,10 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> boo
     }
     println!("holes: {}. Of {} lazy answers {} are refused and {} not tried. Functions without one: {without}",
         tally.holes, verdicts.len(), tally.refused, tally.not_tried);
-    tally.holes == 0 && left.is_empty()
+    // Last, so that it is read: a contract that nothing was tried against.
+    if gaps > 0 {
+        let functions = if gaps == 1 { "function" } else { "functions" };
+        println!("not tried: {gaps} {functions} with a contract. That is no pass");
+    }
+    tally.holes == 0 && left.is_empty() && gaps == 0
 }

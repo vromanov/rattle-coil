@@ -874,3 +874,17 @@ meaning = "a folder that two lines name counts as two"
 file = "src/paths.rt"
 old = "if !is(&found[i], &found[0]) {"
 new = "if i < found.len() {"
+
+[[bug]]
+name = "comma_in_brackets_splits"
+meaning = "a comma inside of a bracket parts a tuple"
+file = "src/source.rt"
+old = "        if byte == b',' && depth == 0 {"
+new = "        if byte == b',' {"
+
+[[bug]]
+name = "unit_part_left_empty"
+meaning = "a part that is `()` is written as nothing"
+file = "src/source.rt"
+old = "            append(&mut out, b\"()\");\n        } else {\n            append(&mut out, &codes[i]);"
+new = "        } else {\n            append(&mut out, &codes[i]);"

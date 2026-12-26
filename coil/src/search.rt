@@ -1,10 +1,10 @@
-//! `coil needless` and `coil find`: the tool names the copies to try from what the rounds before gave, until it has its
-//! report. Each round's copies are tried side by side, and what a trial printed and how long it took go into the notes
+//! `coil needless`, `coil find` and `coil lazy`. For the first two the tool names the copies to try from what the rounds before gave, until it has its
+//! report. `lazy` names all of its copies at once. Each round's copies are tried side by side, and what a trial printed and how long it took go into the notes
 //! that the tool reads. The copies lie in the state, so the project never changes. Nothing here is promised.
 
 use crate::store;
 use crate::tool::files::{full, is_dir, make_dir, read, remove, walk, write};
-use crate::tool::{find, needless, outcome};
+use crate::tool::{find, lazy, needless, outcome};
 use crate::trial::{self, show};
 use crate::variants::{self, Variant};
 use plan::Kind;
@@ -155,4 +155,56 @@ pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, Str
         Search::Needless => needless::judge(&folder, &all, &words),
         Search::Find => find::judge(&all),
     })
+}
+
+/// `coil lazy`: each lazy answer goes into a copy of its own, tried beside the library as it is.
+#[unconfined]
+pub fn lazy_answers(folder: &str, words: &[String]) -> Result<bool, String> {
+    let folder = full(folder);
+    let is_full = words.iter().any(|word| word == "--full");
+    let asked: Vec<&str> = words.iter().map(|word| word.as_str()).filter(|word| *word != "--full").collect();
+    let mut opened = trial::open(&folder, "lazy", false)?;
+    let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
+    let Some(step) = step else {
+        return Err(String::from("the plan has no step of a trial"));
+    };
+    opened.run.needs_cache = true;
+    let printed = match trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names) {
+        Ok((_, printed)) => printed,
+        Err(problem) => {
+            opened.close()?;
+            return Err(problem);
+        }
+    };
+    let name = opened.name.clone();
+    let work = format!("{}/tool/lazy", opened.run.state);
+    if is_dir(&work) {
+        remove(&work);
+    }
+    make_dir(&work);
+    let planned = lazy::plan(&folder, &work, &asked);
+    let mut copies = Vec::new();
+    for (id, package, only) in &planned {
+        let files = changed(&format!("{work}/{package}"), &format!("{work}/crates/{name}"))?;
+        copies.push(Variant { label: id.clone(), files, words: only.split_whitespace().map(String::from).collect() });
+    }
+    let said = match variants::tried(&mut opened.run, &name, step, &copies, "lazy answers") {
+        Ok(said) => said,
+        Err(problem) => {
+            opened.close()?;
+            return Err(problem);
+        }
+    };
+    let mut output = String::new();
+    part(&mut output, "unbroken", &printed);
+    // A copy without an answer gets no part, and `judge` says that it wasn't tried.
+    for (copy, printed) in copies.iter().zip(said) {
+        if printed.no_answer.is_none() {
+            part(&mut output, &copy.label, &printed.said);
+        }
+    }
+    let all = format!("{work}/output");
+    write(&all, &output);
+    opened.close()?;
+    Ok(lazy::judge(&folder, &all, &asked, is_full))
 }

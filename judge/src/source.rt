@@ -174,42 +174,58 @@ pub fn passes(signature: &[u8]) -> bool
     }
 }
 
-/// The `T` of a result `(T, Steps)`.
-/// Memory: its text.
-pub fn beside_steps(signature: &[u8]) -> Option<Vec<u8>>
-    ensures { result ≡ specs.beside_steps signature.now }
+/// The parts of a tuple, from the text between its `(` and `)`: what stands between the commas that are in no bracket.
+/// Steps: one for each byte.
+/// Memory: the text.
+pub fn parts(inner: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.split 0 0 [] inner.now }
 {
-    let after = match arrow(signature) {
-        Some(it) => it,
-        None => return None,
-    };
-    let at = skip(signature, after, Kind::Blank);
-    let written = &signature[at..];
-    if !begins(written, b"(") || written.len() < 9 {
-        return None;
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut part: Vec<u8> = Vec::new();
+    let mut depth: usize = 0;
+    let mut before: u8 = 0;
+    let mut i = 0;
+    while i < inner.len() {
+        let byte = inner[i];
+        if byte == b',' && depth == 0 {
+            out.push(part);
+            part = Vec::new();
+        } else {
+            if byte == b'(' || byte == b'<' || byte == b'[' {
+                depth += 1;
+            } else if byte == b')' || byte == b']' || byte == b'>' && before != b'-' {
+                depth = depth.saturating_sub(1);
+            }
+            part.push(byte);
+        }
+        before = byte;
+        i += 1;
     }
-    let end = written.len() - 8;
-    if !begins(&written[end..], b", Steps)") {
-        return None;
-    }
-    let mut inner = Vec::new();
-    append(&mut inner, &written[1..end]);
-    Some(inner)
+    out.push(part);
+    out
 }
 
-/// The code of a lazy answer of a result `(T, Steps)`, from the answer for `T`: nothing was counted.
+/// The code of a tuple from the code of each of its parts. An empty code is that of `()`.
+/// Steps: one for each byte.
 /// Memory: the code.
-pub fn with_steps(code: &[u8]) -> Vec<u8>
-    ensures { result ≡ specs.with_steps code.now }
+pub fn tupled(codes: &[Vec<u8>]) -> Vec<u8>
+    ensures { result ≡ specs.tupled codes.now }
 {
     let mut out = Vec::new();
-    out.push(40);
-    if code.len() == 0 {
-        append(&mut out, b"()");
-    } else {
-        append(&mut out, code);
+    out.push(b'(');
+    let mut i = 0;
+    while i < codes.len() {
+        if i > 0 {
+            append(&mut out, b", ");
+        }
+        if codes[i].len() == 0 {
+            append(&mut out, b"()");
+        } else {
+            append(&mut out, &codes[i]);
+        }
+        i += 1;
     }
-    append(&mut out, b", Steps::none())");
+    out.push(b')');
     out
 }
 

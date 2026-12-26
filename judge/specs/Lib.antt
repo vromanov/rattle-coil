@@ -440,20 +440,43 @@ passes_after (some rest) = mentions STEPS false rest
 abbrev pub passes_steps : List ℕ → Bool
 passes_steps signature = has LENT_STEPS signature || passes_after (arrow 0 signature)
 
--- `(T, Steps)`: the `T`.
-abbrev pub inner_of : List ℕ → Option (List ℕ)
-inner_of type = cond (not (begins PAREN type) || ltb (length type) 9) None
-  (cond (begins COMMA_STEPS (drop (length type - 8) type)) (Some (take (length type - 8 - 1) (drop 1 type))) None)
+-- ---- tuples
 
-abbrev pub beside_after : Option (List ℕ) → Option (List ℕ)
-beside_after none = None
-beside_after (some rest) = inner_of (skip text-Kind.Blank rest)
+-- Whether a byte opens a bracket: `(`, `<` or `[`.
+abbrev pub opens : ℕ → Bool
+opens x = eqb x 40 || eqb x 60 || eqb x 91
 
-abbrev pub beside_steps : List ℕ → Option (List ℕ)
-beside_steps signature = beside_after (arrow 0 signature)
+-- Whether it shuts one: `)`, `]`, or a `>` that no `-` stands before.
+abbrev pub shuts : ℕ → ℕ → Bool
+shuts before x = eqb x 41 || eqb x 93 || (eqb x 62 && not (eqb before 45))
 
-abbrev pub with_steps : List ℕ → List ℕ
-with_steps code = 40 ∷ (cond (eqb (length code) 0) UNIT code ++ STEPS_BEHIND)
+abbrev pub depth_behind : ℕ → ℕ → ℕ → ℕ
+depth_behind depth before x = cond (opens x) (depth + 1) (cond (shuts before x) (depth - 1) depth)
+
+-- The text between the commas that stand in no bracket. `part` is what was read since the last one.
+abbrev pub split : ℕ → ℕ → List ℕ → List ℕ → List (List ℕ)
+split depth before part [] = [ part ]
+split depth before part (x ∷ rest) =
+  cond (eqb x 44 && eqb depth 0) (part ∷ split depth x [] rest) (split (depth_behind depth before x) x (part ++ [ x ]) rest)
+
+-- The code of one part of a tuple: nothing is written `()`.
+abbrev pub piece : List ℕ → List ℕ
+piece code = cond (eqb (length code) 0) UNIT code
+
+abbrev pub listed_behind : List (List ℕ) → List ℕ
+listed_behind [] = []
+listed_behind (code ∷ rest) = 44 ∷ (32 ∷ (piece code ++ listed_behind rest))
+
+abbrev pub concat_first : List (List ℕ) → List ℕ
+concat_first [] = [ 41 ]
+concat_first (code ∷ rest) = piece code ++ (listed_behind rest ++ [ 41 ])
+
+abbrev pub tupled : List (List ℕ) → List ℕ
+tupled codes = 40 ∷ concat_first codes
+
+-- What is left to write of a tuple after `i` of its parts.
+abbrev pub tail_of : ℕ → List (List ℕ) → List ℕ
+tail_of i rest = cond (eqb i 0) (concat_first rest) (listed_behind rest ++ [ 41 ])
 
 -- ---- proof files
 

@@ -11,12 +11,12 @@ from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, re
   answers-list_misplaced-given, source-unchecked-given, source-unit_variants-given, source-variants_in-given, text-places-given,
   needless-names-given, needless-is_whole-given, needless-opened-given, needless-is_among-given, needless-within-given, needless-tried_answer-given, needless-is_least-given, needless-open_edge-given, needless-reach-given, needless-next_starts-given, needless-heads-given, needless-without-given,
   find-weight-given, find-has_word-given, find-shared-given, find-best-given, find-weakest-given, find-before-given,
-  find-least-given, find-shortlist-given, paths-named_folder-given, paths-resolve-given
+  find-least-given, find-shortlist-given, paths-named_folder-given, paths-resolve-given, source-parts-given, source-tupled-given
 from Rattle.judge.crate.proofs.Tomls use with_front
 from Rattle.judge.specs use names, is_whole, opened, within, tried_answer, is_least, closed, covers, grounded, unmarked, next_starts, heads, without_parts, any_has, is_named, only_named, same_lines, arrow, begins, by_other_code, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, in_proof, has, holes, joined,
   largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
   Reads, any_begins, ended_line, has_line, misplaced, spaced, time_limit, after_brace, unit_variants, variants_in
-from Rattle.judge.specs use halved, share, has_number, shared_of, best_of, weakest_of, before, least, picks, unset, shortlist
+from Rattle.judge.specs use split, tail_of, tupled, halved, share, has_number, shared_of, best_of, weakest_of, before, least, picks, unset, shortlist
 from Rattle.judge.specs use inked, other_at, one_folder, resolve, row_at
 from Rattle.judge.specs.Words use DIALECT
 from Rattle.judge.types use toml-Item
@@ -538,4 +538,18 @@ paths-resolve = record {
     (now.i ≤ length now.found.now) × (0 < length now.found.now)
     × (one_folder (other_at (row_at now.found.now 0) now.i (drop now.i now.found.now)) ≡ resolve now.found.now);
   loop-i-measure = λ now. length now.found - now.i;
+}
+
+abbrev pub source-parts {𝓁} : source-parts-given {𝓁, _}
+source-parts = record {
+  loop-i = λ now.
+    (now.i ≤ length now.inner.now) × (now.depth ≤ now.i)
+    × (now.out ++ split now.depth now.before now.part (drop now.i now.inner.now) ≡ split 0 0 [] now.inner.now);
+  loop-i-measure = λ now. length now.inner - now.i;
+}
+
+abbrev pub source-tupled {𝓁} : source-tupled-given {𝓁, _}
+source-tupled = record {
+  loop-i = λ now. (now.i ≤ length now.codes.now) × (now.out ++ tail_of now.i (drop now.i now.codes.now) ≡ tupled now.codes.now);
+  loop-i-measure = λ now. length now.codes - now.i;
 }
