@@ -105,6 +105,14 @@ def main() -> int:
         passes("`exe` of a program over both folders", "exe", str(one / "app" / "say"), str(scratch / "say.exe"))
         said = subprocess.run([str(scratch / "say.exe")], capture_output=True, encoding="utf-8").stdout
         check("the program answers", said.strip() == "2", repr(said))
+        deep = scratch / "two" / "deep" / "say.exe"
+        passes("`exe` makes the folders of its file", "exe", str(one / "app" / "say"), str(deep))
+        check("and the file is there", deep.is_file())
+        (scratch / "a-file").write_bytes(b"x")
+        under = scratch / "a-file" / "say.exe"
+        code, said = run("exe", str(one / "app" / "say"), str(under))
+        check("`exe` below a file is refused", code == 2 and "can't be made" in said, f"{code} {said[-400:]}")
+        check("and the file is as it was", (scratch / "a-file").read_bytes() == b"x")
 
         twice = apart("twice")
         add_line(twice / "app" / "crates.paths", "../base/../base")
