@@ -9,9 +9,9 @@ use crate::trial::{self, Run, conclude, no_answer, said_in, texts};
 use plan::Step;
 use std::time::Instant;
 
-/// How many copies are checked at once. Each takes about 1.5 GB, and all together have this much.
-const WORKERS: usize = 4;
-const MEMORY_BYTES: u64 = 16 << 30;
+/// How many copies are checked at once at most. Each takes about 1 GB, and all together have twice that for each.
+const MOST_AT_ONCE: usize = 12;
+const MEMORY_BYTES_EACH: u64 = 2 << 30;
 
 /// A copy of the library that is tried.
 pub struct Variant {
@@ -56,10 +56,11 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
     let Some(sandbox) = &run.sandbox else {
         return Err(String::from("there is no sandbox"));
     };
-    let job = sandbox.shared_job(MEMORY_BYTES)?;
+    let workers = sandbox.at_once(MOST_AT_ONCE)?.min(variants.len()).max(1);
+    let job = sandbox.shared_job(MEMORY_BYTES_EACH * workers.max(4) as u64)?;
     let mut said: Vec<Printed> =
         variants.iter().map(|_| Printed { said: String::new(), no_answer: None, millis: 0 }).collect();
-    let mut idle: Vec<usize> = (0..WORKERS).rev().collect();
+    let mut idle: Vec<usize> = (0..workers).rev().collect();
     let mut trying: Vec<Trying> = Vec::new();
     let mut next = 0;
     let mut done = 0;
@@ -115,6 +116,7 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
     }
     eprintln!();
     let megabytes = made.bytes as f64 / 1e6;
+    run.clock.say(&format!("  {} copies, {workers} at once", variants.len()));
     run.clock.say(&format!(
         "  the caches of the copies: {} second names, {} files copied, {megabytes:.0} MB", made.linked, made.copied
     ));
@@ -123,7 +125,7 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
         return Err(String::from("a copy changed the healthy library's cache of AnTT: there is no answer. Run it again"));
     }
     // The copies of the cache are of no use to another run, and a large library's takes 100 MB.
-    for worker in 0..WORKERS {
+    for worker in 0..workers {
         run.store.remove(&format!("{}/bug{worker}/{cache}", trial::parent(&run.store.stage)))?;
     }
     if let Some(sandbox) = &run.sandbox {

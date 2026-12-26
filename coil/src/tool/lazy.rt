@@ -304,6 +304,36 @@ fn functions(folder: &str) -> Vec<Function> {
     found
 }
 
+/// Where a function stands in a text of a source file.
+pub struct Body {
+    /// As the compiler names it in its goals.
+    pub name: String,
+    /// The line of its `fn`, from 0.
+    pub head: usize,
+    /// The lines of the braces around its body, if each stands so that lines can be put between them.
+    pub braces: Option<(usize, usize)>,
+}
+
+/// Every function of this text that has a body, or a line that ends it at once.
+pub fn bodies_of(file: &str, text: &str) -> Vec<Body> {
+    let module = module_of(file);
+    let code: Vec<&str> = text.lines().map(|line| without_comment(line).trim_end()).collect();
+    let bytes: Vec<Vec<u8>> = code.iter().map(|line| line.as_bytes().to_vec()).collect();
+    let mut found = Vec::new();
+    for at in 0..code.len() {
+        let Some((indent, short)) = head(code[at]) else {
+            continue;
+        };
+        let owner = if indent.is_empty() { Some(String::new()) } else { owner_of(&code, at) };
+        let Some(header) = header(&code, &bytes, at, indent.len()) else {
+            continue;
+        };
+        let name = format!("{module}{}{short}", owner.unwrap_or(String::new()));
+        found.push(Body { name, head: at, braces: header.braces });
+    }
+    found
+}
+
 /// The functions that were asked for: all, or each that a word names, in full or by the end of its name.
 fn chosen(folder: &str, asked: &[&str]) -> Vec<Function> {
     let all = functions(folder);

@@ -1,0 +1,321 @@
+//! Which planted bugs can share one run of the compiler, and what the output of such a run says of each of them.
+//! A caller never sees a body, so a bug inside one function's body opens goals of that function alone. An answer from a
+//! shared run is a refusal or nothing: whatever else comes out, the bug has to run alone.
+
+use crate::report::{self, Verdict};
+use crate::text::{append, begins, belongs, has, skip, Kind};
+
+/// The lines of a function in a source file, or of a definition of a proof file that answers its goals. Lines count
+/// from 1, as the compiler names them.
+#[derive(Drop)]
+pub struct Span {
+    pub file: Vec<u8>,
+    pub first: usize,
+    pub last: usize,
+    pub function: usize,
+}
+
+/// One error of an output: its lines, and the place that it names.
+#[derive(Drop)]
+pub struct Block {
+    pub first: usize,
+    pub end: usize,
+    /// It is about open goals or about a proof, and names a place.
+    pub is_placed: bool,
+    pub file: Vec<u8>,
+    pub line: usize,
+}
+
+/// How often this function owns one of the bugs before `end`.
+/// Steps: one for each of them.
+fn earlier(owners: &[Option<usize>], end: usize, function: usize) -> usize
+    requires { end ≤ length owners.now }
+    ensures { result ≡ specs.owned function (take end owners.now) }
+    ensures few { result ≤ end }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut found = 0;
+    let mut i = 0;
+    while i < end {
+        if let Some(other) = owners[i] {
+            if other == function {
+                found += 1;
+            }
+        }
+        i += 1;
+    }
+    found
+}
+
+/// The run of each bug. `owners` has for each bug the function whose body holds it, if it can share a run. Bugs with one
+/// number share a run: a function's bugs get the runs 0, 2, 4 and so on, and a bug without one gets a number of its own.
+/// Steps: one for each pair of bugs.
+pub fn rounds(owners: &[Option<usize>]) -> Vec<usize>
+    requires { length owners.now ≤ 1000000 }
+    ensures { result ≡ specs.rounds [] owners.now }
+{
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < owners.len() {
+        match owners[i] {
+            Some(function) => runs.push(2 * earlier(owners, i, function)),
+            None => runs.push(2 * i + 1),
+        }
+        i += 1;
+    }
+    runs
+}
+
+/// Whether the two texts are the same.
+pub fn same(one: &[u8], other: &[u8]) -> bool
+    ensures { result ≡ specs.same one.now other.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    one.len() == other.len() && begins(one, other)
+}
+
+/// The function whose lines hold this place. Where two do, the one that begins later stands inside the other.
+/// Steps: one look at each span.
+pub fn holder(spans: &[Span], file: &[u8], line: usize) -> Option<usize>
+    ensures { result ≡ specs.holder file.now line 0 None spans.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut found = None;
+    let mut begun = 0;
+    let mut i = 0;
+    while i < spans.len() {
+        let span = &spans[i];
+        if begun <= span.first && span.first <= line && line <= span.last && same(&span.file, file) {
+            found = Some(span.function);
+            begun = span.first;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// The function whose goals a definition of this name answers: that of the longest prefix that the name begins with.
+/// Steps: at most one look at each byte of each prefix.
+pub fn owner(name: &[u8], prefixes: &[Vec<u8>]) -> Option<usize>
+    ensures { result ≡ specs.owner name.now 0 0 None prefixes.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut found = None;
+    let mut longest = 0;
+    let mut i = 0;
+    while i < prefixes.len() {
+        if longest <= prefixes[i].len() && begins(name, &prefixes[i]) {
+            found = Some(i);
+            longest = prefixes[i].len();
+        }
+        i += 1;
+    }
+    found
+}
+
+/// The name that a line of a proof file defines, if it begins a definition. Else nothing.
+/// Memory: the name.
+pub fn defined(line: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.defined line.now }
+{
+    let mut at = 0;
+    if begins(line, b"pub ") {
+        at = 4;
+    }
+    if begins(&line[at..], b"abbrev ") {
+        at += 7;
+    }
+    let mut name = Vec::new();
+    let mut i = at;
+    while i < line.len() && belongs(line[i], Kind::Name) {
+        name.push(line[i]);
+        i += 1;
+    }
+    name
+}
+
+/// The number that the digits at `from` write, if it is at most a hundred million.
+/// Steps: one for each digit.
+fn number(text: &[u8], from: usize) -> usize
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.number 0 (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut value = 0;
+    let mut i = from;
+    while i < text.len() && 48 <= text[i] && text[i] <= 57 && value <= 100000000 {
+        value = value * 10 + (text[i] - 48) as usize;
+        i += 1;
+    }
+    value
+}
+
+/// The text from `from` up to the first `:`, or to the end without one.
+/// Memory: that text.
+fn up_to_colon(text: &[u8], from: usize) -> Vec<u8>
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.until_colon (drop from text.now) }
+{
+    let mut out = Vec::new();
+    let mut i = from;
+    while i < text.len() && text[i] != 58 {
+        out.push(text[i]);
+        i += 1;
+    }
+    out
+}
+
+/// The number behind the first `:` at or after `from`, or 0 without one.
+/// Steps: one for each byte.
+fn behind_colon(text: &[u8], from: usize) -> usize
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.behind_colon (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = from;
+    while i < text.len() {
+        if text[i] == 58 {
+            return number(text, i + 1);
+        }
+        i += 1;
+    }
+    0
+}
+
+/// The error that begins at `first`, as far as the next line that begins an error, a warning or the count of errors.
+/// Its place is that of its first `-->`. It is placed if it names one, says nothing of IO, and is about open goals or
+/// names a proof file.
+/// Steps: a few looks at each of its lines.
+/// Memory: the file's name.
+fn block(lines: &[Vec<u8>], first: usize) -> Block
+    requires { first < length lines.now }
+    ensures whole { result ≡ specs.block_at first (drop first lines.now) }
+    ensures begun { first < result.end }
+    ensures inside { result.end ≤ length lines.now }
+{
+    let mut file = Vec::new();
+    let mut line = 0;
+    let mut is_named = false;
+    let mut does_io = has(&lines[first], b"which may do any IO");
+    let mut i = first + 1;
+    while i < lines.len() {
+        let text = &lines[i];
+        if begins(text, b"error") || begins(text, b"found") || begins(text, b"warning") {
+            break;
+        }
+        if has(text, b"which may do any IO") {
+            does_io = true;
+        }
+        let start = skip(text, 0, Kind::Blank);
+        if !is_named && begins(&text[start..], b"--> ") {
+            file = up_to_colon(text, start + 4);
+            line = behind_colon(text, start + 4);
+            is_named = true;
+        }
+        i += 1;
+    }
+    let is_about = report::opens_goals(&lines[first]) || has(&file, b".antt");
+    let is_placed = is_named && !does_io && is_about;
+    Block { first, end: i, is_placed, file, line }
+}
+
+/// Every error of an output, in their order.
+/// Steps: a few looks at each line.
+/// Memory: a block for each error.
+pub fn blocks(lines: &[Vec<u8>]) -> Vec<Block>
+    ensures { result ≡ specs.blocks_of 0 lines.now }
+{
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if begins(&lines[i], b"error") {
+            let next = block(lines, i);
+            i = next.end;
+            found.push(next);
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// Whether `function` is one of the functions that the run has a bug in.
+fn is_member(members: &[usize], function: usize) -> bool
+    ensures { result ≡ specs.among function members.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i] == function {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether a shared run says nothing at all: an error without a place, such as a bug that doesn't compile, or an error
+/// in a function that the run has no bug in.
+/// Steps: one look at each span and member for each block.
+pub fn is_unclear(found: &[Block], spans: &[Span], members: &[usize]) -> bool
+    ensures { result ≡ specs.unclear spans.now members.now found.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < found.len() {
+        let one = &found[i];
+        if !one.is_placed {
+            return true;
+        }
+        if let Some(function) = holder(spans, &one.file, one.line) {
+            if !is_member(members, function) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the block's place is in this function.
+fn is_of(one: &Block, spans: &[Span], function: usize) -> bool
+    ensures { result ≡ specs.is_of spans.now function one.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    match holder(spans, &one.file, one.line) {
+        Some(found) => found == function,
+        None => false,
+    }
+}
+
+/// The lines of the errors whose place is in this function, in their order.
+/// Steps: one look at each span for each block, and one at each byte that is kept.
+/// Memory: the lines that are kept.
+pub fn lines_of(lines: &[Vec<u8>], found: &[Block], spans: &[Span], function: usize) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.lines_of lines.now spans.now function found.now }
+{
+    let mut own = Vec::new();
+    let mut i = 0;
+    while i < found.len() {
+        let one = &found[i];
+        if is_of(one, spans, function) {
+            let mut j = one.first;
+            while j < one.end && j < lines.len() {
+                let mut line = Vec::new();
+                append(&mut line, &lines[j]);
+                own.push(line);
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    own
+}
+
+/// Whether a verdict may be said of a bug that shared its run.
+pub fn is_said(verdict: Verdict) -> bool
+    ensures { result ≡ specs.is_said verdict }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    matches!(verdict, Verdict::Goal(_) | Verdict::Invariant(_) | Verdict::OtherCode)
+}

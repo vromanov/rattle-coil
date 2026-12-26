@@ -33,6 +33,7 @@ mod rules;
 mod sandbox;
 mod search;
 mod sha;
+mod share;
 mod store;
 mod tidy;
 mod tool;
@@ -44,7 +45,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again] [--alone]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -119,7 +120,7 @@ fn borrowed(words: &[String]) -> Vec<&str> {
 }
 
 fn is_flag(word: &str) -> bool {
-    word == "--full" || word == "--again"
+    word == "--full" || word == "--again" || word == "--alone"
 }
 
 fn has(words: &[String], flag: &str) -> bool {
@@ -203,7 +204,7 @@ fn main() -> ExitCode {
         [command, port, folder] if command == "authors" => return answered(lay::authors(port, folder)),
         [command, folder, rest @ ..] if command == "bugs" => {
             let asked: Vec<String> = rest.iter().filter(|word| !is_flag(word)).cloned().collect();
-            return answered(bugs::bugs(folder, &asked, has(rest, "--full"), has(rest, "--again")));
+            return answered(bugs::bugs(folder, &asked, has(rest, "--full"), has(rest, "--again"), has(rest, "--alone")));
         }
         [command, toolchain, prefix, threads, folders @ ..] if command == "plan" && !folders.is_empty() => {
             show_plan(toolchain, prefix, threads, folders, false)

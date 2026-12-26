@@ -4,13 +4,14 @@
 //! All that the tool decides: which lines it shows, which bugs are refused, what grows too fast, what `bugs.toml` says,
 //! what a contract says, which lazy answers a function gets and what becomes of them,
 //! what bounds its loops, what a verdict rests on, how a run ended, when a built script may run again, which
-//! bugs a stopped run has answered and which lines of a library go on a statement.
+//! bugs a stopped run has answered, which bugs can share a run and which lines of a library go on a statement.
 //! It reads no file and prints nothing.
 
 pub mod answers;
 pub mod cut;
 pub mod growth;
 pub mod find;
+pub mod group;
 pub mod needless;
 pub mod paths;
 pub mod report;

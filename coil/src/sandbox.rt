@@ -527,9 +527,35 @@ impl Sandbox {
         if at < handles.len() { Ok(at) } else { Err(failed("WaitForMultipleObjects")) }
     }
 
-    /// A job for programs that run at once: together they have the memory and the processors of one step.
+    /// How many copies of a library are checked at once: as many as there are processors and gigabytes of free memory,
+    /// one at least and `most` at most.
+    pub fn at_once(&self, most: usize) -> Result<usize, String> {
+        // MEMORYSTATUSEX: its size and the load, then the physical memory, all and free.
+        let mut status: [u64; 8] = [64, 0, 0, 0, 0, 0, 0, 0];
+        if call(self.api.kernel.get("GlobalMemoryStatusEx"), &[status.as_mut_ptr() as usize]) as u32 == 0 {
+            return Err(failed("GlobalMemoryStatusEx"));
+        }
+        // ALL_PROCESSOR_GROUPS
+        let processors = call(self.api.kernel.get("GetActiveProcessorCount"), &[0xffff]) as u32 as usize;
+        Ok(most.min(processors).min((status[2] >> 30) as usize).max(1))
+    }
+
+    /// A job for programs that run at once: together they have that much memory at most. They run on each processor,
+    /// below the normal priority, so that the user's own programs come first.
     pub fn shared_job(&self, memory: u64) -> Result<usize, String> {
-        new_job(&self.api, memory)
+        let job = new_job(&self.api, 0)?;
+        // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, with JOB_OBJECT_LIMIT_PRIORITY_CLASS, JOB_MEMORY and KILL_ON_JOB_CLOSE,
+        // and BELOW_NORMAL_PRIORITY_CLASS.
+        let mut limits: [u64; 18] = [0; 18];
+        limits[2] = 0x20 | 0x200 | 0x2000;
+        limits[7] = 0x4000;
+        limits[15] = memory;
+        if call(self.api.kernel.get("SetInformationJobObject"), &[job, 9, limits.as_ptr() as usize, 144]) as u32 == 0 {
+            let problem = failed("SetInformationJobObject");
+            close(&self.api, job);
+            return Err(problem);
+        }
+        Ok(job)
     }
 
     /// The most memory that the programs of the job had together, in bytes.

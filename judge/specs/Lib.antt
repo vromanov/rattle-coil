@@ -4,14 +4,14 @@ from Prim.Native.Nat use suc, zero, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌,
 from RattleGenerated.Prelude use
   Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
 from Rattle.judge.specs.Words use
-  ANALYZING, ANTT_PLACE, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
+  ANTT_FILE, PLACE_AT, ANALYZING, ANTT_PLACE, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
   FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, LOOP_GOAL, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
   ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, GOAL_END, FOUND_LINE, RULESET, MOD, USE, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
   CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
   CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
   STEPS_BEHIND, UNDROPPED, LET_MUT, CRATE_WORD, SELF_WORD, SUPER_WORD, CODE_SAME, SHOWN_SAME, CODE_LAYER_CALLS, SHOWN_LAYER_CALLS, CODE_LAYER, SHOWN_LAYER, CODE_DIFFERENT, SHOWN_DIFFERENT, LINUX_SAME, COMPARED, NONE_DIFFERENT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, TIME_PART, TIME_RAN, SECONDS, STOPPED, NO_ANSWER, BY_NAME, OLD_OF, NOT_IN, MORE_THAN_ONCE,
   DIALECT, ENUM_WORD, PUB_START, CLOSE_BRACE, ENDED_PART, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
-from Rattle.judge.types use answers-Found, growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, paths-Place, text-Kind, toml-Item, toml-Quoted, toml-Step
+from Rattle.judge.types use group-Block, group-Span, answers-Found, growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, paths-Place, text-Kind, toml-Item, toml-Quoted, toml-Step
 from native.List use drop, set, take
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -1160,3 +1160,140 @@ one_folder (some k) = paths-Place.Twice k
 abbrev pub resolve : List (List ℕ) → paths-Place
 resolve [] = paths-Place.Nowhere
 resolve (first ∷ rest) = one_folder (other_at first 1 rest)
+
+-- ---- bugs that share a run
+
+-- How many of the bugs belong to this function.
+abbrev pub owned : ℕ → List (Option ℕ) → ℕ
+owned f [] = 0
+owned f (some g ∷ rest) = cond (eqb g f) 1 0 + owned f rest
+owned f (none ∷ rest) = owned f rest
+
+-- The run of a bug, after those before it: a function's bugs get 0, 2, 4 and so on, one without a function an odd one.
+abbrev pub run_of : List (Option ℕ) → Option ℕ → ℕ
+run_of earlier (some f) = 2 * owned f earlier
+run_of earlier none = 2 * length earlier + 1
+
+abbrev pub rounds : List (Option ℕ) → List (Option ℕ) → List ℕ
+rounds earlier [] = []
+rounds earlier (owner ∷ rest) = run_of earlier owner ∷ rounds (earlier ++ [ owner ]) rest
+
+abbrev pub same : List ℕ → List ℕ → Bool
+same one other = cond (eqb (length one) (length other)) (begins other one) false
+
+-- The function of the span that holds the place and begins last.
+abbrev pub holder : List ℕ → ℕ → ℕ → Option ℕ → List group-Span → Option ℕ
+holder file line begun found [] = found
+holder file line begun found (span ∷ rest) =
+  cond (leb begun span.first && leb span.first line && leb line span.last && same span.file file)
+    (holder file line span.first (some span.function) rest)
+    (holder file line begun found rest)
+
+-- The last of the longest prefixes that the name begins with.
+abbrev pub owner : List ℕ → ℕ → ℕ → Option ℕ → List (List ℕ) → Option ℕ
+owner name longest i found [] = found
+owner name longest i found (prefix ∷ rest) =
+  cond (leb longest (length prefix) && begins prefix name)
+    (owner name (length prefix) (suc i) (some i) rest)
+    (owner name longest (suc i) found rest)
+
+-- The bytes of this kind at the start.
+abbrev pub front_of : text-Kind → List ℕ → List ℕ
+front_of kind [] = []
+front_of kind (x ∷ rest) = cond (belongs kind x) (x ∷ front_of kind rest) []
+
+abbrev pub after_word : List ℕ → List ℕ → List ℕ
+after_word word line = cond (begins word line) (drop (length word) line) line
+
+abbrev pub defined : List ℕ → List ℕ
+defined line = front_of text-Kind.Name (after_word ABBREV (after_word PUB line))
+
+abbrev pub number : ℕ → List ℕ → ℕ
+number value [] = value
+number value (x ∷ rest) =
+  cond (leb 48 x && leb x 57 && leb value 100000000) (number (value * 10 + (x - 48)) rest) value
+
+abbrev pub until_colon : List ℕ → List ℕ
+until_colon [] = []
+until_colon (x ∷ rest) = cond (eqb x 58) [] (x ∷ until_colon rest)
+
+abbrev pub behind_colon : List ℕ → ℕ
+behind_colon [] = 0
+behind_colon (x ∷ rest) = cond (eqb x 58) (number 0 rest) (behind_colon rest)
+
+-- A line that ends the error before it.
+abbrev pub ends_error : List ℕ → Bool
+ends_error line = begins ERROR line || begins FOUND line || begins WARNING line
+
+-- The lines of an error behind its first.
+abbrev pub error_rest : List (List ℕ) → List (List ℕ)
+error_rest [] = []
+error_rest (line ∷ rest) = cond (ends_error line) [] (line ∷ error_rest rest)
+
+abbrev pub names_place : List ℕ → Bool
+names_place line = begins PLACE_AT (skip text-Kind.Blank line)
+
+-- The text behind the first `-->`, empty if no line has one.
+abbrev pub place_in : List (List ℕ) → List ℕ
+place_in [] = []
+place_in (line ∷ rest) = cond (names_place line) (drop 4 (skip text-Kind.Blank line)) (place_in rest)
+
+abbrev pub has_place : List (List ℕ) → Bool
+has_place [] = false
+has_place (line ∷ rest) = names_place line || has_place rest
+
+-- The error whose first line is `head`, as line `first` of the output, with the lines `rest` behind it.
+abbrev pub block_of : ℕ → List ℕ → List (List ℕ) → group-Block
+block_of first head rest = record {
+  first = first;
+  end = suc first + length (error_rest rest);
+  is_placed = has_place (error_rest rest) && not (any_has ANY_IO (head ∷ error_rest rest))
+    && (opens_goals head || has ANTT_FILE (until_colon (place_in (error_rest rest))));
+  file = until_colon (place_in (error_rest rest));
+  line = behind_colon (place_in (error_rest rest));
+}
+
+-- The error that begins at the first of these lines, which is line `first` of the output.
+abbrev pub block_at : ℕ → List (List ℕ) → group-Block
+block_at first [] = block_of first [] []
+block_at first (head ∷ rest) = block_of first head rest
+
+abbrev pub blocks_of : ℕ → List (List ℕ) → List group-Block
+blocks_of i [] = []
+blocks_of i (line ∷ rest) = cond (begins ERROR line) (block_of i line rest ∷ blocks_of (suc i) rest) (blocks_of (suc i) rest)
+
+abbrev pub among : ℕ → List ℕ → Bool
+among f [] = false
+among f (member ∷ rest) = eqb member f || among f rest
+
+-- An error in a function that the run has no bug in.
+abbrev pub is_stranger : List ℕ → Option ℕ → Bool
+is_stranger members (some f) = not (among f members)
+is_stranger members none = false
+
+abbrev pub unclear : List group-Span → List ℕ → List group-Block → Bool
+unclear spans members [] = false
+unclear spans members (one ∷ rest) =
+  not one.is_placed || (is_stranger members (holder one.file one.line 0 none spans) || unclear spans members rest)
+
+abbrev pub is_this : ℕ → Option ℕ → Bool
+is_this f (some g) = eqb g f
+is_this f none = false
+
+abbrev pub is_of : List group-Span → ℕ → group-Block → Bool
+is_of spans f one = is_this f (holder one.file one.line 0 none spans)
+
+abbrev pub lines_of : List (List ℕ) → List group-Span → ℕ → List group-Block → List (List ℕ)
+lines_of lines spans f [] = []
+lines_of lines spans f (one ∷ rest) =
+  cond (is_of spans f one) (take (one.end - one.first) (drop one.first lines)) [] ++ lines_of lines spans f rest
+
+abbrev pub is_said : report-Verdict → Bool
+is_said (report-Verdict.Goal i) = true
+is_said (report-Verdict.Invariant i) = true
+is_said report-Verdict.OtherCode = true
+is_said report-Verdict.DoesIo = false
+is_said report-Verdict.Missed = false
+is_said (report-Verdict.Broken i) = false
+is_said report-Verdict.Unknown = false
+

@@ -11,20 +11,20 @@ from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, re
   answers-list_misplaced-given, source-unchecked-given, source-unit_variants-given, source-variants_in-given, text-places-given,
   needless-names-given, needless-is_whole-given, needless-opened-given, needless-is_among-given, needless-within-given, needless-tried_answer-given, needless-is_least-given, needless-open_edge-given, needless-reach-given, needless-next_starts-given, needless-heads-given, needless-without-given,
   find-weight-given, find-has_word-given, find-shared-given, find-best-given, find-weakest-given, find-before-given,
-  find-least-given, find-shortlist-given, paths-named_folder-given, paths-resolve-given, source-parts-given, source-tupled-given
+  find-least-given, find-shortlist-given, group-earlier-given, group-rounds-given, group-holder-given, group-owner-given, group-number-given, group-up_to_colon-given, group-behind_colon-given, group-defined-given, group-block-given, group-blocks-given, group-is_member-given, group-is_unclear-given, group-lines_of-given, paths-named_folder-given, paths-resolve-given, source-parts-given, source-tupled-given
 from Rattle.judge.crate.proofs.Tomls use with_front
-from Rattle.judge.specs use names, is_whole, opened, within, tried_answer, is_least, closed, covers, grounded, unmarked, next_starts, heads, without_parts, any_has, is_named, only_named, same_lines, arrow, begins, by_proof_only, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, first_promise, in_proof, has, holes, joined,
+from Rattle.judge.specs use owned, rounds, holder, owner, number, behind_colon, front_of, error_rest, has_place, place_in, until_colon, blocks_of, among, unclear, lines_of, names, is_whole, opened, within, tried_answer, is_least, closed, covers, grounded, unmarked, next_starts, heads, without_parts, any_has, is_named, only_named, same_lines, arrow, begins, by_proof_only, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, first_promise, in_proof, has, holes, joined,
   largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
   Reads, any_begins, ended_line, has_line, misplaced, spaced, time_limit, after_brace, unit_variants, variants_in
 from Rattle.judge.specs use split, tail_of, tupled, halved, share, has_number, shared_of, best_of, weakest_of, before, least, picks, unset, shortlist
 from Rattle.judge.specs use inked, other_at, one_folder, resolve, row_at
-from Rattle.judge.specs.Words use DIALECT
-from Rattle.judge.types use toml-Item
-from native.List use drop, get_elem?, length, take
+from Rattle.judge.specs.Words use ANY_IO, DIALECT
+from Rattle.judge.types use text-Kind, toml-Item
+from native.List use drop, get_elem?, get_or, length, take
 from native.Bool use ltb
 from RattleGenerated.Prelude use eqb
 from std.Bool use cond, false, true, ◌||◌
-from std.List use List, [], ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ◌≡◌
 
@@ -553,4 +553,130 @@ abbrev pub source-tupled {𝓁} : source-tupled-given {𝓁, _}
 source-tupled = record {
   loop-i = λ now. (now.i ≤ length now.codes.now) × (now.out ++ tail_of now.i (drop now.i now.codes.now) ≡ tupled now.codes.now);
   loop-i-measure = λ now. length now.codes - now.i;
+}
+
+-- ---- bugs that share a run
+
+abbrev pub group-earlier {𝓁} : group-earlier-given {𝓁, _}
+group-earlier = record {
+  loop-i = λ now.
+    (now.i ≤ now.end) × (now.found ≤ now.i)
+    × (now.found + owned now.function (take (now.end - now.i) (drop now.i now.owners.now))
+      ≡ owned now.function (take now.end now.owners.now));
+  loop-i-measure = λ now. now.end - now.i;
+}
+
+abbrev pub group-rounds {𝓁} : group-rounds-given {𝓁, _}
+group-rounds = record {
+  loop-i = λ now.
+    (now.i ≤ length now.owners.now)
+    × (now.runs ++ rounds (take now.i now.owners.now) (drop now.i now.owners.now) ≡ rounds [] now.owners.now);
+  loop-i-measure = λ now. length now.owners - now.i;
+}
+
+abbrev pub group-holder {𝓁} : group-holder-given {𝓁, _}
+group-holder = record {
+  loop-i = λ now.
+    (now.i ≤ length now.spans.now)
+    × (holder now.file.now now.line now.begun now.found (drop now.i now.spans.now)
+      ≡ holder now.file.now now.line 0 none now.spans.now);
+  loop-i-measure = λ now. length now.spans - now.i;
+}
+
+abbrev pub group-owner {𝓁} : group-owner-given {𝓁, _}
+group-owner = record {
+  loop-i = λ now.
+    (now.i ≤ length now.prefixes.now)
+    × (owner now.name.now now.longest now.i now.found (drop now.i now.prefixes.now)
+      ≡ owner now.name.now 0 0 none now.prefixes.now);
+  loop-i-measure = λ now. length now.prefixes - now.i;
+}
+
+abbrev pub group-number {𝓁} : group-number-given {𝓁, _}
+group-number = record {
+  loop-i = λ now.
+    (now.from ≤ now.i) × (now.i ≤ length now.text.now)
+    × (number now.value (drop now.i now.text.now) ≡ number 0 (drop now.from now.text.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub group-up_to_colon {𝓁} : group-up_to_colon-given {𝓁, _}
+group-up_to_colon = record {
+  loop-i = λ now.
+    (now.from ≤ now.i) × (now.i ≤ length now.text.now)
+    × (now.out ++ until_colon (drop now.i now.text.now) ≡ until_colon (drop now.from now.text.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub group-behind_colon {𝓁} : group-behind_colon-given {𝓁, _}
+group-behind_colon = record {
+  loop-i = λ now.
+    (now.from ≤ now.i) × (now.i ≤ length now.text.now)
+    × (behind_colon (drop now.i now.text.now) ≡ behind_colon (drop now.from now.text.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub group-block {𝓁} : group-block-given {𝓁, _}
+group-block = record {
+  loop-i = λ now.
+    let all = error_rest (drop (suc now.first) now.lines.now) in
+    let rest = error_rest (drop now.i now.lines.now) in
+    (now.first < now.i) × (now.i ≤ length now.lines.now)
+    × (now.i + length rest ≡ suc now.first + length all)
+    × (now.does_io || any_has ANY_IO rest
+      ≡ any_has ANY_IO (take 1 (drop now.first now.lines.now) ++ all))
+    × (now.is_named || has_place rest ≡ has_place all)
+    × (cond now.is_named now.file (until_colon (place_in rest)) ≡ until_colon (place_in all))
+    × (cond now.is_named now.line (behind_colon (place_in rest)) ≡ behind_colon (place_in all))
+    × (now.is_named ≡ false → (now.file ≡ []) × (now.line ≡ 0));
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub group-blocks {𝓁} : group-blocks-given {𝓁, _}
+group-blocks = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (now.found ++ blocks_of now.i (drop now.i now.lines.now) ≡ blocks_of 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub group-is_member {𝓁} : group-is_member-given {𝓁, _}
+group-is_member = record {
+  loop-i = λ now.
+    (now.i ≤ length now.members.now)
+    × (among now.function (drop now.i now.members.now) ≡ among now.function now.members.now);
+  loop-i-measure = λ now. length now.members - now.i;
+}
+
+abbrev pub group-is_unclear {𝓁} : group-is_unclear-given {𝓁, _}
+group-is_unclear = record {
+  loop-i = λ now.
+    (now.i ≤ length now.found.now)
+    × (unclear now.spans.now now.members.now (drop now.i now.found.now)
+      ≡ unclear now.spans.now now.members.now now.found.now);
+  loop-i-measure = λ now. length now.found - now.i;
+}
+
+abbrev pub group-lines_of {𝓁} : group-lines_of-given {𝓁, _}
+group-lines_of = record {
+  loop-i = λ now.
+    (now.i ≤ length now.found.now)
+    × (now.own ++ lines_of now.lines.now now.spans.now now.function (drop now.i now.found.now)
+      ≡ lines_of now.lines.now now.spans.now now.function now.found.now);
+  loop-i-measure = λ now. length now.found - now.i;
+  loop-j = λ now.
+    (now.one.now.first ≤ now.j)
+    × (now.own ++ (take (now.one.now.end - now.j) (drop now.j now.lines.now)
+        ++ lines_of now.lines.now now.spans.now now.function (drop (suc now.i) now.found.now))
+      ≡ lines_of now.lines.now now.spans.now now.function now.found.now);
+  loop-j-measure = λ now. length now.lines - now.j;
+}
+
+abbrev pub group-defined {𝓁} : group-defined-given {𝓁, _}
+group-defined = record {
+  loop-i = λ now.
+    (now.i ≤ length now.line.now)
+    × (now.name ++ front_of text-Kind.Name (drop now.i now.line.now)
+      ≡ front_of text-Kind.Name (drop now.at now.line.now));
+  loop-i-measure = λ now. length now.line - now.i;
 }

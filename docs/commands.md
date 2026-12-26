@@ -11,7 +11,7 @@ below the current one, such as `lines`. The crates that they depend on are found
 | `coil new FOLDER` | makes a crate that passes, to replace, with the crate `steps` beside it |
 | `coil trial FOLDER [--full]` | shows the open goals of one crate. `--full` shows what is known at each |
 | `coil build FOLDER [--full] [--again]` | gives the verdict: proves the crate and all below it |
-| `coil bugs FOLDER [NAME...] [--full] [--again]` | says which planted bugs of `bugs.toml` are refused |
+| `coil bugs FOLDER [NAME...] [--full] [--again] [--alone]` | says which planted bugs of `bugs.toml` are refused |
 | `coil all FOLDER... [--full] [--again]` | `build` and `bugs` of each crate in the folders, and one summary |
 
 ```
@@ -36,7 +36,12 @@ bugs: 2 of 2 as wanted, 0 of them known before
 - A program that calls foreign code is built with its C stand-in and run, and gets no verdict, see
   [programs](#programs).
 - `bugs` ends with 0 if each bug is refused. It checks the healthy crate first, and stops if that one doesn't pass.
-  Four bugs run at a time, on eight processors and with 16 GB together. Your files don't change.
+  Your files don't change.
+- Bugs inside the bodies of different functions share one run: a caller never sees a body. A bug is said to be refused
+  from a shared run only if an error stands in its own function. Else it runs again alone. `--alone` gives each bug a
+  run of its own.
+- Up to 12 runs go at once, one for each processor and each gigabyte of free memory, below the normal priority. That
+  holds for `needless`, `find` and `lazy` too.
 
 ## Looking for gaps
 

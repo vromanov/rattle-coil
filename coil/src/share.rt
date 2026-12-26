@@ -1,0 +1,165 @@
+//! Which bugs of a library share a run of `bugs`, and what such a run says of each. A bug shares a run only if its `old`
+//! lies inside the body of one function, one bug for each function. What decides is in `judge::group`. Nothing here is
+//! promised.
+
+use crate::tool::lazy::bodies_of;
+use judge::group::{self, Span};
+use judge::report;
+
+/// A file of the library, by its path in the library's folder, such as `src/lib.rt`.
+#[derive(Drop)]
+pub struct File {
+    pub path: String,
+    pub text: Vec<u8>,
+}
+
+/// A bug, as far as sharing a run goes.
+pub struct Change<'a> {
+    pub file: &'a str,
+    pub old: &'a [u8],
+    pub new: &'a [u8],
+}
+
+/// The lines of the bytes `from..to`, from 0.
+fn lines_at(text: &[u8], from: usize, to: usize) -> (usize, usize) {
+    let count = |end: usize| text[..end].iter().filter(|&&byte| byte == b'\n').count();
+    (count(from), count(to.saturating_sub(1).max(from)))
+}
+
+/// The names of the functions that a specification or a proof reads from the program itself: those that it imports
+/// from a module of the crate that isn't made by the compiler.
+fn read_by_specs(files: &[File]) -> Vec<String> {
+    let made = ["proofs", "needs", "types", "given", "contracts", "goals"];
+    let mut names = Vec::new();
+    for file in files.iter().filter(|file| file.path.ends_with(".antt")) {
+        let text = String::from_utf8_lossy(&file.text);
+        let mut inside = false;
+        for line in text.lines() {
+            // An import goes on over the lines that are indented.
+            inside = inside && line.starts_with(' ');
+            let mut listed = if inside { line } else { "" };
+            if let Some(rest) = line.strip_prefix("from ").or_else(|| line.strip_prefix("pub from ")) {
+                if let Some((module, names_of_it)) = rest.split_once(" use") {
+                    let part = module.split_once(".crate.").map(|(_, part)| part.split('.').next().unwrap_or(""));
+                    if part.is_some_and(|part| !made.contains(&part)) {
+                        inside = true;
+                        listed = names_of_it;
+                    }
+                }
+            }
+            names.extend(listed.split(',').map(|name| String::from(name.trim())).filter(|name| !name.is_empty()));
+        }
+    }
+    names
+}
+
+/// The functions of the library, and the one that each bug can share a run as.
+#[derive(Drop)]
+pub struct Sharing {
+    /// The functions by their names in goals. A function's number is its place here.
+    names: Vec<String>,
+    /// The spans of the definitions of the proof files, which no bug changes.
+    proofs: Vec<Span>,
+    /// The folder of the library as the compiler names it, such as `crates/layout/`.
+    folder: String,
+    /// The function of each bug that can share a run.
+    pub owners: Vec<Option<usize>>,
+}
+
+impl Sharing {
+    pub fn of(name: &str, files: &[File], changes: &[Change]) -> Sharing {
+        let folder = format!("crates/{name}/");
+        let read = read_by_specs(files);
+        let mut names: Vec<String> = Vec::new();
+        // Each function with a body, its file, and whether a bug inside it can share a run.
+        let mut bodies = Vec::new();
+        for file in files.iter().filter(|file| file.path.ends_with(".rt")) {
+            let text = String::from_utf8_lossy(&file.text);
+            let lines: Vec<&str> = text.lines().collect();
+            let has_macros = text.contains("macro_rules");
+            for body in bodies_of(&file.path, &text) {
+                let short = body.name.rsplit('-').next().unwrap_or("");
+                let is_const = lines.get(body.head).is_some_and(|line| line.contains("const fn "));
+                let is_read = read.iter().any(|read| read == short || *read == body.name);
+                let is_twice = names.contains(&body.name);
+                let can_share = !has_macros && !is_const && !is_read && !is_twice;
+                bodies.push((file.path.clone(), body.braces, names.len(), can_share));
+                names.push(body.name);
+            }
+        }
+        // A name that stands twice has no bug share a run: a proof's error couldn't be told apart.
+        let twice: Vec<usize> = (0..names.len())
+            .filter(|&at| names.iter().enumerate().any(|(other, name)| other != at && *name == names[at]))
+            .collect();
+        let owners = changes.iter().map(|change| {
+            let file = files.iter().find(|file| file.path == change.file)?;
+            let from = file.text.windows(change.old.len().max(1)).position(|window| window == change.old)?;
+            let (first, last) = lines_at(&file.text, from, from + change.old.len());
+            let mut around = bodies.iter().filter(|(path, braces, _, _)| {
+                path == change.file && braces.is_some_and(|(open, close)| open < first && last < close)
+            });
+            let (_, _, function, can_share) = around.next()?;
+            (around.next().is_none() && *can_share && !twice.contains(function)).then_some(*function)
+        }).collect();
+        let prefixes: Vec<Vec<u8>> = names.iter().map(|name| format!("{name}-").into_bytes()).collect();
+        let mut proofs = Vec::new();
+        for file in files.iter().filter(|file| file.path.starts_with("proofs/") && file.path.ends_with(".antt")) {
+            let lines: Vec<&[u8]> = file.text.split(|&byte| byte == b'\n').collect();
+            // A definition ends before the next line that begins at the left edge and is no comment.
+            let begins_one = |line: &[u8]| {
+                !line.is_empty() && !line.starts_with(b" ") && !line.starts_with(b"--") && line != b"\r"
+            };
+            let starts: Vec<usize> = (0..lines.len()).filter(|&at| begins_one(lines[at])).collect();
+            for (at, &start) in starts.iter().enumerate() {
+                let mut defined = group::defined(lines[start]);
+                if defined.is_empty() {
+                    continue;
+                }
+                defined.push(b'-');
+                if let Some(function) = group::owner(&defined, &prefixes) {
+                    let next = starts.get(at + 1).copied().unwrap_or(lines.len());
+                    let file = format!("{folder}{}", file.path).into_bytes();
+                    proofs.push(Span { file, first: start + 1, last: next, function });
+                }
+            }
+        }
+        Sharing { names, proofs, folder, owners }
+    }
+
+    /// The lines of each function of the source as it is in a run, with that run's changes.
+    fn spans(&self, sources: &[File]) -> Vec<Span> {
+        let mut spans: Vec<Span> = self.proofs.iter()
+            .map(|span| Span { file: span.file.clone(), first: span.first, last: span.last, function: span.function })
+            .collect();
+        for file in sources.iter().filter(|file| file.path.ends_with(".rt")) {
+            for body in bodies_of(&file.path, &String::from_utf8_lossy(&file.text)) {
+                // A function that the changes brought is no bug's.
+                let function = self.names.iter().position(|name| *name == body.name).unwrap_or(self.names.len());
+                let last = body.braces.map_or(body.head, |(_, close)| close);
+                let path = format!("{}{}", self.folder, file.path).into_bytes();
+                spans.push(Span { file: path, first: body.head + 1, last: last + 1, function });
+            }
+        }
+        spans
+    }
+
+    /// What a run with the bugs `members` says of each of them: the lines of the errors of its function, if they refuse
+    /// it. Nothing, if the bug has to run again. `None`, if the whole run says nothing.
+    /// `sources` are the source files as the run had them, and `changed` each bug's file.
+    pub fn said(&self, output: &str, sources: &[File], members: &[usize], changed: &[&str]) -> Option<Vec<Option<String>>> {
+        let lines: Vec<Vec<u8>> = output.lines().map(|line| line.as_bytes().to_vec()).collect();
+        let spans = self.spans(sources);
+        let blocks = group::blocks(&lines);
+        let functions: Vec<usize> = members.iter().filter_map(|&bug| self.owners[bug]).collect();
+        if group::is_unclear(&blocks, &spans, &functions) {
+            return None;
+        }
+        Some(members.iter().zip(changed).map(|(&bug, file)| {
+            let own = group::lines_of(&lines, &blocks, &spans, self.owners[bug]?);
+            if own.is_empty() || !group::is_said(report::verdict(&own, file.as_bytes())) {
+                return None;
+            }
+            Some(own.iter().map(|line| format!("{}\n", String::from_utf8_lossy(line))).collect())
+        }).collect())
+    }
+}

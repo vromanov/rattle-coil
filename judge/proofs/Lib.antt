@@ -11,7 +11,7 @@ pub mod Texts
 pub mod Tomls
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
 from Rattle.judge.crate.proofs.Texts use begins_fits, has_next, nothing_left, places_next, something_left, too_long
 from Rattle.judge.crate.proofs.Reports use no_error_lost, other_count, other_length
 from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal, source-says_of-loop-i-preserved-goal, report-verdict-returns-in-Some-clause-only_said-goal,
@@ -38,6 +38,10 @@ from Rattle.judge.crate.proofs.Reports use promise_is_goal
 from Rattle.judge.types use text-Kind, toml-Item
 from native.List use drop_of_length-le, length-set, set, drop, drop-drop, drop-length, drop-take, get_elem?, length, length-drop, take, elements, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from Rattle.judge.crate.needs use group-rounds-loop-i-preserved-goal, group-defined-returns-goal, group-blocks-loop-i-preserved-goal, group-lines_of-loop-j-preserved-goal, group-lines_of-loop-i-preserved-goal, group-block-returns-clause-whole-goal
+from RattleGenerated.Prelude use not, ◌&&◌
+from Rattle.judge.specs use front_of, defined, after_word, error_rest, ends_error, block_of, block_at, blocks_of, lines_of, opens_goals, has
+from Rattle.judge.specs.Words use ABBREV, PUB, ANTT_FILE
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, drop-drop, lengths, drop_next, too_long, begins_fits, nothing_left, something_left)
 
@@ -510,3 +514,147 @@ report-verdict-returns-in-Some-clause-only_said known = λ refused.
   let named = sym known.survey-seen.ensures.promise ∙ known.in-Some.is in
   grind (default_tactic, known.survey-seen.ensures.goal, promise_is_goal 0 known.in-Some.field-0 known.args.lines.now named)
 
+
+-- ---- bugs that share a run
+
+pub group-rounds-loop-i-preserved {𝓁} : group-rounds-loop-i-preserved-goal {𝓁}
+group-rounds-loop-i-preserved known =
+  let owners = known.args.owners.now in
+  let i = known.loop-i.i in
+  let split = drop_next owners i known.element-owners.is in
+  let taken = take_next owners i known.element-owners.is in
+  elim known.match-owners.branch [
+    | inl way ↦ grind (default_tactic, split, taken, elements, way.earlier.ensures.value, way.push.ensures.value,
+        way.runs-is, known.i.is, known.loop-i-test.is, known.len.ensures.value, known.loop-i.invariant)
+    | inr way ↦ grind (default_tactic, split, taken, elements, way.in-None.is, way.push-in-None.ensures.value,
+        way.runs-is, known.i.is, known.loop-i-test.is, known.len.ensures.value, known.loop-i.invariant)
+    ]
+
+pub group-defined-returns {𝓁} : group-defined-returns-goal {𝓁}
+group-defined-returns known =
+  let line = known.args.line.now in
+  let i = known.loop-i.i in
+  let done : front_of text-Kind.Name (drop i line) ≡ [] = elim known.not-then-i-len.branch [
+      | inl way ↦ grind (default_tactic, front_of, drop_of_length-le, way.if-i-len.is, known.len.ensures.value)
+      | inr way ↦ grind (default_tactic, front_of, drop_next line i way.element-line.is, way.belongs.ensures.value,
+          way.if-belongs.is)
+    ] in
+  let at = known.if-begins-2.at in
+  let first : drop known.if-begins.at line ≡ after_word PUB line = elim known.if-begins.branch [
+      | inl way ↦ grind (default_tactic, after_word, way.if-begins.is, way.at-is, known.begins.ensures.value)
+      | inr way ↦ grind (default_tactic, after_word, way.if-begins.is, way.at-is, known.begins.ensures.value)
+    ] in
+  let second : drop at line ≡ after_word ABBREV (drop known.if-begins.at line) = elim known.if-begins-2.branch [
+      | inl way ↦ grind (default_tactic, after_word, way.if-begins-2.is, way.at-is, way.at.is,
+          known.begins-2.ensures.value, known.index.ensures.value)
+      | inr way ↦ grind (default_tactic, after_word, way.if-begins-2.is, way.at-is, known.begins-2.ensures.value,
+          known.index.ensures.value)
+    ] in
+  grind (default_tactic, defined, done, first, second, known.loop-i.invariant)
+
+-- An error's own lines begin no other error.
+pub skipped : (i : ℕ) (rest : List (List ℕ))
+  → blocks_of i rest ≡ blocks_of (i + length (error_rest rest)) (drop (length (error_rest rest)) rest)
+skipped i [] = grind (blocks_of, error_rest)
+skipped i (line ∷ rest) =
+  let cases : (ends_error line ≡ true) ⊎ (ends_error line ≡ false) = grind_qf in
+  elim cases [
+    | inl ends ↦ grind (error_rest, ends)
+    | inr goes_on ↦
+        let one : blocks_of i (line ∷ rest) ≡ blocks_of (suc i) rest = grind (blocks_of, ends_error, goes_on) in
+        let two : error_rest (line ∷ rest) ≡ line ∷ error_rest rest = grind (error_rest, goes_on) in
+        grind (one, skipped (suc i) rest, two, drop)
+    ]
+
+pub group-blocks-loop-i-preserved {𝓁} : group-blocks-loop-i-preserved-goal {𝓁}
+group-blocks-loop-i-preserved known =
+  let lines = known.args.lines.now in
+  let i = known.loop-i.i in
+  let split = drop_next lines i known.element-lines.is in
+  elim known.if-begins.branch [
+    | inl way ↦ grind (default_tactic, split, blocks_of, block_at, block_of, skipped (suc i) (drop (suc i) lines),
+        way.block-next.ensures.whole, way.block-next.ensures.begun, way.block-next.ensures.inside, way.if-begins.is,
+        known.begins.ensures.value, known.deref.ensures.value, way.push.ensures.value, way.found-is, way.i-is,
+        known.loop-i.invariant, elements)
+    | inr way ↦ grind (default_tactic, split, blocks_of, way.if-begins.is, known.begins.ensures.value,
+        known.deref.ensures.value, way.found-is, way.i-is, way.i.is, known.loop-i-test.is, known.len.ensures.value,
+        known.loop-i.invariant, elements)
+    ]
+
+pub group-lines_of-loop-j-preserved {𝓁} : group-lines_of-loop-j-preserved-goal {𝓁}
+group-lines_of-loop-j-preserved known =
+  let lines = known.args.lines.now in
+  let j = known.loop-j.j in
+  let split = drop_next lines j known.element-lines.is in
+  let size : known.element-found.value.end - j ≡ suc (known.element-found.value.end - (j + 1)) =
+    omega (known.if-j-end.is) in
+  grind (default_tactic, split, size, take, elements, known.deref.ensures.value, known.new-line.ensures.value,
+    known.append.ensures.value, known.push.ensures.value, known.j.is, known.loop-j.invariant)
+
+pub group-lines_of-loop-i-preserved {𝓁} : group-lines_of-loop-i-preserved-goal {𝓁}
+group-lines_of-loop-i-preserved known =
+  let lines = known.args.lines.now in
+  let split = drop_next known.args.found.now known.loop-i.i known.element-found.is in
+  elim known.if-is_of.branch [
+    | inl way ↦
+        let done : take (known.element-found.value.end - way.loop-j.j) (drop way.loop-j.j lines) ≡ [] =
+          elim way.not-then-j-end.branch [
+            | inl ended ↦
+                let none : known.element-found.value.end - way.loop-j.j ≡ 0 = omega (ended.if-j-end.is) in
+                grind (none, take)
+            | inr short ↦ grind (default_tactic, drop_of_length-le, take, short.if-j-len.is,
+                short.len-then-j-end.ensures.value)
+          ] in
+        grind (default_tactic, split, lines_of, done, way.loop-j.invariant, way.own-is, way.if-is_of.is,
+          known.is_of.ensures.value, known.i.is, known.loop-i-test.is, known.len.ensures.value, known.loop-i.invariant)
+    | inr way ↦ grind (default_tactic, split, lines_of, way.own-is, way.if-is_of.is, known.is_of.ensures.value,
+        known.i.is, known.loop-i-test.is, known.len.ensures.value, known.loop-i.invariant)
+    ]
+
+pub group-block-returns-clause-whole {𝓁} : group-block-returns-clause-whole-goal {𝓁}
+group-block-returns-clause-whole known =
+  let lines = known.args.lines.now in
+  let first = known.args.first in
+  let i = known.loop-i.i in
+  let at_first : drop first lines ≡ known.element-lines.value ∷ drop (first + 1) lines =
+    drop_next lines first known.element-lines.is in
+  let done : error_rest (drop i lines) ≡ [] = elim known.after-loop-i.branch [
+      | inl way ↦
+          let here = drop_next lines i way.element-lines-2.is in
+          elim way.after-if-begins-2.branch [
+            | inl one ↦ elim one.after-if-begins-3.branch [
+                | inl two ↦ grind (default_tactic, here, error_rest, ends_error, two.if-begins.is,
+                    way.begins.ensures.value, way.deref-2.ensures.value, elements)
+                | inr two ↦ grind (default_tactic, here, error_rest, ends_error, two.if-begins-else-begins.is,
+                    two.begins-else-begins.ensures.value, two.deref-else-begins.ensures.value, elements)
+              ]
+            | inr one ↦ grind (default_tactic, here, error_rest, ends_error, one.if-begins-else-begins-2.is,
+                one.begins-else-begins-2.ensures.value, one.deref-else-begins-2.ensures.value, elements)
+          ]
+      | inr way ↦ grind (default_tactic, error_rest, drop_of_length-le, way.loop-i-test.is, known.len.ensures.value)
+    ] in
+  let about : known.after-if-opens_goals.is_about
+      ≡ (opens_goals known.element-lines.value || has ANTT_FILE known.loop-i.file) =
+    elim known.after-if-opens_goals.branch [
+      | inl way ↦ elim way.after-if-opens_goals-2.branch [
+          | inl one ↦ grind (default_tactic, way.is_about-is, one.if-opens_goals.is,
+              known.opens_goals.ensures.value, known.deref-5.ensures.value, elements)
+          | inr one ↦ grind (default_tactic, way.is_about-is, one.if-has-else-opens_goals.is,
+              one.has-else-opens_goals.ensures.value, one.deref-else-opens_goals.ensures.value, elements)
+        ]
+      | inr way ↦ grind (default_tactic, way.is_about-is, way.if-opens_goals.is, way.if-has-else-opens_goals.is,
+          known.opens_goals.ensures.value, way.has-else-opens_goals.ensures.value, known.deref-5.ensures.value,
+          way.deref-else-opens_goals.ensures.value, elements)
+    ] in
+  let placed : known.after-if-is_named.is_placed
+      ≡ (known.loop-i.is_named && not known.loop-i.does_io && known.after-if-opens_goals.is_about) =
+    elim known.after-if-is_named.branch [
+      | inl way ↦ grind (way.if-is_named.is, way.if-not-does_io.is, way.if-is_about.is, way.is_placed-is)
+      | inr way ↦ elim way.not-then-is_named.branch [
+          | inl one ↦ grind (one.if-is_named.is, way.is_placed-is)
+          | inr (inl one) ↦ grind (one.if-is_named.is, one.if-not-does_io.is, way.is_placed-is)
+          | inr (inr one) ↦ grind (one.if-is_about.is, way.is_placed-is)
+        ]
+    ] in
+  grind (default_tactic, block_at, block_of, at_first, done, about, placed, known.loop-i.invariant,
+    known.i.is, known.has-does_io.ensures.value, known.deref.ensures.value, elements)

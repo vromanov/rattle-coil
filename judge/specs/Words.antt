@@ -521,3 +521,11 @@ MOD = [ 109, 111, 100, 32 ]
 -- 'use '
 abbrev pub USE : List ℕ
 USE = [ 117, 115, 101, 32 ]
+
+-- '--> '
+abbrev pub PLACE_AT : List ℕ
+PLACE_AT = [ 45, 45, 62, 32 ]
+
+-- '.antt'
+abbrev pub ANTT_FILE : List ℕ
+ANTT_FILE = [ 46, 97, 110, 116, 116 ]
