@@ -10,7 +10,8 @@ A proof covers every input, and it covers only what the promise says.
 
 ## Commands
 
-One tool checks and builds, on Windows alone: `coil`. WSL and Bazel aren't used.
+One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://github.com/vromanov/rattle-coil). It has to be on `PATH`, and
+`COIL_HOME` set: see [Get started](https://github.com/vromanov/rattle-coil#get-started).
 
 | Command | Shows | Time |
 |---|---|---|
@@ -88,7 +89,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 7. Run `needless`: a hand proof that Rattle doesn't need hides what the promise forbids. Take out what it names, a lemma also from the `use` lines.
    Then `needless --lemmas`. Take its rule set only if a trial gets less than twice as slow, or if `bugs` refuses more bugs by a promise. Run `build` again.
    Commit the code, `specs/`, `proofs/` and `bugs.toml` together.
-8. If this skill lacked something or was wrong, fix it now, with what you ran as the evidence. A subagent changes nothing here and reports it.
+8. If this skill lacked something or was wrong, say so, with what you ran as the evidence.
 
 ## Say it honestly
 
@@ -108,11 +109,11 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 
 - What a trial and `bugs` say rests on AnTT's cache, its weakest part. Only `build` checks from scratch.
 - Never search from `/` or `C:/`: `find /` in Git Bash walks the whole disk for minutes.
-- `coil` with no words says where its home and its toolchain are. Nothing else writes there. Never run `coil prepare` on a toolchain that others use.
+- `coil` with no words says where its home and its toolchain are. Only `coil` writes there.
 - One compiler does everything, the one in the toolchain. It is built from the sources of the port `qubitpage/rattle-windows`, commit `31a6c67`, with the changes in the
   repository `rattle-windows`. What proves in it is Anthropic's: AnTT, the logic and `compiler/proving`. The port changed how code is made.
 - A `.rt` that is built without its proofs checks nothing at run time, not even an index. If a part gets no proofs, start it with
   `#![dialect(Rust)]`, which checks each index and each sum while it runs. `#[unconfined]` means "may read files, print, start programs or end the process": only a proof reads
   that mark, so it says nothing in a program without proofs.
-- No theorem covers the `.exe`, though it comes from the proved source: see `docs/proof-and-exe.md` of the repository `rattle-coil`.
+- No theorem covers the `.exe`, though it comes from the proved source: see [from a proof to an .exe](https://github.com/vromanov/rattle-coil/blob/main/docs/proof-and-exe.md).
 - Run the compiler only through `coil`, which keeps it in a sandbox. Nobody has reviewed all of the port's sources.

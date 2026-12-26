@@ -107,6 +107,7 @@ takes about 9 minutes and 14 GB of memory.
 | see each command, its options and what it writes | [the commands](docs/commands.md) |
 | decide what to promise | [promises](skill/references/promises.md), [practices](skill/references/practices.md) |
 | close a goal that stays open | [proofs](skill/references/proofs.md) |
+| let a coding agent write Rattle | copy the folder [`skill/`](skill/SKILL.md) to `~/.claude/skills/rattle` |
 | understand a word | [glossary](docs/glossary.md) |
 
 A trial is quick and rests on earlier runs. A build is the proof. An answer of a build that passed is kept: the same

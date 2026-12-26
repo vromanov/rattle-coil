@@ -23,9 +23,10 @@ Its library has no proof by hand. Every time below was measured on one desktop c
 
 `coil new lines` makes a library that passes, with an example to replace, and `steps` beside it.
 One library has one task and at most about 1,000 lines: a build proves the whole of an edited library again.
-Look first whether the work is done already. `coil look WORD` searches Rattle's own library. Ours are in `rattle-base` (steps, words, buffer, tree, sort,
-search, measure) and `rattle-gui`: `rg -n 'pub fn|abbrev pub' ../rattle-base/crates`. A library in another folder is found
-if `crates.paths` names that folder.
+Look first whether the work is done already. `coil look WORD` searches Rattle's own library. More proved libraries are in
+[rattle-base](https://github.com/vromanov/rattle-base) (steps, words, buffer, tree, search, measure, patterns) and
+[rattle-gui](https://github.com/vromanov/rattle-gui). With a clone of one beside your project, `rg -n 'pub fn|abbrev pub' ../rattle-base/crates`
+lists what it has. A library in another folder is found if `crates.paths` names that folder.
 
 ## The promise first
 
@@ -165,7 +166,7 @@ rattle_binary(
 )
 ```
 
-`coil exe lines_exe lines.exe` makes the Windows program, without WSL, in 1 s (188 KB). It counted a file of 100 MB in 62 ms, as many lines as `wc -l`.
+`coil exe lines_exe lines.exe` makes the Windows program in 1 s (188 KB). It counted a file of 100 MB in 62 ms, as many lines as `wc -l`.
 Test `main` as any program: a missing file, an empty one, a large one. No theorem covers it.
 
 ## Rules that save the most time

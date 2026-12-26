@@ -105,9 +105,9 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 ## Count steps
 
 A contract speaks of the result, not of the time. So a function with a loop returns how many rounds it made, as a `Steps` that exists only in the proof.
-The library is `library/steps` of this skill. A crate has it as a crate beside its own, and depends on `//crates/steps`. `coil new` puts it
-there as `../steps`, unless a folder of that name exists. For a crate that exists, copy the library's folder beside it. [rattle-base](https://github.com/vromanov/rattle-base)
-has the same library in `crates/steps`, and `crates/bisect` there uses it.
+The library is `steps`. A crate has it as a crate beside its own, and depends on `//crates/steps`. `coil new` puts it
+there as `../steps`, unless a folder of that name exists. [rattle-base](https://github.com/vromanov/rattle-base)
+has the same library in `crates/steps`: for a crate that exists, copy that folder beside it. `crates/bisect` there uses it.
 
 ```rattle
 let mut steps = Steps::none();
@@ -150,7 +150,7 @@ Measured against the same program in Rust with `-O3` and AVX2 on one desktop com
 - **Run the worst inputs for real, with `coil extremes CRATE`.** Proofs say nothing about the stack or the seconds.
   The crate is a `rattle_binary`. Without arguments it prints one line for each case, with how its time and its
   memory may grow: `tile:zeros nlog 0`. Time is `1`, `log`, `n` or `nlog`, memory is `0`, `1` or `n`. With `CASE N` it builds that
-  input and calls `probe::measure`. Copy `probe.rt` from the example, `crates/extremes` of the disk map.
+  input and calls `probe::measure` of `measure` in rattle-base. An example is `crates/extremes` of the disk map.
   - Each case runs as a process of its own with 1 MB of stack, as in a Windows program. Linux gives 8 MB: a recursion over 100,000
     items passed there and crashed with 1 MB.
   - The tool judges the growth from 10,000 to 1,000,000 items, not the seconds. So a slow computer changes nothing.
