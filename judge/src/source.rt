@@ -1,0 +1,609 @@
+//! What the source of a crate says of a function: where its braces stand, what it gives back and changes, whether its
+//! contract says something, and which lazy answers its type allows. The caller takes out the comments first.
+
+ghost { from native.List use drop, take };
+
+use crate::report::is_blank;
+use crate::text::{append, begins, belongs, has, skip, stands, Kind};
+
+/// Whether `byte` stands alone on the line, after exactly `indent` spaces or tabs.
+/// Steps: one for each byte of the line.
+pub fn alone(line: &[u8], indent: usize, byte: u8) -> bool
+    ensures { result ≡ specs.alone byte indent line.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let at = skip(line, 0, Kind::Blank);
+    at == indent && at < line.len() && line[at] == byte && is_blank(&line[at + 1..])
+}
+
+/// The first line where `byte` stands alone, so deep.
+/// Steps: one look at each line.
+pub fn first_alone(lines: &[Vec<u8>], indent: usize, byte: u8) -> Option<usize>
+    ensures { result ≡ specs.first_alone byte indent 0 lines.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < lines.len() {
+        if alone(&lines[i], indent, byte) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Where the text after the first `->` begins, of those that no `(` and no `[` holds.
+/// Steps: one for each byte.
+pub fn arrow(signature: &[u8]) -> Option<usize>
+    ensures found {
+        (at : ℕ) → result ≡ Some at → (specs.arrow 0 signature.now ≡ Some (drop at signature.now)) × (at ≤ length signature.now)
+    }
+    ensures none { result ≡ None → specs.arrow 0 signature.now ≡ None }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut depth: usize = 0;
+    let mut i = 0;
+    while i < signature.len() {
+        let byte = signature[i];
+        if depth == 0 && byte == 45 && begins(&signature[i + 1..], b">") {
+            return Some(i + 2);
+        }
+        if byte == 40 || byte == 91 {
+            depth += 1;
+        } else if (byte == 41 || byte == 93) && depth > 0 {
+            depth -= 1;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Whether from `from` on there is `word`, and then only spaces.
+fn is_last(text: &[u8], from: usize, word: &[u8]) -> bool
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.is_last word.now (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    begins(&text[from..], word) && is_blank(&text[from + word.len()..])
+}
+
+/// Whether the type from `from` on is a whole number.
+fn is_number(text: &[u8], from: usize) -> bool
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.is_number (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    is_last(text, from, b"u8") || is_last(text, from, b"u16") || is_last(text, from, b"u32")
+        || is_last(text, from, b"u64") || is_last(text, from, b"u128") || is_last(text, from, b"usize")
+        || is_last(text, from, b"i8") || is_last(text, from, b"i16") || is_last(text, from, b"i32")
+        || is_last(text, from, b"i64") || is_last(text, from, b"i128") || is_last(text, from, b"isize")
+}
+
+/// What a function gives back, as far as a lazy answer asks.
+#[derive(Clone, Copy)]
+pub enum Returns {
+    /// Nothing, or `()`.
+    Nothing,
+    /// `bool`
+    Truth,
+    /// A whole number.
+    Number,
+    /// An `Option`.
+    Maybe,
+    /// A `Vec`.
+    Many,
+    /// `Result<(), E>`: it gives back only that it is done.
+    Done,
+    /// `Steps` alone.
+    Counter,
+    /// A type that no lazy answer is made for.
+    Other,
+}
+
+/// The type that stands from `from` on.
+pub fn kind_of(text: &[u8], from: usize) -> Returns
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.type_of (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if begins(&text[from..], b"()") {
+        return Returns::Nothing;
+    }
+    if is_last(text, from, b"bool") {
+        return Returns::Truth;
+    }
+    if is_number(text, from) {
+        return Returns::Number;
+    }
+    if is_last(text, from, b"Steps") {
+        return Returns::Counter;
+    }
+    if begins(&text[from..], b"Option<") {
+        return Returns::Maybe;
+    }
+    if begins(&text[from..], b"Vec<") {
+        return Returns::Many;
+    }
+    if begins(&text[from..], b"Result<(),") {
+        return Returns::Done;
+    }
+    Returns::Other
+}
+
+/// Reads the type from a signature: the head of a function, up to its first clause.
+pub fn returns(signature: &[u8]) -> Returns
+    ensures { result ≡ specs.returns signature.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let after = match arrow(signature) {
+        Some(it) => it,
+        None => return Returns::Nothing,
+    };
+    kind_of(signature, skip(signature, after, Kind::Blank))
+}
+
+/// Whether `word` is somewhere in the text as a whole word.
+/// Steps: at most one for each byte of `word` at each place.
+pub fn mentions(text: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.mentions word.now false text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut inside = false;
+    let mut i = 0;
+    while i < text.len() {
+        if !inside && begins(&text[i..], word) && !stands(text, i + word.len(), Kind::Name) {
+            return true;
+        }
+        inside = belongs(text[i], Kind::Name);
+        i += 1;
+    }
+    false
+}
+
+/// Whether the function hands `Steps` to its caller: in its result, or in a `&mut` that it was given.
+pub fn passes(signature: &[u8]) -> bool
+    ensures { result ≡ specs.passes_steps signature.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if has(signature, b"&mut Steps") {
+        return true;
+    }
+    match arrow(signature) {
+        Some(at) => mentions(&signature[at..], b"Steps"),
+        None => false,
+    }
+}
+
+/// The parts of a tuple, from the text between its `(` and `)`: what stands between the commas that are in no bracket.
+/// Steps: one for each byte.
+/// Memory: the text.
+pub fn parts(inner: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.split 0 0 [] inner.now }
+{
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut part: Vec<u8> = Vec::new();
+    let mut depth: usize = 0;
+    let mut before: u8 = 0;
+    let mut i = 0;
+    while i < inner.len() {
+        let byte = inner[i];
+        if byte == b',' && depth == 0 {
+            out.push(part);
+            part = Vec::new();
+        } else {
+            if byte == b'(' || byte == b'<' || byte == b'[' {
+                depth += 1;
+            } else if byte == b')' || byte == b']' || byte == b'>' && before != b'-' {
+                depth = depth.saturating_sub(1);
+            }
+            part.push(byte);
+        }
+        before = byte;
+        i += 1;
+    }
+    out.push(part);
+    out
+}
+
+/// The code of a tuple from the code of each of its parts. An empty code is that of `()`.
+/// Steps: one for each byte.
+/// Memory: the code.
+pub fn tupled(codes: &[Vec<u8>]) -> Vec<u8>
+    ensures { result ≡ specs.tupled codes.now }
+{
+    let mut out = Vec::new();
+    out.push(b'(');
+    let mut i = 0;
+    while i < codes.len() {
+        if i > 0 {
+            append(&mut out, b", ");
+        }
+        if codes[i].len() == 0 {
+            append(&mut out, b"()");
+        } else {
+            append(&mut out, &codes[i]);
+        }
+        i += 1;
+    }
+    out.push(b')');
+    out
+}
+
+/// An answer that doesn't look at what it was given.
+#[derive(Clone, Copy)]
+pub enum Body {
+    False,
+    True,
+    Absent,
+    Zero,
+    NoItems,
+    Success,
+    NoSteps,
+    /// An empty body: it changes nothing.
+    Nothing,
+}
+
+/// The lazy answers of a type. None: no answer can be made for it.
+/// Memory: two of them at most.
+pub fn bodies(returns: Returns) -> Vec<Body>
+    ensures { result ≡ specs.bodies returns }
+{
+    let mut out = Vec::new();
+    match returns {
+        Returns::Nothing => out.push(Body::Nothing),
+        Returns::Truth => {
+            out.push(Body::False);
+            out.push(Body::True);
+        }
+        Returns::Number => out.push(Body::Zero),
+        Returns::Maybe => out.push(Body::Absent),
+        Returns::Many => out.push(Body::NoItems),
+        Returns::Done => out.push(Body::Success),
+        Returns::Counter => out.push(Body::NoSteps),
+        Returns::Other => {}
+    }
+    out
+}
+
+/// The code of a lazy answer.
+/// Memory: a few bytes.
+pub fn code_of(body: Body) -> Vec<u8>
+    ensures { result ≡ specs.code_of body }
+{
+    let mut out = Vec::new();
+    match body {
+        Body::False => append(&mut out, b"false"),
+        Body::True => append(&mut out, b"true"),
+        Body::Absent => append(&mut out, b"None"),
+        Body::Zero => append(&mut out, b"0"),
+        Body::NoItems => append(&mut out, b"Vec::new()"),
+        Body::Success => append(&mut out, b"Ok(())"),
+        Body::NoSteps => append(&mut out, b"Steps::none()"),
+        Body::Nothing => {}
+    }
+    out
+}
+
+/// Puts the lines behind `out`, each with its end.
+/// Steps: one for each byte.
+/// Memory: room for the lines.
+fn join(out: &mut Vec<u8>, lines: &[Vec<u8>])
+    ensures { out.new ≡ out.old ++ specs.joined lines.now }
+{
+    for line in lines {
+        append(out, line);
+        out.push(10);
+    }
+}
+
+/// The text of a file with `body` between the braces that stand on the lines `first` and `last`.
+/// Steps: one for each byte.
+/// Memory: the new text.
+pub fn with_body(lines: &[Vec<u8>], first: usize, last: usize, body: &[u8]) -> Vec<u8>
+    requires { first < length lines.now }
+    requires { last ≤ length lines.now }
+    ensures {
+        result ≡ specs.joined (take (first + 1) lines.now) ++ (body.now ++ (10 ∷ specs.joined (drop last lines.now)))
+    }
+{
+    let mut out = Vec::new();
+    join(&mut out, &lines[..first + 1]);
+    append(&mut out, body);
+    out.push(10);
+    join(&mut out, &lines[last..]);
+    out
+}
+
+/// Whether some `&` of the signature lends for a change: `&mut`, also with a lifetime.
+/// Steps: at most one for each byte after each `&`.
+pub fn lends(signature: &[u8]) -> bool
+    ensures { result ≡ specs.lends signature.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < signature.len() {
+        if signature[i] == 38 {
+            let mut at = i + 1;
+            if begins(&signature[at..], b"'") {
+                at = skip(signature, skip(signature, at + 1, Kind::Name), Kind::Blank);
+            }
+            if begins(&signature[at..], b"mut ") {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether what follows the word `ensures` is `{ ⊤ }`, with a name or without.
+fn empty_clause(text: &[u8], from: usize) -> bool
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.empty_clause (drop from text.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let name = skip(text, from, Kind::Blank);
+    let behind = skip(text, name, Kind::Name);
+    let open = skip(text, behind, Kind::Blank);
+    if !begins(&text[open..], b"{") {
+        return false;
+    }
+    let top = skip(text, open + 1, Kind::Blank);
+    // `⊤` in UTF-8
+    if !begins(&text[top..], &[226, 138, 164]) {
+        return false;
+    }
+    let close = skip(text, top + 3, Kind::Blank);
+    begins(&text[close..], b"}")
+}
+
+/// Whether the contract has an `ensures` that says something.
+/// Steps: at most the length of one clause at each place.
+pub fn says(contract: &[u8]) -> bool
+    ensures { result ≡ specs.says contract.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < contract.len() {
+        if begins(&contract[i..], b"ensures") && !empty_clause(contract, i + 7) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the text begins with an `ensures` of this name that says something.
+fn says_here(text: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.says_here name.now text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if !begins(text, b"ensures ") {
+        return false;
+    }
+    let at = skip(text, 8, Kind::Blank);
+    begins(&text[at..], name) && !stands(text, at + name.len(), Kind::Name) && !empty_clause(text, 7)
+}
+
+/// Whether the contract has an `ensures` of this name that says something.
+/// Steps: at most the length of one clause at each place.
+pub fn says_of(contract: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.says_of name.now contract.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < contract.len() {
+        if says_here(&contract[i..], name) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// What a function says of its answer.
+#[derive(Clone, Copy)]
+pub enum Answer {
+    Said,
+    /// It gives nothing back and is lent nothing to change, so it has no answer to say.
+    NoneToSay,
+    Missing,
+}
+
+/// `ensures { ⊤ }` says nothing.
+pub fn answers(signature: &[u8], contract: &[u8]) -> Answer
+    ensures { result ≡ specs.answers signature.now contract.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if says(contract) {
+        return Answer::Said;
+    }
+    match returns(signature) {
+        Returns::Nothing => {
+            if lends(signature) { Answer::Missing } else { Answer::NoneToSay }
+        }
+        _ => Answer::Missing,
+    }
+}
+
+/// Where the contract of a function stands.
+#[derive(Clone, Copy)]
+pub enum Stands {
+    /// In its own header.
+    Header,
+    /// On the trait that its `impl` names, of this crate or of one beside it, and in its header too.
+    Trait,
+    /// On a trait of another crate, which wasn't found.
+    Elsewhere,
+}
+
+/// `of_trait`: its `impl` names a trait. `from`: the first word of the path or of the `use` that brings the trait's name,
+/// or nothing. `beside`: `from` is a crate that this one depends on. `declared`: a trait of that name was read in the crate
+/// that it comes from.
+/// `says`: its header has a clause.
+pub fn stands_on(of_trait: bool, from: &[u8], declared: bool, beside: bool, says: bool) -> Stands
+    ensures { result ≡ specs.stands_on of_trait from.now declared beside says }
+{
+    if !of_trait {
+        return Stands::Header;
+    }
+    if beside {
+        if declared {
+            return Stands::Trait;
+        }
+        return if says { Stands::Header } else { Stands::Elsewhere };
+    }
+    let is_local = from.len() == 0 || is_word(from, b"crate") || is_word(from, b"self") || is_word(from, b"super");
+    if declared && is_local { Stands::Trait } else { Stands::Header }
+}
+
+fn is_word(text: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.is_word word.now text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    text.len() == word.len() && begins(text, word)
+}
+
+/// How far a line is indented.
+/// Steps: one for each blank byte.
+fn indent(line: &[u8]) -> usize
+    ensures { result ≡ specs.indent line.now }
+    ensures passed { drop result line.now ≡ specs.after_blank line.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let at = skip(line, 0, Kind::Blank);
+    at
+}
+
+/// Whether `line` is more of the statement that began in the line `head`: it isn't empty, and is indented more.
+pub fn goes_on(head: &[u8], line: &[u8]) -> bool
+    ensures { result ≡ specs.continues head.now line.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let depth = indent(line);
+    depth < line.len() && indent(head) < depth
+}
+
+/// Whether nothing checks a module's indexes: its rule leaves it unproved, and no line of it or of a module above it says
+/// `#![dialect(Rust)]`. `lines` are those of all these files.
+/// Steps: one look at each line.
+pub fn unchecked(unproved: bool, lines: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.unchecked unproved lines.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if !unproved {
+        return false;
+    }
+    let mut i = 0;
+    while i < lines.len() {
+        if begins(&lines[i], b"#![dialect(Rust)]") {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The name of the variant that stands from `from` on, if it carries nothing: a capital begins it, and behind it and any
+/// blanks and ends of lines there is nothing, a `,`, a `}` or a `=`.
+/// Memory: the name.
+fn unit_of(text: &[u8], from: usize) -> Option<Vec<u8>>
+    requires { from ≤ length text.now }
+    ensures { result ≡ specs.unit_of (drop from text.now) }
+{
+    if from >= text.len() || text[from] < 65 || text[from] > 90 {
+        return None;
+    }
+    let end = skip(text, from, Kind::Name);
+    let next = skip(text, end, Kind::Space);
+    if next < text.len() && text[next] != 44 && text[next] != 125 && text[next] != 61 {
+        return None;
+    }
+    let mut name = Vec::new();
+    append(&mut name, &text[from..end]);
+    Some(name)
+}
+
+/// The names of the variants without data in an enum's body, which begins behind its `{`. The `,` that stand in no
+/// brackets part the variants, however many share a line, and the `}` that closes no bracket of its own ends the body.
+/// Steps: one look at each byte.
+/// Memory: the names.
+fn variants_in(body: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.variants_in 0 true body.now }
+{
+    let mut out = Vec::new();
+    let mut depth: usize = 0;
+    // Whether the name of the next variant is still to come: what stands before it is attributes.
+    let mut is_next = true;
+    let mut i = 0;
+    while i < body.len() {
+        let byte = body[i];
+        if byte == 40 || byte == 91 || byte == 123 {
+            depth += 1;
+        } else if byte == 41 || byte == 93 || byte == 125 {
+            if depth == 0 {
+                return out;
+            }
+            depth -= 1;
+        } else if depth == 0 && byte == 44 {
+            is_next = true;
+        } else if depth == 0 && is_next && 65 <= byte && byte <= 90 {
+            if let Some(variant) = unit_of(body, i) {
+                out.push(variant);
+            }
+            is_next = false;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Whether the line declares the enum of which `word` is `enum NAME`.
+fn declares(line: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.declares word.now line.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let at = skip(line, 0, Kind::Blank);
+    (begins(&line[at..], b"enum ") || begins(&line[at..], b"pub")) && mentions(line, word)
+}
+
+/// The names of the variants of `enum name` that carry nothing, in their order, from the lines of a file without its
+/// comments. None, if the file declares no such enum.
+/// Steps: one look at each byte.
+/// Memory: the file from the enum on, and the names.
+pub fn unit_variants(lines: &[Vec<u8>], name: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.unit_variants name.now lines.now }
+{
+    let mut word = Vec::new();
+    append(&mut word, b"enum ");
+    append(&mut word, name);
+    let mut i = 0;
+    while i < lines.len() && !declares(&lines[i], &word) {
+        i += 1;
+    }
+    if i >= lines.len() {
+        return Vec::new();
+    }
+    let mut text = Vec::new();
+    join(&mut text, &lines[i..]);
+    let mut open = 0;
+    while open < text.len() && text[open] != 123 {
+        open += 1;
+    }
+    if open >= text.len() {
+        return Vec::new();
+    }
+    variants_in(&text[open + 1..])
+}
+
+/// The code of the lazy answer that gives the variant `name` of the type that is written as `path`.
+/// Memory: the code.
+pub fn variant_code(path: &[u8], name: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.variant_path path.now name.now }
+{
+    let mut out = Vec::new();
+    append(&mut out, path);
+    append(&mut out, b"::");
+    append(&mut out, name);
+    out
+}

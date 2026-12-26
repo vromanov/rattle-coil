@@ -1,0 +1,161 @@
+//! What the sandbox has to run for each command, and what its output means.
+
+use crate::tool::crates::{bugs, closure, place, place_alone, place_broken, rule_name, Bug};
+use crate::tool::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
+use crate::program::{TOOK_TOO_LONG, status_of};
+use judge::answers::{self, Found};
+use judge::growth::{self, Growth, Taken};
+use judge::text;
+use judge::report::{self, Verdict};
+use judge::verdict;
+
+const SIZES: [&str; 4] = ["1,000", "10,000", "100,000", "1,000,000"];
+/// What `trial`, `bugs` and `lazy` say under their results.
+pub const RESTS_ON: &str = "Rests on AnTT's cache of earlier runs. Only `build` checks from scratch";
+/// The first words of a line that the scripts below print between the parts of the output.
+pub const PART: &str = "=== ";
+/// The folders in the workspace of the crates below this one.
+pub fn below_of(folder: &str) -> Vec<String> {
+    closure(folder, &format!("crates/{}", name_of(folder))).into_iter().skip(1).map(|(_, package)| package).collect()
+}
+
+pub fn lines_of(text: &str) -> Vec<Vec<u8>> {
+    text.lines().map(|line| line.as_bytes().to_vec()).collect()
+}
+
+/// The errors, and each open goal without what is known there. `judge` chooses the lines.
+pub fn show(output: &str, full: bool) {
+    say(&format!("{}\n", shown_lines(output, full)));
+}
+
+/// The lines that `show` prints.
+pub fn shown_lines(output: &str, full: bool) -> String {
+    let chosen = report::choose(&lines_of(output), full);
+    let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
+        .map(|(line, _)| if full { line } else { cut(line, 400) }).collect();
+    shown.join("\n")
+}
+
+/// A number with a comma before each three digits.
+fn grouped(number: u128) -> String {
+    let digits = format!("{number}");
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn growth_of(word: &str) -> Growth {
+    match word {
+        "0" => Growth::Zero,
+        "1" => Growth::Constant,
+        "log" => Growth::Log,
+        "n" => Growth::Linear,
+        "nlog" => Growth::NLogN,
+        _ => fail(&format!("a case may grow by 0, 1, log, n or nlog, and not by `{word}`")),
+    }
+}
+
+/// Prints the row of a case, and says whether something is wrong with it.
+fn judge_case(case: &str, time: &str, memory: &str, runs: &[&str]) -> bool {
+    let (may_time, may_memory) = (growth_of(time), growth_of(memory));
+    let (mut times, mut takes, mut keeps) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut row, mut wrong) = (Vec::new(), Vec::new());
+    for (run, size) in runs.iter().zip(SIZES) {
+        let words: Vec<&str> = run.split_whitespace().collect();
+        let numbers: Vec<u64> = words.iter().map(|word| word.parse::<u64>().unwrap_or(0)).collect();
+        match numbers.first() {
+            Some(0) if numbers.len() >= 4 => {
+                times.push(numbers[numbers.len() - 3]);
+                takes.push(numbers[numbers.len() - 2]);
+                keeps.push(numbers[numbers.len() - 1]);
+                row.push(grouped(numbers[numbers.len() - 3] as u128));
+            }
+            Some(0) => {
+                row.push(String::from("no numbers"));
+                wrong.push(format!("{size} items: the program printed no three numbers"));
+            }
+            Some(&status) if status == u64::from(TOOK_TOO_LONG) => {
+                row.push(String::from("over 5 s"));
+                wrong.push(format!("{size} items take over 5 s"));
+            }
+            status => {
+                wrong.push(format!("{size} items: exit {}", status_of(status.copied().unwrap_or(1) as u32)));
+                row.push(String::from("crashed"));
+            }
+        }
+    }
+    if growth::too_slow(&times, may_time) {
+        wrong.push(format!("time grew {} times, and {time} allows {}",
+            grouped(growth::times_more(times[1], times[3], 50)), growth::allowed(may_time)));
+    }
+    match growth::taken(&takes, may_memory) {
+        Taken::Fine => {}
+        Taken::Forbidden => wrong.push(String::from("takes memory, and it may not")),
+        Taken::Grew => wrong.push(format!("memory grew {} times, and {memory} allows {}",
+            grouped(growth::times_more(takes[1], takes[3], 100)), growth::allowed(may_memory))),
+    }
+    if growth::keeps_memory(&keeps) {
+        wrong.push(String::from("each round keeps memory"));
+    }
+    row.resize(4, String::new());
+    let cells: Vec<String> = row.iter().map(|cell| pad_left(cell, 12)).collect();
+    println!("{}{}  {}{}  {}{}  {}", pad(case, 34), cells.concat(), pad(time, 5),
+        pad_left(&grouped(growth::largest(&takes) as u128), 10), pad(memory, 3),
+        pad_left(&grouped(growth::largest(&keeps) as u128), 10), wrong.join(". "));
+    !wrong.is_empty()
+}
+
+pub fn judge_extremes(output: &str) -> bool {
+    let mut parts = output.split(PART);
+    let built = parts.next().unwrap_or("");
+    if !lines_of(built).is_empty() {
+        let chosen = report::choose(&lines_of(built), true);
+        if chosen.contains(&true) {
+            show(built, true);
+        }
+    }
+    let parts: Vec<&str> = parts.map(|part| part.trim_end()).collect();
+    let sizes: Vec<String> = SIZES.iter().map(|size| pad_left(size, 12)).collect();
+    let (mut cases, mut troubles, mut ended) = (0, 0, false);
+    let mut at = 0;
+    while at < parts.len() {
+        let part = parts[at];
+        at += 1;
+        if part == "end 0" {
+            ended = true;
+        } else if let Some(case) = part.strip_prefix("case ") {
+            let mut runs = Vec::new();
+            while at < parts.len() && parts[at].starts_with("ran ") {
+                runs.push(&parts[at]["ran ".len()..]);
+                at += 1;
+            }
+            let words: Vec<&str> = case.split(' ').collect();
+            let [case, time, memory] = words.as_slice() else {
+                fail(&format!("a case has a name, a time and a memory, and not `{case}`"))
+            };
+            if cases == 0 {
+                println!("{}{}  grows  takes KB  may  keeps KB", pad("time in ns", 34), sizes.concat());
+            }
+            cases += 1;
+            troubles += judge_case(case, time, memory, &runs) as usize;
+        }
+    }
+    if cases > 0 {
+        println!("takes KB: how far the committed memory rose during the work, without its input. keeps KB: what the last rounds left behind");
+    }
+    if !ended || cases == 0 {
+        println!("the program didn't list its cases, or the check was stopped");
+        return false;
+    }
+    if troubles > 0 {
+        println!("{troubles} cases are wrong");
+    } else {
+        println!("every case ends in time, on its stack and in its memory");
+    }
+    troubles == 0
+}

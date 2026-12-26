@@ -85,9 +85,31 @@ impl Question {
         if self.words.starts_with("bugs") {
             names.push(format!("crates/{}/bugs.toml", self.name));
         }
+        // `needless` names a lemma that no crate beside uses, so what those crates prove with is a part of its question.
+        if self.words.starts_with("needless") {
+            for entry in list(api, &self.project)? {
+                if entry.attributes & IS_FOLDER == 0 || entry.name == self.name
+                    || stat(api, &format!("{}/{}/BUILD.bazel", self.project, entry.name)).is_none() {
+                    continue;
+                }
+                let folder = format!("crates/{}", entry.name);
+                for part in ["specs", "proofs"] {
+                    for file in crate::rules::files(&places.real(&folder), part, "")? {
+                        names.push(format!("{folder}/{file}"));
+                    }
+                }
+            }
+        }
         names.sort();
         let tool = hex_digest(api, &store::read(&program_path(api)?)?)?;
         let mut all = format!("coil {tool}\ncompiler {}\nwords {}\n", compiler(api, &toolchain_folder)?, self.words);
+        // `find` takes the authors' lemmas from their pack, which is no part of the toolchain's key.
+        if self.words.starts_with("find") {
+            let pack = format!("{toolchain_folder}/authors.pack");
+            if stat(api, &pack).is_some() {
+                all.push_str(&format!("authors {}\n", hex_digest(api, &store::read(&pack)?)?));
+            }
+        }
         for name in names {
             let copy = store.map(|store| format!("{store}/{name}")).filter(|copy| stat(api, copy).is_some());
             let place = match copy {

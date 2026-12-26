@@ -1,0 +1,262 @@
+//! `coil needless`, `coil find` and `coil lazy`. For the first two the tool names the copies to try from what the rounds before gave, until it has its
+//! report. `lazy` names all of its copies at once. Each round's copies are tried side by side, and what a trial printed and how long it took go into the notes
+//! that the tool reads. The copies lie in the state, so the project never changes. Nothing here is promised.
+
+use crate::answers::{Answer, Question};
+use crate::store;
+use crate::tool::files::{full, is_dir, make_dir, read, remove, walk, write};
+use crate::tool::{find, lazy, needless, outcome};
+use crate::trial::{self, show};
+use crate::variants::{self, Variant};
+use plan::Kind;
+use std::time::Instant;
+
+/// Which of the two commands is run, with its words.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Search {
+    Needless,
+    Find,
+}
+
+impl Search {
+    fn name(self) -> &'static str {
+        match self {
+            Search::Needless => "needless",
+            Search::Find => "find",
+        }
+    }
+}
+
+/// The words without `--again`, and whether it stood there.
+fn without_again(words: &[String]) -> (Vec<&str>, bool) {
+    let kept: Vec<&str> = words.iter().map(|word| word.as_str()).filter(|word| *word != "--again").collect();
+    let again = kept.len() < words.len();
+    (kept, again)
+}
+
+/// The question of one run, if its answer is one that is kept. A folder that can't be read has none, and the command
+/// says why.
+struct Keeper(Option<Question>);
+
+impl Keeper {
+    fn new(folder: &str, kind: &str, words: &[&str], is_kept: bool) -> Keeper {
+        Keeper(is_kept.then(|| Question::ask(folder, format!("{kind} {}", words.join(" ")), false).ok()).flatten())
+    }
+
+    /// Prints the answer that is kept, unless the run is to check anew.
+    fn recalled(&self, again: bool) -> bool {
+        let known = self.0.as_ref().filter(|_| !again).and_then(|question| question.recall());
+        if let Some(known) = &known {
+            print!("{known}");
+        }
+        known.is_some()
+    }
+
+    fn is_unchanged(&self, store: &str) -> bool {
+        self.0.as_ref().is_some_and(|question| question.is_unchanged(store))
+    }
+
+    /// Keeps the answer, if it came out as wanted.
+    fn keep(&self, answer: &Answer, is_wanted: bool) -> Result<(), String> {
+        match &self.0 {
+            Some(question) if is_wanted => question.keep(answer),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The files of the copy that differ from those of the healthy library, by their path in its folder.
+fn changed(copy: &str, healthy: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut found = Vec::new();
+    walk(copy, &mut found);
+    let mut files = Vec::new();
+    for file in found {
+        let inside = String::from(&file[copy.len() + 1..]);
+        let text = store::read(&file)?;
+        if store::read(&format!("{healthy}/{inside}")).map_or(true, |before| before != text) {
+            files.push((inside, text));
+        }
+    }
+    Ok(files)
+}
+
+/// The names of the copies that the tool asks for next, each with the words for its trial.
+fn asked(notes: &str) -> Vec<(String, Vec<String>)> {
+    let file = format!("{notes}/ids");
+    if std::fs::metadata(&file).is_err() {
+        return Vec::new();
+    }
+    let lines = read(&file);
+    // Gone before the copies run, so that a list is run once. The tool's `remove` takes folders only.
+    if let Err(error) = std::fs::remove_file(&file) {
+        crate::tool::files::fail(&format!("can't remove {file}: {error}"));
+    }
+    lines.lines().filter_map(|line| {
+        let mut words = line.split_whitespace().map(String::from);
+        let id = words.next()?;
+        Some((id, words.collect()))
+    }).collect()
+}
+
+/// A part of the output, as the tool's `judge` reads it.
+fn part(output: &mut String, name: &str, text: &str) {
+    output.push_str(&format!("{}{name}\n{text}\n{}end {name}\n", outcome::PART, outcome::PART));
+}
+
+/// The command for the library in this folder. The answer is whether all is as wanted.
+pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, String> {
+    let kind = which.name();
+    let folder = full(folder);
+    let (words, again) = without_again(words);
+    // `--write` changes files, so what it says is not kept.
+    let keeper = Keeper::new(&folder, kind, &words, !words.contains(&"--write"));
+    if keeper.recalled(again) {
+        return Ok(true);
+    }
+    let mut opened = trial::open(&folder, kind, false)?;
+    let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
+    let Some(step) = step else {
+        return Err(String::from("the plan has no step of a trial"));
+    };
+    opened.run.needs_cache = true;
+    let (passes, printed) = match trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names) {
+        Ok(done) => done,
+        Err(problem) => {
+            opened.close()?;
+            return Err(problem);
+        }
+    };
+    if which == Search::Needless && !passes {
+        show(&printed, false);
+        opened.close()?;
+        return Err(String::from("no report. The crate has to pass its trial before its proofs can be judged"));
+    }
+    let name = opened.name.clone();
+    let work = format!("{}/tool/{kind}", opened.run.state);
+    let notes = format!("{work}/notes");
+    if is_dir(&work) {
+        remove(&work);
+    }
+    make_dir(&notes);
+    match which {
+        Search::Needless => needless::plan(&folder, &work, &words),
+        Search::Find => {
+            find::plan(&folder, &work, &words);
+            write(&format!("{notes}/plain.out"), &printed);
+        }
+    }
+    let began = Instant::now();
+    loop {
+        match which {
+            Search::Needless => needless::probe(&work, &name, &notes),
+            Search::Find => find::probe(&work, &name, &notes, began.elapsed().as_secs()),
+        }
+        let ids = asked(&notes);
+        if ids.is_empty() {
+            break;
+        }
+        let mut copies = Vec::new();
+        for (id, words) in &ids {
+            let files = changed(&format!("{work}/{kind}-{name}/{id}"), &format!("{work}/crates/{name}"))?;
+            copies.push(Variant { label: id.clone(), files, words: words.clone() });
+        }
+        let said = match variants::tried(&mut opened.run, &name, step, &copies, "copies") {
+            Ok(said) => said,
+            Err(problem) => {
+                opened.close()?;
+                return Err(problem);
+            }
+        };
+        for ((id, _), printed) in ids.iter().zip(said) {
+            if let Some(why) = printed.no_answer {
+                opened.close()?;
+                return Err(format!("no answer for a copy: {why}. Run it again"));
+            }
+            write(&format!("{notes}/{id}.out"), &printed.said);
+            write(&format!("{notes}/{id}.time"), &format!("{}\n", printed.millis));
+        }
+    }
+    let mut output = String::new();
+    let report = format!("{notes}/report");
+    if std::fs::metadata(&report).is_ok() {
+        part(&mut output, "report", &read(&report));
+    }
+    let mut kept = Vec::new();
+    walk(&notes, &mut kept);
+    kept.sort();
+    for file in kept.iter().filter(|file| file.ends_with(".new")) {
+        let inside = file[notes.len() + 1..].trim_end_matches(".new").replace('%', "/");
+        part(&mut output, &format!("file {inside}"), &read(file));
+    }
+    let all = format!("{notes}/output");
+    write(&all, &output);
+    let is_unchanged = keeper.is_unchanged(&opened.run.store.store);
+    opened.close()?;
+    let mut answer = Answer::new();
+    let is_wanted = match which {
+        Search::Needless => needless::judge(&folder, &all, &words, &mut answer),
+        Search::Find => find::judge(&all, &mut answer),
+    };
+    keeper.keep(&answer, is_wanted && is_unchanged)?;
+    Ok(is_wanted)
+}
+
+/// `coil lazy`: each lazy answer goes into a copy of its own, tried beside the library as it is.
+pub fn lazy_answers(folder: &str, words: &[String]) -> Result<bool, String> {
+    let folder = full(folder);
+    let (words, again) = without_again(words);
+    let question = Keeper::new(&folder, "lazy", &words, true);
+    if question.recalled(again) {
+        return Ok(true);
+    }
+    let is_full = words.contains(&"--full");
+    let asked: Vec<&str> = words.into_iter().filter(|word| *word != "--full").collect();
+    let mut opened = trial::open(&folder, "lazy", false)?;
+    let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
+    let Some(step) = step else {
+        return Err(String::from("the plan has no step of a trial"));
+    };
+    opened.run.needs_cache = true;
+    let printed = match trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names) {
+        Ok((_, printed)) => printed,
+        Err(problem) => {
+            opened.close()?;
+            return Err(problem);
+        }
+    };
+    let name = opened.name.clone();
+    let work = format!("{}/tool/lazy", opened.run.state);
+    if is_dir(&work) {
+        remove(&work);
+    }
+    make_dir(&work);
+    let planned = lazy::plan(&folder, &work, &asked);
+    let mut copies = Vec::new();
+    for (id, package, only) in &planned {
+        let files = changed(&format!("{work}/{package}"), &format!("{work}/crates/{name}"))?;
+        copies.push(Variant { label: id.clone(), files, words: only.split_whitespace().map(String::from).collect() });
+    }
+    let said = match variants::tried(&mut opened.run, &name, step, &copies, "lazy answers") {
+        Ok(said) => said,
+        Err(problem) => {
+            opened.close()?;
+            return Err(problem);
+        }
+    };
+    let mut output = String::new();
+    part(&mut output, "unbroken", &printed);
+    // A copy without an answer gets no part, and `judge` says that it wasn't tried.
+    for (copy, printed) in copies.iter().zip(said) {
+        if printed.no_answer.is_none() {
+            part(&mut output, &copy.label, &printed.said);
+        }
+    }
+    let all = format!("{work}/output");
+    write(&all, &output);
+    let is_unchanged = question.is_unchanged(&opened.run.store.store);
+    opened.close()?;
+    let mut answer = Answer::new();
+    let is_wanted = lazy::judge(&folder, &all, &asked, is_full, &mut answer);
+    question.keep(&answer, is_wanted && is_unchanged)?;
+    Ok(is_wanted)
+}

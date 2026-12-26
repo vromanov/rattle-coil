@@ -74,7 +74,7 @@ fn variable(name: &str) -> Option<String> {
 }
 
 /// The path with `/` between its parts, and `C:/x` for the `/c/x` that Git Bash writes.
-fn as_windows(path: &str) -> String {
+pub fn as_windows(path: &str) -> String {
     let path = path.replace('\\', "/");
     let mut letters = path.chars();
     match (letters.next(), letters.next(), letters.next()) {

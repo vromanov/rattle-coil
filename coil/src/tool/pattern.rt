@@ -1,0 +1,246 @@
+//! The regular expressions that `coil examples` reads: letters, `.`, `[..]` and `[^..]`, `\d \w \s` and their capitals,
+//! `\b`, `^`, `$`, `*`, `+`, `?`, `|` and groups. A line is matched in time that grows with its length, whatever the
+//! pattern. Nothing here is promised.
+
+/// One step of a matcher. A jump is counted from the step itself.
+#[derive(Clone)]
+enum Step {
+    Letter(char),
+    Any,
+    /// One letter in these ranges, or in none of them.
+    Class(Vec<(char, char)>, bool),
+    /// Both ways are followed.
+    Split(isize, isize),
+    Jump(isize),
+    Start,
+    End,
+    /// Between a letter of a word and one that isn't, or an end of the line.
+    Boundary,
+}
+
+pub struct Pattern {
+    steps: Vec<Step>,
+}
+
+fn is_word(letter: char) -> bool {
+    letter.is_alphanumeric() || letter == '_'
+}
+
+/// The ranges of `\d`, `\w` or `\s`.
+fn ranges_of(letter: char) -> Option<Vec<(char, char)>> {
+    match letter.to_ascii_lowercase() {
+        'd' => Some(vec![('0', '9')]),
+        'w' => Some(vec![('0', '9'), ('A', 'Z'), ('a', 'z'), ('_', '_')]),
+        's' => Some(vec![(' ', ' '), ('\t', '\t'), ('\r', '\r')]),
+        _ => None,
+    }
+}
+
+/// What a `\` before this letter stands for.
+fn escaped(letter: char) -> Result<Step, String> {
+    if let Some(ranges) = ranges_of(letter) {
+        return Ok(Step::Class(ranges, letter.is_ascii_uppercase()));
+    }
+    match letter {
+        'b' => Ok(Step::Boundary),
+        't' => Ok(Step::Letter('\t')),
+        other if !other.is_alphanumeric() => Ok(Step::Letter(other)),
+        other => Err(format!("`\\{other}` isn't read")),
+    }
+}
+
+/// Reads a pattern, from `at` on.
+struct Reader {
+    letters: Vec<char>,
+    at: usize,
+}
+
+impl Reader {
+    fn next(&mut self) -> Option<char> {
+        let letter = self.letters.get(self.at).copied();
+        self.at += usize::from(letter.is_some());
+        letter
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.letters.get(self.at).copied()
+    }
+
+    /// Alternatives between `|`, up to a `)` or the end.
+    fn alternatives(&mut self) -> Result<Vec<Step>, String> {
+        let mut all = self.sequence()?;
+        while self.peek() == Some('|') {
+            self.next();
+            let other = self.sequence()?;
+            let mut joined = vec![Step::Split(1, all.len() as isize + 2)];
+            joined.append(&mut all);
+            joined.push(Step::Jump(other.len() as isize + 1));
+            joined.extend(other);
+            all = joined;
+        }
+        Ok(all)
+    }
+
+    fn sequence(&mut self) -> Result<Vec<Step>, String> {
+        let mut all = Vec::new();
+        while !matches!(self.peek(), None | Some('|') | Some(')')) {
+            let mut one = self.one()?;
+            while let Some(times @ ('*' | '+' | '?')) = self.peek() {
+                self.next();
+                // A lazy form matches the same lines.
+                if self.peek() == Some('?') {
+                    self.next();
+                }
+                let length = one.len() as isize;
+                if times == '+' {
+                    one.push(Step::Split(-length, 1));
+                } else {
+                    let past = if times == '*' { length + 2 } else { length + 1 };
+                    one.insert(0, Step::Split(1, past));
+                    if times == '*' {
+                        one.push(Step::Jump(-length - 1));
+                    }
+                }
+            }
+            all.extend(one);
+        }
+        Ok(all)
+    }
+
+    fn one(&mut self) -> Result<Vec<Step>, String> {
+        let step = match self.next() {
+            Some('(') => {
+                if self.peek() == Some('?') {
+                    self.next();
+                    if self.next() != Some(':') {
+                        return Err(String::from("of the groups with `(?`, only `(?:` is read"));
+                    }
+                }
+                let inside = self.alternatives()?;
+                if self.next() != Some(')') {
+                    return Err(String::from("a `(` isn't closed"));
+                }
+                return Ok(inside);
+            }
+            Some('[') => self.class()?,
+            Some('.') => Step::Any,
+            Some('^') => Step::Start,
+            Some('$') => Step::End,
+            Some('\\') => escaped(self.next().ok_or_else(|| String::from("a `\\` ends it"))?)?,
+            Some(letter @ ('*' | '+' | '?')) => return Err(format!("nothing stands before `{letter}`")),
+            Some('{') if self.peek().is_some_and(|next| next.is_ascii_digit()) => {
+                return Err(String::from("`{n}` isn't read"));
+            }
+            Some(letter) => Step::Letter(letter),
+            None => return Err(String::from("it ends too soon")),
+        };
+        Ok(vec![step])
+    }
+
+    /// What stands between `[` and `]`. A `]` at the start is a letter of the class.
+    fn class(&mut self) -> Result<Step, String> {
+        let is_not = self.peek() == Some('^');
+        if is_not {
+            self.next();
+        }
+        let mut ranges = Vec::new();
+        loop {
+            let Some(letter) = self.next() else {
+                return Err(String::from("a `[` isn't closed"));
+            };
+            if letter == ']' && !ranges.is_empty() {
+                return Ok(Step::Class(ranges, is_not));
+            }
+            let mut letter = letter;
+            if letter == '\\' {
+                let next = self.next().ok_or_else(|| String::from("a `\\` ends it"))?;
+                if let Some(more) = ranges_of(next).filter(|_| next.is_ascii_lowercase()) {
+                    ranges.extend(more);
+                    continue;
+                }
+                letter = if next == 't' { '\t' } else { next };
+            }
+            if self.peek() == Some('-') && !matches!(self.letters.get(self.at + 1), None | Some(']')) {
+                self.next();
+                let last = self.next().unwrap_or(letter);
+                ranges.push((letter, last));
+            } else {
+                ranges.push((letter, letter));
+            }
+        }
+    }
+}
+
+impl Pattern {
+    pub fn new(pattern: &str) -> Result<Pattern, String> {
+        let mut reader = Reader { letters: pattern.chars().collect(), at: 0 };
+        let steps = reader.alternatives()?;
+        if reader.peek().is_some() {
+            return Err(String::from("a `)` closes nothing"));
+        }
+        Ok(Pattern { steps })
+    }
+
+    /// Adds the step at `at` to the ways that are open at the place `place`, with all that it leads to without a letter.
+    fn open(&self, at: usize, line: &[char], place: usize, seen: &mut [usize], ways: &mut Vec<usize>) {
+        let mut waiting = vec![at];
+        while let Some(at) = waiting.pop() {
+            if seen[at] == place + 1 {
+                continue;
+            }
+            seen[at] = place + 1;
+            let jumped = |by: isize| at.wrapping_add_signed(by);
+            match self.steps.get(at) {
+                Some(Step::Split(one, other)) => waiting.extend([jumped(*one), jumped(*other)]),
+                Some(Step::Jump(by)) => waiting.push(jumped(*by)),
+                Some(Step::Start) if place == 0 => waiting.push(at + 1),
+                Some(Step::End) if place == line.len() => waiting.push(at + 1),
+                Some(Step::Boundary) => {
+                    let before = place > 0 && is_word(line[place - 1]);
+                    let after = place < line.len() && is_word(line[place]);
+                    if before != after {
+                        waiting.push(at + 1);
+                    }
+                }
+                Some(Step::Start) | Some(Step::End) => {}
+                _ => ways.push(at),
+            }
+        }
+    }
+
+    /// Whether the pattern matches somewhere in the line.
+    pub fn is_in(&self, line: &str) -> bool {
+        let line: Vec<char> = line.chars().collect();
+        // A place past the last step means that all of the pattern is read.
+        let mut seen = vec![0; self.steps.len() + 1];
+        let mut ways = Vec::new();
+        for place in 0..line.len() + 1 {
+            self.open(0, &line, place, &mut seen, &mut ways);
+            if seen[self.steps.len()] == place + 1 {
+                return true;
+            }
+            let Some(&letter) = line.get(place) else {
+                break;
+            };
+            let mut next = Vec::new();
+            for &at in &ways {
+                let is_read = match self.steps.get(at) {
+                    Some(Step::Letter(wanted)) => *wanted == letter,
+                    Some(Step::Any) => true,
+                    Some(Step::Class(ranges, is_not)) => {
+                        ranges.iter().any(|&(first, last)| first <= letter && letter <= last) != *is_not
+                    }
+                    _ => false,
+                };
+                if is_read {
+                    self.open(at + 1, &line, place + 1, &mut seen, &mut next);
+                }
+            }
+            if seen[self.steps.len()] == place + 2 {
+                return true;
+            }
+            ways = next;
+        }
+        false
+    }
+}

@@ -27,20 +27,24 @@ mod foreign;
 mod lay;
 mod answers;
 mod pack;
+mod program;
 mod project;
 mod rules;
 mod sandbox;
+mod search;
 mod sha;
 mod store;
 mod tidy;
+mod tool;
 mod trial;
+mod variants;
 mod win;
 
 use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -110,6 +114,10 @@ fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String], t
     std::io::stdout().write_all(out.as_bytes()).map_err(|error| format!("the plan can't be printed: {error}"))
 }
 
+fn borrowed(words: &[String]) -> Vec<&str> {
+    words.iter().map(|word| word.as_str()).collect()
+}
+
 fn is_flag(word: &str) -> bool {
     word == "--full" || word == "--again"
 }
@@ -157,9 +165,42 @@ fn main() -> ExitCode {
             return answered(build::prepare(has(rest, "--full")));
         }
         [command, target, file, rest @ ..] if command == "exe" => return answered(exe::exe(target, file, rest)),
+        [command, folder, rest @ ..] if command == "needless" => {
+            return answered(search::search(search::Search::Needless, folder, rest));
+        }
+        [command, target, rest @ ..] if command == "run" => return answered(program::run(target, rest)),
+        [command, target] if command == "extremes" => return answered(program::extremes(target)),
+        [command, folder, rest @ ..] if command == "lazy" => return answered(search::lazy_answers(folder, rest)),
+        [command, folder, rest @ ..] if command == "find" => {
+            return answered(search::search(search::Search::Find, folder, rest));
+        }
+        [command, folder] if command == "new" => {
+            tool::crates::new(&tool::files::full(folder));
+            return ExitCode::SUCCESS;
+        }
+        [command, folder] if command == "promises" => {
+            return answered(Ok(tool::audit::promises(&tool::files::full(folder))));
+        }
+        [command, names @ ..] if command == "docs" => {
+            tool::library::docs(&borrowed(names));
+            return ExitCode::SUCCESS;
+        }
+        [command, patterns @ ..] if command == "examples" && !patterns.is_empty() => {
+            tool::library::examples(&borrowed(patterns));
+            return ExitCode::SUCCESS;
+        }
+        [command, asked @ ..] if command == "look" && !asked.is_empty() => {
+            tool::library::look(&borrowed(asked));
+            return ExitCode::SUCCESS;
+        }
+        [command, places @ ..] if command == "show" && !places.is_empty() => {
+            tool::library::show(&borrowed(places));
+            return ExitCode::SUCCESS;
+        }
         [command, lines, port, programs, rest @ ..] if command == "lay" && rest.len() <= 1 => {
             return answered(lay::lay(lines, port, programs, rest.first().map(String::as_str)));
         }
+        [command, port, folder] if command == "authors" => return answered(lay::authors(port, folder)),
         [command, folder, rest @ ..] if command == "bugs" => {
             let asked: Vec<String> = rest.iter().filter(|word| !is_flag(word)).cloned().collect();
             return answered(bugs::bugs(folder, &asked, has(rest, "--full"), has(rest, "--again")));

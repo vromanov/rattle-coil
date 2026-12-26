@@ -1,0 +1,85 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Finds a number in a sorted list: `bisect KEY ITEM...`
+
+ghost { from native.List use get_elem? as item_at };
+
+use steps::Steps;
+
+/// Says whether every item is at least as large as the one before it.
+fn is_sorted(items: &[u32]) -> (bool, Steps)
+    ensures sorted { result.0 ≡ true → specs.Sorted items.now }
+    ensures unsorted { result.0 ≡ false → specs.Sorted items.now → ⊥ }
+    ensures fast { result.1 ≤ length items.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut i = 1;
+    while i < items.len() {
+        steps.one();
+        if items[i] < items[i - 1] {
+            return (false, steps);
+        }
+        i += 1;
+    }
+    (true, steps)
+}
+
+/// Returns the first index whose item is at least `key`, or the length if there is none.
+fn lower_bound(items: &[u32], key: u32) -> (usize, Steps)
+    requires { specs.Sorted items.now }
+    ensures bounded { result.0 ≤ length items.now }
+    ensures before { (i x : ℕ) → i < result.0 → item_at items.now i ≡ Some x → x < key }
+    ensures after { (i x : ℕ) → result.0 ≤ i → item_at items.now i ≡ Some x → key ≤ x }
+    ensures fast { 2 ^ result.1 ≤ 2 * length items.now + 1 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut low = 0;
+    let mut high = items.len();
+    while low < high {
+        steps.one();
+        let middle = low + (high - low) / 2;
+        if items[middle] < key {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    (low, steps)
+}
+
+#[unconfined]
+#[partial]
+fn main() -> u8 {
+    let mut numbers: Vec<u32> = Vec::new();
+    for word in std::env::args().skip(1) {
+        match word.parse::<u32>() {
+            Ok(number) => numbers.push(number),
+            Err(_) => {
+                println!("error: {word} is not a whole number from 0 to 4294967295");
+                return 2;
+            }
+        }
+    }
+    let Some((&key, items)) = numbers.split_first() else {
+        println!("usage: bisect KEY ITEM...");
+        return 2;
+    };
+    let (sorted, steps) = is_sorted(items);
+    steps.forget();
+    if !sorted {
+        println!("error: the items are not in ascending order");
+        return 2;
+    }
+    let (at, steps) = lower_bound(items, key);
+    steps.forget();
+    if at < items.len() && items[at] == key {
+        println!("{key} is at index {at}");
+        0
+    } else {
+        println!("{key} is absent, it belongs at index {at}");
+        1
+    }
+}

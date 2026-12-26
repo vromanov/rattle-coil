@@ -1,7 +1,7 @@
 //! `coil lay LINES PORT PROGRAMS [FOLDER]`: the toolchain folder, from a checkout of the port and the two programs.
 //! LINES is `toolchain.txt`, PORT the checkout, PROGRAMS the folder with `rattle.exe` and `antt.dll`. It runs none of
 //! them. FOLDER gets the logic, the standard library, the call table that is made of the port's model of x86, the two
-//! programs, the port's `windows` crate and `toolchain.txt`. Then `coil prepare` proves what all projects share.
+//! programs, the port's `windows` crate, the authors' documents, tests and examples in `authors.pack`, and `toolchain.txt`. Then `coil prepare` proves what all projects share.
 //! No file of it says where it was laid out. The call table's two decisions about texts are in the proved library
 //! `table`. Nothing here is promised.
 
@@ -19,6 +19,10 @@ const PARTS: [&str; 5] = ["BUILD.bazel", "src", "specs", "lemmas", "proofs"];
 /// Where the toolchain has the port's `rattle` folder, and the call table.
 const RATTLE: &str = "external/rattle+";
 const TABLE: &str = "external/rattle++call_table+call_table/src";
+/// What `look`, `show`, `examples` and `docs` read of the checkout beside the library and the logic: the authors'
+/// documents, tests and examples.
+const AUTHORS: [&str; 5] = ["skills", "rattle/docs", "rattle/tests", "rattle/examples", "rattle/compiler/proving"];
+const TEXTS: [&str; 3] = [".rt", ".antt", ".md"];
 const KIT_RULES: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\nrattle_library(name = \"windows\", deps = [\"@rattle//library/std\"])\n";
 
 /// Copies the file, or the folder with all in it. A link of the checkout gives what it leads to.
@@ -43,6 +47,41 @@ fn copy(api: &Api, from: &str, to: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Writes the text files of the authors' folders into one file, each as its path, a zero byte, its text and a zero byte.
+/// One file, since each small one can take a whole cluster of a disk.
+fn pack_authors(port: &str, to: &str) -> Result<(), String> {
+    let mut waiting: Vec<String> = AUTHORS.iter().map(|folder| String::from(*folder)).collect();
+    let mut files = Vec::new();
+    while let Some(name) = waiting.pop() {
+        let from = format!("{port}/{name}");
+        if Path::new(&from).is_dir() {
+            let entries = fs::read_dir(&from).map_err(|error| format!("{from} can't be listed: {error}"))?;
+            for entry in entries {
+                let entry = entry.map_err(|error| format!("{from} can't be listed: {error}"))?;
+                let Ok(below) = entry.file_name().into_string() else {
+                    return Err(format!("{from} has a name that isn't Unicode"));
+                };
+                waiting.push(format!("{name}/{below}"));
+            }
+        } else if TEXTS.iter().any(|ending| name.ends_with(ending)) {
+            files.push(name);
+        }
+    }
+    files.sort();
+    let mut packed = Vec::new();
+    for name in files {
+        let from = format!("{port}/{name}");
+        let text = fs::read(&from).map_err(|error| format!("{from} can't be read: {error}"))?;
+        if !text.contains(&0) {
+            packed.extend_from_slice(name.as_bytes());
+            packed.push(0);
+            packed.extend_from_slice(&text);
+            packed.push(0);
+        }
+    }
+    store::write(to, &packed)
 }
 
 /// Where the text of a model's file begins, behind the comment that says its license, or 0 if it has none. The hash
@@ -141,7 +180,26 @@ fn fill(api: &Api, lines: &str, port: &str, programs: &str, to: &str) -> Result<
     // The port's `windows` crate, for `coil exe`. It lies outside `external`, so it changes the key of no proof.
     copy(api, &format!("{port}/rattle/library/windows/src"), &format!("{to}/kit/windows/src"))?;
     store::write(&format!("{to}/kit/windows/BUILD.bazel"), KIT_RULES.as_bytes())?;
+    pack_authors(port, &format!("{to}/authors.pack"))?;
     store::write(&format!("{to}/toolchain.txt"), written.as_bytes())
+}
+
+/// Writes `authors.pack` alone into a toolchain that is laid out already. The pack is no part of the toolchain's key, so
+/// no proof and no state changes.
+pub fn authors(port: &str, folder: &str) -> Result<bool, String> {
+    let port = port.replace('\\', "/");
+    let folder = folder.replace('\\', "/");
+    let folder = folder.trim_end_matches('/');
+    if !Path::new(&format!("{folder}/toolchain.txt")).exists() {
+        return Err(format!("{folder} is no toolchain: it has no toolchain.txt"));
+    }
+    if !Path::new(&format!("{port}/rattle/docs")).is_dir() {
+        return Err(format!("{port} is no checkout of the port: it has no rattle/docs"));
+    }
+    let pack = format!("{folder}/authors.pack");
+    pack_authors(&port, &pack)?;
+    println!("written: {pack}");
+    Ok(true)
 }
 
 /// What names a toolchain's folder: a digest of its names and contents. `authors.pack` isn't in it: it can be added or

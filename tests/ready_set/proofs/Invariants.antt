@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.bisect.crate.given use is_sorted-given, lower_bound-given
+from native.List use get_elem?, length
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The items before `i` are in order.
+abbrev pub is_sorted {𝓁} : is_sorted-given {𝓁, _}
+is_sorted = record {
+  loop-i = λ now.
+    (1 ≤ now.i)
+    × (now.steps + 1 ≡ now.i)
+    × (now.steps ≤ length now.items.now)
+    × ((a b x y : ℕ) → a ≤ b → b < now.i
+       → get_elem? now.items.now a ≡ some x → get_elem? now.items.now b ≡ some y → x ≤ y);
+  loop-i-measure = λ now. length now.items - now.i;
+}
+
+-- Whatever is before `low` is too small, and whatever is from `high` on is large enough.
+abbrev pub lower_bound {𝓁} : lower_bound-given {𝓁, _}
+lower_bound = record {
+  loop-low = λ now.
+    (now.low ≤ now.high)
+    × (now.high ≤ length now.items.now)
+    × ((i x : ℕ) → i < now.low → get_elem? now.items.now i ≡ some x → x < now.key)
+    × ((i x : ℕ) → now.high ≤ i → get_elem? now.items.now i ≡ some x → now.key ≤ x)
+    × ((now.high - now.low) * 2 ^ now.steps ≤ length now.items.now)
+    × (2 ^ now.steps ≤ 2 * length now.items.now + 1);
+  loop-low-measure = λ now. now.high - now.low;
+}

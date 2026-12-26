@@ -1,0 +1,556 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-survey-given, reuse-same_lines-given, reuse-is_named-given, reuse-only_named-given,
+  report-tally-given, text-append-given, text-begins-given, text-has-given, text-replace_once-given, text-skip-given,
+  report-lazy_tally-given, report-other_error-given, source-arrow-given, source-first_alone-given, source-join-given,
+  source-lends-given, source-says-given, source-says_of-given, verdict-marked-given, verdict-ended-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
+  steps-value-given, steps-loop_body-given, source-mentions-given,
+  toml-quoted-given, toml-read-given, answers-time_limit-given, answers-has_ended-given, answers-spaced-given,
+  answers-list_misplaced-given, source-unchecked-given, source-unit_variants-given, source-variants_in-given, text-places-given,
+  needless-names-given, needless-is_whole-given, needless-opened-given, needless-is_among-given, needless-within-given, needless-tried_answer-given, needless-is_least-given, needless-open_edge-given, needless-reach-given, needless-next_starts-given, needless-heads-given, needless-without-given,
+  find-weight-given, find-has_word-given, find-shared-given, find-best-given, find-weakest-given, find-before-given,
+  find-least-given, find-shortlist-given, paths-named_folder-given, paths-resolve-given, source-parts-given, source-tupled-given
+from Rattle.judge.crate.proofs.Tomls use with_front
+from Rattle.judge.specs use names, is_whole, opened, within, tried_answer, is_least, closed, covers, grounded, unmarked, next_starts, heads, without_parts, any_has, is_named, only_named, same_lines, arrow, begins, by_proof_only, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, first_promise, in_proof, has, holes, joined,
+  largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
+  Reads, any_begins, ended_line, has_line, misplaced, spaced, time_limit, after_brace, unit_variants, variants_in
+from Rattle.judge.specs use split, tail_of, tupled, halved, share, has_number, shared_of, best_of, weakest_of, before, least, picks, unset, shortlist
+from Rattle.judge.specs use inked, other_at, one_folder, resolve, row_at
+from Rattle.judge.specs.Words use DIALECT
+from Rattle.judge.types use toml-Item
+from native.List use drop, get_elem?, length, take
+from native.Bool use ltb
+from RattleGenerated.Prelude use eqb
+from std.Bool use cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- Each loop keeps this: what the notion says of the rest of the text gives what it says of the whole text.
+abbrev pub text-begins {𝓁} : text-begins-given {𝓁, _}
+text-begins = record {
+  loop-i = λ now.
+    (now.i ≤ length now.start.now)
+    × (begins (drop now.i now.start.now) (drop now.i now.text.now) ≡ begins now.start.now now.text.now);
+  loop-i-measure = λ now. length now.start - now.i;
+}
+
+abbrev pub text-skip {𝓁} : text-skip-given {𝓁, _}
+text-skip = record {
+  loop-i = λ now.
+    (now.args.from ≤ now.i) × (now.i ≤ length now.text.now)
+    × (skip now.kind (drop now.i now.text.now) ≡ skip now.kind (drop now.args.from now.text.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub text-append {𝓁} : text-append-given {𝓁, _}
+text-append = record {
+  loop-byte = λ now. now.out.old ++ now.byte-iterator ≡ now.args.out.old ++ now.args.more.now;
+}
+
+abbrev pub text-has {𝓁} : text-has-given {𝓁, _}
+text-has = record {
+  loop-i = λ now. (now.i ≤ length now.text.now) × (has now.word.now (drop now.i now.text.now) ≡ has now.word.now now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub text-replace_once {𝓁} : text-replace_once-given {𝓁, _}
+text-replace_once = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now) × (now.count ≤ now.i) × (now.at ≤ now.i)
+    × (now.count + places now.old.now (drop now.i now.text.now) ≡ places now.old.now now.text.now)
+    × (0 < now.count → begins now.old.now (drop now.at now.text.now) ≡ true);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub report-choose {𝓁} : report-choose-given {𝓁, _}
+report-choose = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (now.shown ≤ now.i)
+    × (now.out ++ choose now.full now.inside now.shown (drop now.i now.lines.now) ≡ choose now.full false 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-any_has {𝓁} : report-any_has-given {𝓁, _}
+report-any_has = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (any_has now.word.now (drop now.i now.lines.now) ≡ any_has now.word.now now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-survey {𝓁} : report-survey-given {𝓁, _}
+report-survey = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (now.promise ≡ first_promise now.i (drop now.i now.lines.now))
+    × (now.goal ≡ first_goal now.i (drop now.i now.lines.now))
+    × (now.head ≡ first_head now.i (drop now.i now.lines.now))
+    × (now.error ≡ first_error now.i (drop now.i now.lines.now))
+    × (now.broken ≡ first_broken now.changed.now now.i (drop now.i now.lines.now))
+    × (now.in_proof ≡ in_proof now.changed.now (drop now.i now.lines.now));
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub reuse-same_lines {𝓁} : reuse-same_lines-given {𝓁, _}
+reuse-same_lines = record {
+  loop-i = λ now.
+    (now.i ≤ length now.one.now) × (length now.one.now ≡ length now.other.now)
+    × (same_lines (drop now.i now.one.now) (drop now.i now.other.now) ≡ same_lines now.one.now now.other.now);
+  loop-i-measure = λ now. length now.one - now.i;
+}
+
+abbrev pub reuse-is_named {𝓁} : reuse-is_named-given {𝓁, _}
+reuse-is_named = record {
+  loop-i = λ now.
+    (now.i ≤ length now.named.now)
+    × (is_named (drop now.i now.named.now) now.path.now ≡ is_named now.named.now now.path.now);
+  loop-i-measure = λ now. length now.named - now.i;
+}
+
+abbrev pub reuse-only_named {𝓁} : reuse-only_named-given {𝓁, _}
+reuse-only_named = record {
+  loop-i = λ now.
+    (now.i ≤ length now.then.now) × (length now.then.now ≡ length now.now.now)
+    × (only_named now.named.now (drop now.i now.then.now) (drop now.i now.now.now)
+      ≡ only_named now.named.now now.then.now now.now.now);
+  loop-i-measure = λ now. length now.then - now.i;
+}
+
+abbrev pub report-tally {𝓁} : report-tally-given {𝓁, _}
+report-tally = record {
+  loop-i = λ now.
+    (now.i ≤ length now.verdicts.now) × (now.by_proof_only ≤ now.refused)
+    × (now.refused + now.broken + now.unknown ≤ now.i)
+    × (now.refused + now.broken + now.unknown + missed now.verdicts.now ≡ now.i + missed (drop now.i now.verdicts.now))
+    × (now.refused + refused_bugs (drop now.i now.verdicts.now) ≡ refused_bugs now.verdicts.now)
+    × (now.broken + broken_bugs (drop now.i now.verdicts.now) ≡ broken_bugs now.verdicts.now)
+    × (now.unknown + unknown_bugs (drop now.i now.verdicts.now) ≡ unknown_bugs now.verdicts.now)
+    × (now.by_proof_only + by_proof_only (drop now.i now.verdicts.now) ≡ by_proof_only now.verdicts.now);
+  loop-i-measure = λ now. length now.verdicts - now.i;
+}
+
+abbrev pub growth-largest {𝓁} : growth-largest-given {𝓁, _}
+growth-largest = record {
+  loop-i = λ now.
+    (now.i ≤ length now.values.now)
+    × (cond (ltb now.best (largest (drop now.i now.values.now))) (largest (drop now.i now.values.now)) now.best
+      ≡ largest now.values.now);
+  loop-i-measure = λ now. length now.values - now.i;
+}
+
+abbrev pub toml-quoted {𝓁} : toml-quoted-given {𝓁, _}
+toml-quoted = record {
+  loop-i = λ now.
+    (now.args.from ≤ now.i) × (now.i ≤ length now.text.now)
+    × (with_front now.value (quoted now.quote now.many now.escaped (drop now.i now.text.now))
+      ≡ quoted now.quote now.many false (drop now.args.from now.text.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+-- What the rest says, goes behind what was read. And if the text says something, so does the rest.
+abbrev pub toml-read {𝓁} : toml-read-given {𝓁, _}
+toml-read = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now)
+    × ((more : List toml-Item) → Reads (drop now.i now.text.now) more → Reads now.text.now (now.items ++ more))
+    × ((all : List toml-Item) → Reads now.text.now all → (more : List toml-Item) × Reads (drop now.i now.text.now) more);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub source-first_alone {𝓁} : source-first_alone-given {𝓁, _}
+source-first_alone = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (first_alone now.byte now.indent now.i (drop now.i now.lines.now) ≡ first_alone now.byte now.indent 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub source-arrow {𝓁} : source-arrow-given {𝓁, _}
+source-arrow = record {
+  loop-i = λ now.
+    (now.i ≤ length now.signature.now) × (now.depth ≤ now.i)
+    × (arrow now.depth (drop now.i now.signature.now) ≡ arrow 0 now.signature.now);
+  loop-i-measure = λ now. length now.signature - now.i;
+}
+
+abbrev pub source-join {𝓁} : source-join-given {𝓁, _}
+source-join = record {
+  loop-line = λ now. now.out.old ++ joined now.line-iterator ≡ now.args.out.old ++ joined now.args.lines.now;
+}
+
+abbrev pub source-lends {𝓁} : source-lends-given {𝓁, _}
+source-lends = record {
+  loop-i = λ now. (now.i ≤ length now.signature.now) × (lends (drop now.i now.signature.now) ≡ lends now.signature.now);
+  loop-i-measure = λ now. length now.signature - now.i;
+}
+
+abbrev pub source-says {𝓁} : source-says-given {𝓁, _}
+source-says = record {
+  loop-i = λ now. (now.i ≤ length now.contract.now) × (says (drop now.i now.contract.now) ≡ says now.contract.now);
+  loop-i-measure = λ now. length now.contract - now.i;
+}
+
+abbrev pub source-says_of {𝓁} : source-says_of-given {𝓁, _}
+source-says_of = record {
+  loop-i = λ now.
+    (now.i ≤ length now.contract.now)
+    × (says_of now.name.now (drop now.i now.contract.now) ≡ says_of now.name.now now.contract.now);
+  loop-i-measure = λ now. length now.contract - now.i;
+}
+
+abbrev pub verdict-marked {𝓁} : verdict-marked-given {𝓁, _}
+verdict-marked = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (now.out ++ marked now.mark.now now.put.now (drop now.i now.lines.now)
+       ≡ marked now.mark.now now.put.now now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub verdict-ended {𝓁} : verdict-ended-given {𝓁, _}
+verdict-ended = record {
+  loop-i = λ now.
+    (now.i ≤ length now.all) × (last_line now.last (drop now.i now.all) ≡ last_line none now.all);
+  loop-i-measure = λ now. length now.all - now.i;
+}
+
+abbrev pub cut-unimport {𝓁} : cut-unimport-given {𝓁, _}
+cut-unimport = record {
+  loop-i = λ now.
+    (now.i ≤ length now.line.now)
+    × (now.out ++ unimport now.name.now 0 (drop now.i now.line.now) ≡ unimport now.name.now 0 now.line.now);
+  loop-i-measure = λ now. length now.line - now.i;
+}
+
+abbrev pub cut-cut {𝓁} : cut-cut-given {𝓁, _}
+cut-cut = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (now.out ++ cut now.name.now now.dropped now.import (drop now.i now.lines.now)
+      ≡ cut now.name.now false false now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-other_error {𝓁} : report-other_error-given {𝓁, _}
+report-other_error = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (other_error now.own.now now.i (drop now.i now.lines.now) ≡ other_error now.own.now 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub report-lazy_tally {𝓁} : report-lazy_tally-given {𝓁, _}
+report-lazy_tally = record {
+  loop-i = λ now.
+    (now.i ≤ length now.verdicts.now) × (now.holes + now.refused + now.not_tried ≡ now.i)
+    × (now.holes + holes (drop now.i now.verdicts.now) ≡ holes now.verdicts.now)
+    × (now.refused + refusals (drop now.i now.verdicts.now) ≡ refusals now.verdicts.now);
+  loop-i-measure = λ now. length now.verdicts - now.i;
+}
+
+abbrev pub steps-loops {𝓁} : steps-loops-given {𝓁, _}
+steps-loops = record {
+  loop-i = λ now.
+    (now.i ≤ length now.body.now)
+    × (now.out ++ loops now.inside now.i (drop now.i now.body.now) ≡ loops false 0 now.body.now);
+  loop-i-measure = λ now. length now.body - now.i;
+}
+
+abbrev pub steps-value {𝓁} : steps-value-given {𝓁, _}
+steps-value = record {
+  loop-i = λ now.
+    (now.args.from ≤ now.i) × (now.i ≤ length now.record.now) × (now.depth ≤ now.i)
+    × (now.out ++ value_of now.depth (drop now.i now.record.now) ≡ value_of 0 (drop now.args.from now.record.now));
+  loop-i-measure = λ now. length now.record - now.i;
+}
+
+abbrev pub steps-measures {𝓁} : steps-measures-given {𝓁, _}
+steps-measures = record {
+  loop-i = λ now.
+    (now.from ≤ now.i) × (now.i ≤ length now.record.now)
+    × (now.out ++ measures (take (now.i - now.from) (drop now.from now.record.now)) (drop now.i now.record.now)
+      ≡ measures [] now.record.now);
+  loop-i-measure = λ now. length now.record - now.i;
+}
+
+abbrev pub steps-loop_body {𝓁} : steps-loop_body-given {𝓁, _}
+steps-loop_body = record {
+  loop-i = λ now.
+    (now.args.at ≤ now.i) × (now.i ≤ length now.body.now) × (now.depth ≤ now.i)
+    × (body_of now.depth (drop now.i now.body.now) ≡ body_of 0 (drop now.args.at now.body.now));
+  loop-i-measure = λ now. length now.body - now.i;
+}
+
+abbrev pub source-mentions {𝓁} : source-mentions-given {𝓁, _}
+source-mentions = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now)
+    × (mentions now.word.now now.inside (drop now.i now.text.now) ≡ mentions now.word.now false now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub answers-time_limit {𝓁} : answers-time_limit-given {𝓁, _}
+answers-time_limit = record {
+  loop-i = λ now. (now.i ≤ length now.lines.now) × (time_limit (drop now.i now.lines.now) ≡ time_limit now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub answers-has_ended {𝓁} : answers-has_ended-given {𝓁, _}
+answers-has_ended = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (has_line (ended_line now.name.now) (drop now.i now.lines.now) ≡ has_line (ended_line now.name.now) now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub answers-spaced {𝓁} : answers-spaced-given {𝓁, _}
+answers-spaced = record {
+  loop-name = λ now. now.out.old ++ spaced now.name-iterator ≡ now.args.out.old ++ spaced now.args.names.now;
+}
+
+abbrev pub answers-list_misplaced {𝓁} : answers-list_misplaced-given {𝓁, _}
+answers-list_misplaced = record {
+  loop-bug = λ now. now.out.old ++ misplaced now.bug-iterator ≡ now.args.out.old ++ misplaced now.args.found.now;
+}
+
+abbrev pub source-unchecked {𝓁} : source-unchecked-given {𝓁, _}
+source-unchecked = record {
+  loop-i = λ now. (now.i ≤ length now.lines.now) × (any_begins DIALECT (drop now.i now.lines.now) ≡ any_begins DIALECT now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub source-unit_variants {𝓁} : source-unit_variants-given {𝓁, _}
+source-unit_variants = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (unit_variants now.name.now (drop now.i now.lines.now) ≡ unit_variants now.name.now now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+  loop-open = λ now. (now.open ≤ length now.text) × (after_brace (drop now.open now.text) ≡ after_brace now.text);
+  loop-open-measure = λ now. length now.text - now.open;
+}
+
+abbrev pub source-variants_in {𝓁} : source-variants_in-given {𝓁, _}
+source-variants_in = record {
+  loop-i = λ now.
+    (now.i ≤ length now.body.now) × (now.depth ≤ now.i)
+    × (now.out ++ variants_in now.depth now.is_next (drop now.i now.body.now) ≡ variants_in 0 true now.body.now);
+  loop-i-measure = λ now. length now.body - now.i;
+}
+
+abbrev pub text-places {𝓁} : text-places-given {𝓁, _}
+text-places = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now) × (now.count ≤ now.i)
+    × (now.count + places now.old.now (drop now.i now.text.now) ≡ places now.old.now now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+-- ---- what `needless` decides
+
+abbrev pub needless-names {𝓁} : needless-names-given {𝓁, _}
+needless-names = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now)
+    × (names now.name.now now.inside (drop now.i now.text.now) ≡ names now.name.now false now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub needless-is_whole {𝓁} : needless-is_whole-given {𝓁, _}
+needless-is_whole = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (is_whole now.passed now.counted now.other (drop now.i now.lines.now) ≡ is_whole false false false now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub needless-opened {𝓁} : needless-opened-given {𝓁, _}
+needless-opened = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (now.out ++ opened now.function (drop now.i now.lines.now) ≡ opened [] now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub needless-is_among {𝓁} : needless-is_among-given {𝓁, _}
+needless-is_among = record {
+  loop-i = λ now.
+    (now.i ≤ length now.all.now)
+    × (has_line now.name.now (drop now.i now.all.now) ≡ has_line now.name.now now.all.now);
+  loop-i-measure = λ now. length now.all - now.i;
+}
+
+abbrev pub needless-within {𝓁} : needless-within-given {𝓁, _}
+needless-within = record {
+  loop-i = λ now.
+    (now.i ≤ length now.open.now)
+    × (within now.target.now (drop now.i now.open.now) ≡ within now.target.now now.open.now);
+  loop-i-measure = λ now. length now.open - now.i;
+}
+
+abbrev pub needless-tried_answer {𝓁} : needless-tried_answer-given {𝓁, _}
+needless-tried_answer = record {
+  loop-i = λ now.
+    (now.i ≤ length now.tried.now)
+    × (tried_answer now.set.now (drop now.i now.tried.now) (drop now.i now.closes.now)
+      ≡ tried_answer now.set.now now.tried.now now.closes.now);
+  loop-i-measure = λ now. length now.tried - now.i;
+}
+
+abbrev pub needless-is_least {𝓁} : needless-is_least-given {𝓁, _}
+needless-is_least = record {
+  loop-i = λ now.
+    (now.i ≤ length now.set.now)
+    × (is_least now.set.now now.tried.now now.closes.now now.i (drop now.i now.set.now)
+      ≡ is_least now.set.now now.tried.now now.closes.now 0 now.set.now);
+  loop-i-measure = λ now. length now.set - now.i;
+}
+
+abbrev pub needless-open_edge {𝓁} : needless-open_edge-given {𝓁, _}
+needless-open_edge = record {
+  loop-k = λ now.
+    (now.k ≤ length now.edges.now)
+    × (closed now.marked.now (drop now.k now.edges.now) ≡ closed now.marked.now now.edges.now);
+  loop-k-measure = λ now. length now.edges - now.k;
+}
+
+abbrev pub needless-reach {𝓁} : needless-reach-given {𝓁, _}
+needless-reach = record {
+  loop-i = λ now.
+    (now.i ≤ length now.start.now) × (now.marked ≡ take now.i now.start.now);
+  loop-i-measure = λ now. length now.start - now.i;
+  loop-marked = λ now.
+    (length now.marked ≡ length now.start.now) × (covers now.marked now.start.now ≡ true)
+    × (grounded now.start.now now.edges.now now.marked 0 now.marked ≡ true);
+  loop-marked-measure = λ now. unmarked now.marked;
+}
+
+abbrev pub needless-next_starts {𝓁} : needless-next_starts-given {𝓁, _}
+needless-next_starts = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (next_starts (drop now.i now.lines.now) ≡ next_starts (drop now.args.from now.lines.now));
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub needless-heads {𝓁} : needless-heads-given {𝓁, _}
+needless-heads = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now)
+    × (now.out ++ heads now.led (drop now.i now.lines.now) ≡ heads false now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub needless-without {𝓁} : needless-without-given {𝓁, _}
+needless-without = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (now.part ≤ now.i)
+    × (now.out ++ without_parts now.gone.now now.part (drop now.i now.heads.now) (drop now.i now.lines.now)
+      ≡ without_parts now.gone.now 0 now.heads.now now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+-- What `find` decides.
+abbrev pub find-weight {𝓁} : find-weight-given {𝓁, _}
+find-weight = record {
+  loop-rest = λ now.
+    (1 ≤ now.out) × (now.out ≤ 64)
+    × (now.out + halved (64 - now.out) now.rest ≡ suc (halved 63 (share now.count now.args.total)));
+  loop-rest-measure = λ now. 64 - now.out;
+}
+
+abbrev pub find-has_word {𝓁} : find-has_word-given {𝓁, _}
+find-has_word = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now) × (has_number now.word (drop now.i now.text.now) ≡ has_number now.word now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub find-shared {𝓁} : find-shared-given {𝓁, _}
+find-shared = record {
+  loop-i = λ now.
+    (now.i ≤ length now.part.now) × (now.out < 1000064)
+    × (shared_of (drop now.i now.part.now) now.line.now now.weights.now now.out
+      ≡ shared_of now.part.now now.line.now now.weights.now 0);
+  loop-i-measure = λ now. length now.part - now.i;
+}
+
+abbrev pub find-best {𝓁} : find-best-given {𝓁, _}
+find-best = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (now.out < 1000064)
+    × (best_of now.part.now now.weights.now now.out (drop now.i now.lines.now)
+      ≡ best_of now.part.now now.weights.now 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub find-weakest {𝓁} : find-weakest-given {𝓁, _}
+find-weakest = record {
+  loop-i = λ now.
+    (now.i ≤ length now.premises.now) × (now.out ≤ 10)
+    × (weakest_of now.lines.now now.weights.now now.out (drop now.i now.premises.now)
+      ≡ weakest_of now.lines.now now.weights.now 10 now.premises.now);
+  loop-i-measure = λ now. length now.premises - now.i;
+}
+
+abbrev pub find-before {𝓁} : find-before-given {𝓁, _}
+find-before = record {
+  loop-i = λ now.
+    (now.i ≤ length now.left.now) × (now.i ≤ length now.right.now)
+    × (before (drop now.i now.left.now) (drop now.i now.right.now) ≡ before now.left.now now.right.now);
+  loop-i-measure = λ now. length now.left - now.i;
+}
+
+abbrev pub find-least {𝓁} : find-least-given {𝓁, _}
+find-least = record {
+  loop-i = λ now.
+    (now.i ≤ length now.rows.now)
+    × (least now.rows.now now.taken.now now.i now.out (drop now.i now.rows.now)
+      ≡ least now.rows.now now.taken.now 0 none now.rows.now)
+    × ((at : ℕ) → now.out ≡ some at → (at < length now.rows.now) × (get_elem? now.taken.now at ≡ some false));
+  loop-i-measure = λ now. length now.rows - now.i;
+}
+
+abbrev pub find-shortlist {𝓁} : find-shortlist-given {𝓁, _}
+find-shortlist = record {
+  loop-i = λ now.
+    (now.i ≤ now.count) × (now.taken ≡ unset now.i);
+  loop-i-measure = λ now. now.count - now.i;
+  loop-out = λ now.
+    (length now.out ≤ now.most) × (0 < length now.orders.now)
+    × (picks now.orders.now now.taken (now.most - length now.out) now.out ≡ shortlist now.orders.now now.count now.most);
+  loop-out-measure = λ now. now.most - length now.out;
+}
+
+-- Where the crates lie.
+abbrev pub paths-named_folder {𝓁} : paths-named_folder-given {𝓁, _}
+paths-named_folder = record {
+  loop-i = λ now.
+    (now.from ≤ now.i) × (now.i ≤ length now.line.now) × (now.from ≤ now.end) × (now.end ≤ now.i)
+    × (cond (eqb (inked (drop now.i now.line.now)) 0) now.end (now.i + inked (drop now.i now.line.now))
+      ≡ now.from + inked (drop now.from now.line.now));
+  loop-i-measure = λ now. length now.line - now.i;
+}
+
+abbrev pub paths-resolve {𝓁} : paths-resolve-given {𝓁, _}
+paths-resolve = record {
+  loop-i = λ now.
+    (now.i ≤ length now.found.now) × (0 < length now.found.now)
+    × (one_folder (other_at (row_at now.found.now 0) now.i (drop now.i now.found.now)) ≡ resolve now.found.now);
+  loop-i-measure = λ now. length now.found - now.i;
+}
+
+abbrev pub source-parts {𝓁} : source-parts-given {𝓁, _}
+source-parts = record {
+  loop-i = λ now.
+    (now.i ≤ length now.inner.now) × (now.depth ≤ now.i)
+    × (now.out ++ split now.depth now.before now.part (drop now.i now.inner.now) ≡ split 0 0 [] now.inner.now);
+  loop-i-measure = λ now. length now.inner - now.i;
+}
+
+abbrev pub source-tupled {𝓁} : source-tupled-given {𝓁, _}
+source-tupled = record {
+  loop-i = λ now. (now.i ≤ length now.codes.now) × (now.out ++ tail_of now.i (drop now.i now.codes.now) ≡ tupled now.codes.now);
+  loop-i-measure = λ now. length now.codes - now.i;
+}

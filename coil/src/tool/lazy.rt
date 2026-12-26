@@ -1,0 +1,463 @@
+//! `lazy`: finds the functions of a crate, puts a lazy answer into a copy of the crate for each, takes out of its
+//! proofs what belongs to the function, and prints what came of it. What is decided about them is in `judge`.
+
+use crate::tool::audit::{head, split, without_comment};
+use crate::tool::crates::{place, place_alone, rule_name};
+use crate::tool::files::{cut, fail, first_word, has_word, in_word, is_dir, name_of, pad, read, remove, sorted, write};
+use crate::answers::Answer;
+use crate::tool::outcome::{below_of, lines_of, show, shown_lines, PART, RESTS_ON};
+use judge::answers;
+use judge::report::{self, Lazy};
+use judge::source::{self, Returns};
+
+/// A function with a body, and what to try it with.
+struct Function {
+    /// As the compiler names it in its goals, such as `edge-impl-Tree-add`.
+    name: String,
+    /// Its file, from the crate's folder.
+    file: String,
+    /// The lines of the braces around its body.
+    open: usize,
+    close: usize,
+    /// The code of each lazy answer.
+    answers: Vec<Vec<u8>>,
+    /// Why nothing is tried, when nothing is.
+    why: String,
+    /// It has a contract and a type that should have an answer, and nothing was tried against it: then the run is no
+    /// pass.
+    is_gap: bool,
+    /// It has a contract, and its type has no lazy answer, such as a struct with an invariant: only a bug tries it.
+    is_past_lazy: bool,
+}
+
+/// The module of a file of `src`, as the start of a name: `src/a/b.rt` is `a-b-`.
+pub fn module_of(file: &str) -> String {
+    let inside = file.strip_prefix("src/").unwrap_or(file);
+    let inside = inside.strip_suffix(".rt").unwrap_or(inside);
+    let mut parts: Vec<&str> = inside.split('/').collect();
+    if parts.len() == 1 && (parts[0] == "lib" || parts[0] == "main") || parts.last() == Some(&"mod") {
+        parts.pop();
+    }
+    parts.iter().map(|part| format!("{part}-")).collect()
+}
+
+/// Whether the crate's rule leaves this module without a proof.
+pub fn is_unproved(rule: &str, module: &str) -> bool {
+    if rule.lines().any(|line| line.trim() == "proved = False,") {
+        return true;
+    }
+    let listed = rule.split_once("unproved = [").and_then(|(_, rest)| rest.split_once(']')).map_or("", |(list, _)| list);
+    !module.is_empty() && listed.split(',').any(|item| item.trim().trim_matches('"') == first_word(module))
+}
+
+/// The words of a type, joined by `-`: `FrameList<T> {` is `FrameList-T`. A lifetime is left out.
+fn words_of(text: &str) -> String {
+    let text = text.split(['{', ';']).next().unwrap_or("");
+    let text = text.split_once(" where ").map_or(text, |(before, _)| before);
+    let mut words = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(in_word) {
+        let is_lifetime = rest[..at].ends_with('\'');
+        let word = first_word(&rest[at..]);
+        if !is_lifetime {
+            words.push(word);
+        }
+        rest = &rest[at + word.len()..];
+    }
+    words.join("-")
+}
+
+/// What stands behind the generics that a text begins with.
+pub fn past_generics(text: &str) -> &str {
+    if !text.starts_with('<') {
+        return text;
+    }
+    let mut depth = 0;
+    for (at, letter) in text.char_indices() {
+        match letter {
+            '<' => depth += 1,
+            '>' if !text[..at].ends_with('-') => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return &text[at + 1..];
+        }
+    }
+    text
+}
+
+/// The line that opens the block around an indented function, without its `pub`.
+pub fn opening_of<'a>(code: &[&'a str], at: usize) -> Option<&'a str> {
+    let opening = *code[..at].iter().rev().find(|line| {
+        line.chars().next().is_some_and(|letter| !letter.is_whitespace() && letter != '{' && letter != '#')
+            && !line.starts_with("where")
+    })?;
+    Some(match opening.strip_prefix("pub(") {
+        Some(rest) => rest.split_once(") ").map_or("", |(_, rest)| rest),
+        None => opening.strip_prefix("pub ").unwrap_or(opening),
+    })
+}
+
+/// The start of a name that an indented function gets from the block around it: `impl-TYPE-`, `TRAIT-` or `MODULE-`.
+/// Nothing, if that block is of another kind.
+pub fn owner_of(code: &[&str], at: usize) -> Option<String> {
+    let opening = opening_of(code, at)?;
+    if let Some(rest) = opening.strip_prefix("impl") {
+        return Some(format!("impl-{}-", words_of(past_generics(rest))));
+    }
+    let rest = opening.strip_prefix("trait ").or_else(|| opening.strip_prefix("mod "))?;
+    Some(format!("{}-", first_word(rest)))
+}
+
+/// A header of a function, read.
+struct Header {
+    signature: String,
+    contract: String,
+    /// The lines of the body's braces, if each of them stands alone.
+    braces: Option<(usize, usize)>,
+}
+
+/// The header of the function whose head is at `at`, unless it has no body. Its lines end before the next head.
+fn header(code: &[&str], bytes: &[Vec<u8>], at: usize, indent: usize) -> Option<Header> {
+    let stop = (at + 1..code.len()).find(|&i| head(code[i]).is_some()).unwrap_or(code.len());
+    // Without a contract `{` stands at the end of the signature, as in an impl of a trait.
+    let behind = (at..stop).find(|&i| code[i].ends_with('{') || code[i].ends_with(';'))
+        .filter(|&i| code[i].ends_with('{') && code[i].trim() != "{" && !code[at..i + 1].iter().any(|line| says_clause(line)));
+    let alone = source::first_alone(&bytes[at + 1..stop], indent, b'{').map(|i| at + 1 + i);
+    // A declaration ends with a semicolon, and what stands behind it isn't its body.
+    let alone = alone.filter(|&open| !code[at..open].iter().any(|line| line.ends_with(';')));
+    let (end, braces) = match behind.map(|open| (open, open + 1)).or(alone.map(|open| (open, open))) {
+        Some((open, end)) => {
+            let close = source::first_alone(&bytes[open + 1..], indent, b'}').map(|i| open + 1 + i);
+            (end, close.map(|close| (open, close)))
+        }
+        None => {
+            let line = code[at].trim_end();
+            if !line.ends_with('{') && !(line.contains('{') && line.ends_with('}')) {
+                return None;
+            }
+            (at + 1, None)
+        }
+    };
+    let text: Vec<&str> = code[at..end].iter().map(|line| line.trim()).collect();
+    let (signature, contract) = split(text.join(" ").trim_end_matches([' ', '{']));
+    Some(Header { signature, contract, braces })
+}
+
+pub fn says_clause(text: &str) -> bool {
+    ["requires", "ensures", "spec"].iter().any(|word| has_word(text, word))
+}
+
+/// The code of each variant without data of the crate's enum that is written as `written`. `self_type` is the type of the
+/// block around the function, for a result `Self`.
+fn variants_of(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+    let written = written.split_once(" where ").map_or(written, |(before, _)| before);
+    let path = written.split('<').next().unwrap_or("").trim();
+    if path.is_empty() || !path.chars().all(|letter| in_word(letter) || letter == ':') {
+        return Vec::new();
+    }
+    let name = path.rsplit("::").next().unwrap_or(path);
+    let name = if name == "Self" { self_type } else { name };
+    for lines in sources {
+        let variants = source::unit_variants(lines, name.as_bytes());
+        if !variants.is_empty() {
+            return variants.iter().map(|variant| source::variant_code(path.as_bytes(), variant)).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// The code of each lazy answer of a type.
+fn codes_of(kind: Returns, written: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+    match kind {
+        Returns::Other => variants_of(&String::from_utf8_lossy(written), self_type, sources),
+        _ => source::bodies(kind).into_iter().map(source::code_of).collect(),
+    }
+}
+
+/// The code of each lazy answer of a type as written. A tuple gets the answers of its parts side by side: the first
+/// takes the first answer of each part, the next the second, and a part without one more keeps its last. Nothing, if a
+/// part has no answer.
+fn codes_for(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+    let written = written.trim();
+    if let Some(inner) = written.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+        let parts = source::parts(inner.as_bytes());
+        if parts.len() > 1 {
+            let codes: Vec<Vec<Vec<u8>>> =
+                parts.iter().map(|part| codes_for(&String::from_utf8_lossy(part), self_type, sources)).collect();
+            if codes.iter().any(|part| part.is_empty()) {
+                return Vec::new();
+            }
+            let most = codes.iter().map(|part| part.len()).max().unwrap_or(0);
+            return (0..most).map(|k| {
+                let taken: Vec<Vec<u8>> = codes.iter().map(|part| part[k.min(part.len() - 1)].clone()).collect();
+                source::tupled(&taken)
+            }).collect();
+        }
+    }
+    codes_of(source::kind_of(written.as_bytes(), 0), written.as_bytes(), self_type, sources)
+}
+
+/// The code of each lazy answer for a signature.
+fn answers_of(signature: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+    let Some(after) = source::arrow(signature) else {
+        return codes_of(source::returns(signature), b"", self_type, sources);
+    };
+    let written = String::from_utf8_lossy(&signature[after..]);
+    let written = written.split_once(" where ").map_or(&written[..], |(before, _)| before);
+    codes_for(written, self_type, sources)
+}
+
+/// The lines of each file of the crate's source, without comments.
+fn sources_of(folder: &str) -> Vec<Vec<Vec<u8>>> {
+    sorted(&format!("{folder}/src")).iter().filter(|path| path.ends_with(".rt"))
+        .map(|path| read(path).lines().map(|line| without_comment(line).trim_end().as_bytes().to_vec()).collect())
+        .collect()
+}
+
+/// Every function of the crate that has a body.
+fn functions(folder: &str) -> Vec<Function> {
+    let rule = read(&format!("{folder}/BUILD.bazel"));
+    let sources = sources_of(folder);
+    let mut found = Vec::new();
+    // What a trait declares with a contract holds for its impls too. And the traits that the crate declares.
+    let (mut declared, mut traits) = (Vec::new(), Vec::new());
+    // Impls of a trait whose functions say no contract themselves: the trait and the function, and which one in `found`.
+    let mut inherited = Vec::new();
+    for path in sorted(&format!("{folder}/src")).iter().filter(|path| path.ends_with(".rt")) {
+        let file = &path[folder.len() + 1..];
+        let module = module_of(file);
+        let text = read(path);
+        let code: Vec<&str> = text.lines().map(|line| without_comment(line).trim_end()).collect();
+        let bytes: Vec<Vec<u8>> = code.iter().map(|line| line.as_bytes().to_vec()).collect();
+        for line in &code {
+            if let Some(rest) = line.strip_prefix("pub ").unwrap_or(line).strip_prefix("trait ") {
+                traits.push(String::from(first_word(rest)));
+            }
+        }
+        for at in 0..code.len() {
+            let Some((indent, short)) = head(code[at]) else {
+                continue;
+            };
+            let owner = if indent.is_empty() { Some(String::new()) } else { owner_of(&code, at) };
+            let is_known = owner.is_some();
+            let owner = owner.unwrap_or(String::new());
+            let name = format!("{module}{owner}{short}");
+            // A declaration without a body is no function to try, but its contract may hold for an impl.
+            let Some(header) = header(&code, &bytes, at, indent.len()) else {
+                let end = (at..code.len()).find(|&i| code[i].ends_with(';')).unwrap_or(at);
+                if code[at..end + 1].iter().any(|line| has_word(line, "requires") || has_word(line, "ensures")) {
+                    declared.push(format!("{owner}{short}"));
+                }
+                continue;
+            };
+            // `impl-TYPE-` or `impl-TRAIT-for-TYPE-`.
+            let block = owner.strip_prefix("impl-").unwrap_or("");
+            let self_type = block.split_once("-for-").map_or(block, |(_, of)| of).split('-').next().unwrap_or("");
+            let answers = answers_of(header.signature.as_bytes(), self_type, &sources);
+            let mut why = String::new();
+            let mut is_gap = false;
+            let mut is_past_lazy = false;
+            if !is_known {
+                is_gap = true;
+                why = String::from("what it stands in isn't understood");
+            } else if is_unproved(&rule, &module) {
+                why = String::from("the crate's rule leaves it unproved");
+            } else if header.braces.is_none() && says_clause(&header.contract) {
+                is_gap = true;
+                why = String::from("its `{` and `}` don't stand alone on their lines");
+            } else if !says_clause(&header.contract) {
+                why = String::from("no contract");
+                if let Some(rest) = owner.strip_prefix("impl-") {
+                    if let Some((trait_name, _)) = rest.split_once("-for-") {
+                        inherited.push((format!("{trait_name}-{short}"), found.len()));
+                    }
+                }
+            } else if answers.is_empty() {
+                is_past_lazy = true;
+                let kind = header.signature.rsplit_once("->").map_or("", |(_, kind)| kind.trim());
+                why = format!("no answer can be made for `{}`", cut(kind, 40));
+            }
+            if header.braces.is_some() && owner.strip_prefix("impl-").is_none() && !owner.is_empty() && says_clause(&header.contract) {
+                declared.push(format!("{owner}{short}"));
+            }
+            let (open, close) = header.braces.unwrap_or((0, 0));
+            found.push(Function { name, file: String::from(file), open, close, answers, why, is_gap, is_past_lazy });
+        }
+    }
+    for (wanted, at) in inherited {
+        let trait_name = wanted.split('-').next().unwrap_or("");
+        if declared.contains(&wanted) {
+            found[at].is_gap = found[at].close == 0;
+            found[at].is_past_lazy = found[at].close != 0 && found[at].answers.is_empty();
+            found[at].why = if found[at].close == 0 {
+                String::from("its contract is in the trait, and its `{` and `}` don't stand so that a body can be put between")
+            } else if found[at].answers.is_empty() {
+                String::from("no answer can be made for its type")
+            } else {
+                String::new()
+            };
+        } else if !traits.iter().any(|known| known == trait_name) {
+            found[at].why = String::from("its trait is in another crate, so its contract isn't seen");
+        }
+    }
+    found
+}
+
+/// The functions that were asked for: all, or each that a word names, in full or by the end of its name.
+fn chosen(folder: &str, asked: &[&str]) -> Vec<Function> {
+    let all = functions(folder);
+    let fits = |function: &Function, word: &str| function.name == word || function.name.ends_with(&format!("-{word}"));
+    for word in asked {
+        if !all.iter().any(|function| fits(function, word)) {
+            let names: Vec<&str> = all.iter().map(|function| function.name.as_str()).collect();
+            fail(&format!("no function {word} with a body here. There are: {}", names.join(", ")));
+        }
+    }
+    all.into_iter().filter(|function| asked.is_empty() || asked.iter().any(|word| fits(function, word))).collect()
+}
+
+/// Each lazy answer that is tried, in the order of the report.
+fn tries(functions: &[Function]) -> Vec<(&Function, &[u8])> {
+    let mut tries = Vec::new();
+    for function in functions.iter().filter(|function| function.why.is_empty()) {
+        for body in &function.answers {
+            tries.push((function, body.as_slice()));
+        }
+    }
+    tries
+}
+
+/// Makes a copy of the crate for each lazy answer, and prints the script for the sandbox.
+pub fn plan(folder: &str, workspace: &str, asked: &[&str]) -> Vec<(String, String, String)> {
+    let rule = rule_name(folder);
+    let group = format!("lazy-{}", name_of(folder));
+    remove(&format!("{workspace}/{group}"));
+    let functions = chosen(folder, asked);
+    let tries = tries(&functions);
+    if tries.is_empty() {
+        return Vec::new();
+    }
+    let name = name_of(folder);
+    place(workspace, folder, &format!("crates/{name}"));
+    // The unbroken crate is checked whole, and each other one only in the goals of its function.
+    let mut copies = Vec::new();
+    for (number, (function, body)) in tries.iter().enumerate() {
+        let package = format!("{group}/{number}");
+        place_alone(workspace, folder, &package);
+        let target = format!("{workspace}/{package}");
+        let file = format!("{target}/{}", function.file);
+        let lines = lines_of(&read(&file));
+        if function.open >= lines.len() || function.close > lines.len() {
+            fail(&format!("{} changed while it was read", function.file));
+        }
+        let text = source::with_body(&lines, function.open, function.close, body);
+        write(&file, &String::from_utf8_lossy(&text));
+        let proofs = format!("{target}/proofs");
+        // A crate that the default tactic proves has no `proofs/`.
+        let files = if is_dir(&proofs) { sorted(&proofs) } else { Vec::new() };
+        for path in files.iter().filter(|path| path.ends_with(".antt")) {
+            let left = judge::cut::cut(&lines_of(&read(path)), function.name.as_bytes());
+            write(path, &String::from_utf8_lossy(&left));
+        }
+        copies.push((format!("{number}"), package, format!("--only {}", function.name)));
+    }
+    copies
+}
+
+/// What a line says about one lazy answer, from the part of the output that is about it.
+fn told(verdict: Lazy, part: &str) -> String {
+    let line = |number: usize| part.lines().nth(number).unwrap_or("").trim_start();
+    match verdict {
+        Lazy::Hole => String::from("HOLE: proved. Right only if it is the answer for every input"),
+        Lazy::Refused(number) => {
+            let goal = line(number).strip_prefix("goal ").unwrap_or(line(number));
+            format!("refused: {}", goal.split_once(',').map_or(goal, |(name, _)| name))
+        }
+        Lazy::Broke(number) => {
+            let error = line(number).strip_prefix("error: ").unwrap_or(line(number));
+            format!("not tried: {}", cut(error, 90))
+        }
+        Lazy::Silent => String::from("not tried: the check gave no answer, --full shows what it gave"),
+    }
+}
+
+/// Prints a line for each lazy answer and for each function without one. The answer is whether there is no hole.
+pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool, answer: &mut Answer) -> bool {
+    let output = &read(output_file);
+    let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();
+    let part_of = |name: &str| parts.iter().rev().find(|(known, _)| *known == name).map(|(_, part)| *part);
+    let functions = chosen(folder, asked);
+    let tries = tries(&functions);
+    let unbroken = part_of("unbroken");
+    let lines = lines_of(output);
+    let seconds = answers::time_limit(&lines);
+    if !tries.is_empty() && !unbroken.is_some_and(|part| part.contains("passes its trial")) {
+        if !seconds.is_empty() && !answers::has_ended(&lines, b"unbroken") {
+            // A function has as many tries as it has answers, and is named once.
+            let mut names: Vec<Vec<u8>> = tries.iter().map(|(function, _)| function.name.as_bytes().to_vec()).collect();
+            names.dedup();
+            println!("{}", String::from_utf8_lossy(&answers::unanswered(&seconds, &names)));
+            return false;
+        }
+        show(unbroken.unwrap_or(output), full);
+        fail("the unbroken crate doesn't pass, so lazy answers say nothing");
+    }
+    let width = functions.iter().map(|function| function.name.chars().count()).max().unwrap_or(0) + 2;
+    let longest = tries.iter().map(|(_, body)| String::from_utf8_lossy(body).chars().count()).max().unwrap_or(0);
+    let code_width = longest.max(10) + 2;
+    let mut verdicts = Vec::new();
+    let mut without = 0;
+    let mut gaps = 0;
+    let mut past_lazy = Vec::new();
+    let mut number = 0;
+    let mut left: Vec<Vec<u8>> = Vec::new();
+    for function in &functions {
+        if !function.why.is_empty() {
+            without += 1;
+            gaps += usize::from(function.is_gap);
+            if function.is_past_lazy {
+                past_lazy.push(function.name.as_str());
+            }
+            answer.say(&format!("{}{}not tried: {}", pad(&function.name, width), pad("-", code_width), function.why));
+            continue;
+        }
+        for body in &function.answers {
+            let part = part_of(&format!("{number}")).unwrap_or("");
+            let has_ended = answers::has_ended(&lines, format!("{number}").as_bytes());
+            number += 1;
+            let verdict = report::lazy_verdict(&lines_of(part), function.name.as_bytes());
+            let code = String::from_utf8_lossy(body);
+            let code = if code.is_empty() { "nothing" } else { &code };
+            let answered = answers::is_lazy_answered(has_ended, !seconds.is_empty(), verdict);
+            let said = if answered { told(verdict, part) } else { String::from("not tried: no answer came") };
+            if !answered {
+                left.push(function.name.as_bytes().to_vec());
+            }
+            answer.say(&format!("{}{}{}", pad(&function.name, width), pad(code, code_width), said));
+            if full {
+                answer.say(&shown_lines(part, false));
+            }
+            verdicts.push(verdict);
+        }
+    }
+    let tally = report::lazy_tally(&verdicts);
+    answer.say(RESTS_ON);
+    left.dedup();
+    if !left.is_empty() {
+        answer.say(&String::from_utf8_lossy(&answers::unanswered(&seconds, &left)));
+    }
+    answer.say(&format!("holes: {}. Of {} lazy answers {} are refused and {} not tried. Functions without one: {without}",
+        tally.holes, verdicts.len(), tally.refused, tally.not_tried));
+    // Last, so that they are read: the contracts that no lazy answer was tried against.
+    let functions_of = |count: usize| if count == 1 { "function" } else { "functions" };
+    if !past_lazy.is_empty() {
+        let count = past_lazy.len();
+        answer.say(&format!("not tried: {count} {}, their types have no lazy answer: {}. Break them in bugs.toml",
+            functions_of(count), past_lazy.join(", ")));
+    }
+    if gaps > 0 {
+        answer.say(&format!("not tried: {gaps} {} with a contract. That is no pass", functions_of(gaps)));
+    }
+    tally.holes == 0 && left.is_empty() && gaps == 0
+}
