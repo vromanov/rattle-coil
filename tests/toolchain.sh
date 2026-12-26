@@ -34,3 +34,4 @@ cp "$probe/bin/antt.dll" "$rattle/"
 sed 's/^rattle .*/rattle external\/rattle+\/rattle.exe/' "$here/toolchain.txt" >"$out/toolchain.txt"
 du -sh "$out"
 find "$out" -type f | wc -l
+echo "now, in Windows: run coil prepare with COIL_TOOLCHAIN set to this folder, so that no first check waits for what all projects share"
