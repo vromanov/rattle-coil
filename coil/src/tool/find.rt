@@ -81,13 +81,11 @@ struct Goal {
     known: Vec<Vec<String>>,
 }
 
-#[unconfined]
 fn is_name_letter(letter: char) -> bool {
     letter.is_ascii_alphanumeric() || letter == '_' || letter == '?' || letter == '\'' || letter == '-'
 }
 
 /// The names and signs of a text, each once.
-#[unconfined]
 fn words_of(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for word in text.split(|letter: char| !is_name_letter(letter)) {
@@ -109,7 +107,6 @@ fn words_of(text: &str) -> Vec<String> {
 }
 
 /// The statement behind a lemma's name, split: its premises and its conclusion, without the names that it binds.
-#[unconfined]
 fn parts_of(text: &str) -> (Vec<Vec<String>>, Vec<String>) {
     // What stands in brackets at the top, and the rest with a mark in the place of each binder.
     let mut groups: Vec<String> = Vec::new();
@@ -164,7 +161,6 @@ fn parts_of(text: &str) -> (Vec<Vec<String>>, Vec<String>) {
 }
 
 /// The goals that a trial left open, with what is known at each.
-#[unconfined]
 fn goals_of(output: &str) -> Vec<Goal> {
     let mut goals: Vec<Goal> = Vec::new();
     let mut function = String::new();
@@ -193,14 +189,12 @@ fn goals_of(output: &str) -> Vec<Goal> {
 }
 
 /// Whether a word of the command names the goal: `function-goal`, the function or the goal's own name.
-#[unconfined]
 fn is_asked(goal: &Goal, word: &str) -> bool {
     let name = String::from_utf8_lossy(&goal.name).into_owned();
     name == word || goal.function == word || name.strip_prefix(goal.function.as_str()).is_some_and(|rest| rest.get(1..) == Some(word))
 }
 
 /// The import lines and definitions of another crate's proofs that a lemma there needs, if it can be pasted.
-#[unconfined]
 fn pasted(of: &search::Crate, edges: &[(usize, usize)], item: usize) -> Option<Pasted> {
     let start: Vec<bool> = (0..of.items.len()).map(|at| at == item).collect();
     let needed = decide::reach(&start, edges);
@@ -242,7 +236,6 @@ fn pasted(of: &search::Crate, edges: &[(usize, usize)], item: usize) -> Option<P
 
 /// The public lemmas of a crate: those of `specs/Lemmas.antt`, and those of its proofs. `own`: the crate that is asked
 /// about, whose proofs it can use as they are.
-#[unconfined]
 fn crate_lemmas(folder: &str, name: &str, own: bool, out: &mut Vec<Lemma>) {
     let of = search::crate_at(folder, name);
     let edges = search::uses(&of.items);
@@ -272,7 +265,6 @@ fn crate_lemmas(folder: &str, name: &str, own: bool, out: &mut Vec<Lemma>) {
 }
 
 /// Every lemma that could go into the default tactic. Of those that two places state alike, the nearest stays.
-#[unconfined]
 fn lemmas(workspace: &str, name: &str, counted: &str) -> Vec<Lemma> {
     let own = format!("{workspace}/crates/{name}");
     let mut out = Vec::new();
@@ -301,7 +293,6 @@ fn lemmas(workspace: &str, name: &str, counted: &str) -> Vec<Lemma> {
 }
 
 /// The places of the authors' entries in `all`, which gets those that aren't a lemma of it, such as a set.
-#[unconfined]
 fn authors(all: &mut Vec<Lemma>) -> Vec<usize> {
     let mut places = Vec::new();
     for (module, name) in AUTHORS {
@@ -321,14 +312,12 @@ fn authors(all: &mut Vec<Lemma>) -> Vec<usize> {
 }
 
 /// The place of each word of `words` in the sorted vocabulary.
-#[unconfined]
 fn numbered(words: &[String], vocabulary: &[String]) -> Vec<usize> {
     words.iter().filter_map(|word| vocabulary.binary_search(word).ok()).collect()
 }
 
 /// The lemmas that can have to do with the goals, the most likely first: for each goal its own order, and the goals take
 /// turns. The second result is how many share a name with a goal.
-#[unconfined]
 fn ranked(all: &[Lemma], goals: &[Goal]) -> (Vec<usize>, usize) {
     let parts: Vec<(Vec<Vec<String>>, Vec<String>)> = all.iter().map(|lemma| parts_of(&lemma.text)).collect();
     let words: Vec<Vec<String>> = parts.iter().map(|(premises, conclusion)| {
@@ -396,7 +385,6 @@ fn ranked(all: &[Lemma], goals: &[Goal]) -> (Vec<usize>, usize) {
 }
 
 /// The lemma's place in the rule set of a probe, with the line that brings its name there.
-#[unconfined]
 fn candidate(of: &search::Crate, lemma: &Lemma, modules: &[String]) -> search::Candidate {
     let is_here = lemma.pasted.is_some() || lemma.module == format!("Rattle.{}.crate.proofs.Lib", of.name);
     if is_here || search::imports_name(of, &lemma.module, &lemma.name) {
@@ -415,7 +403,6 @@ fn candidate(of: &search::Crate, lemma: &Lemma, modules: &[String]) -> search::C
 }
 
 /// `text` with these lines above its first declaration. A blank line stands between.
-#[unconfined]
 fn above_first(text: &str, added: &str) -> String {
     let mut out = String::new();
     let mut is_placed = false;
@@ -438,7 +425,6 @@ fn above_first(text: &str, added: &str) -> String {
 }
 
 /// What a probe puts above the first declaration for the members of the set.
-#[unconfined]
 fn pasted_for(lemmas: &[&Lemma], text: &str) -> String {
     let mut imports: Vec<&String> = Vec::new();
     let mut texts = String::new();
@@ -469,14 +455,12 @@ fn pasted_for(lemmas: &[&Lemma], text: &str) -> String {
 }
 
 /// The crate's `Lib.antt` with the rule set of `set` and what its members need.
-#[unconfined]
 fn lib_of(text: &str, members: &[&Lemma], all: &[search::Candidate], set: &[u8]) -> String {
     let added = pasted_for(members, text);
     let text = if added.is_empty() { String::from(text) } else { above_first(text, &added) };
     search::ruled(&text, all, set)
 }
 
-#[unconfined]
 fn lib_text(of: &search::Crate) -> String {
     let lib = of.sources.iter().find(|source| source.path == "proofs/Lib.antt");
     match lib {
@@ -485,7 +469,6 @@ fn lib_text(of: &search::Crate) -> String {
     }
 }
 
-#[unconfined]
 fn copy_with(of: &search::Crate, target: &str, lib: &str) {
     remove(target);
     make_dir(target);
@@ -495,7 +478,6 @@ fn copy_with(of: &search::Crate, target: &str, lib: &str) {
 }
 
 /// Puts the crate into the workspace and lists it, as for a trial. The words are the goals that are asked for.
-#[unconfined]
 pub fn plan(folder: &str, workspace: &str, words: &[&str]) {
     rule_name(folder);
     let name = name_of(folder);
@@ -514,7 +496,6 @@ struct Closed {
 
 /// Prints the names of the copies to try, or nothing once the report is written to `report` of the notes. `seconds`: how
 /// long the tries have taken.
-#[unconfined]
 pub fn probe(workspace: &str, name: &str, notes: &str, seconds: u64) {
     let of = search::crate_at(&format!("{workspace}/crates/{name}"), name);
     let group = format!("{workspace}/find-{name}");
@@ -722,13 +703,11 @@ pub fn probe(workspace: &str, name: &str, notes: &str, seconds: u64) {
     write(&format!("{notes}/report"), &report);
 }
 
-#[unconfined]
 fn lines_of_text(text: &str) -> Vec<String> {
     text.lines().map(String::from).collect()
 }
 
 /// `from MODULE use NAME` for a lemma, if nothing else of that name is near.
-#[unconfined]
 fn plainly(of: &search::Crate, text: &str, lemma: &Lemma, found: &[usize], places: &[Option<usize>], all: &[Lemma])
     -> Option<search::Candidate> {
     let same = found.iter().filter_map(|&at| places[at]).filter(|&at| all[at].name == lemma.name).count();
@@ -745,7 +724,6 @@ fn plainly(of: &search::Crate, text: &str, lemma: &Lemma, found: &[usize], place
 }
 
 /// Prints the report. The answer is whether no goal is open that no lemma was found for.
-#[unconfined]
 pub fn judge(output_file: &str) -> bool {
     let output = read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();

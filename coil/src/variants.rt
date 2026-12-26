@@ -40,7 +40,6 @@ struct Trying {
 
 /// Runs each copy's trial. It gives what each printed, in the order of the copies. `step` is the step of the healthy
 /// library's trial, which has run. `what` names the copies on the line of progress.
-#[unconfined]
 pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what: &str)
     -> Result<Vec<Printed>, String> {
     let outputs = texts(&step.outputs);

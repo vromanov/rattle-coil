@@ -49,7 +49,6 @@ pub struct Called {
 }
 
 /// The body without `::<...>`, behind which a call's `(` would not be seen.
-#[unconfined]
 fn without_turbofish(body: &str) -> String {
     let mut out = String::new();
     let mut rest = body;
@@ -75,7 +74,6 @@ fn without_turbofish(body: &str) -> String {
 }
 
 /// The type and the trait of a method, from the start of its name: `impl-TYPE-`, `impl-TRAIT-for-TYPE-` or `TRAIT-`.
-#[unconfined]
 fn type_and_trait(owner: &str) -> (&str, &str) {
     match owner.strip_prefix("impl-") {
         Some(rest) => match rest.split_once("-for-") {
@@ -86,7 +84,6 @@ fn type_and_trait(owner: &str) -> (&str, &str) {
     }
 }
 
-#[unconfined]
 fn read_file(folder: &str, krate: &str, file: &str, found: &mut Vec<Callable>) {
     let text = read(file);
     let lines: Vec<&str> = text.lines().collect();
@@ -132,7 +129,6 @@ fn read_file(folder: &str, krate: &str, file: &str, found: &mut Vec<Callable>) {
 }
 
 /// Whether the path `what::` before a name can lead to the function.
-#[unconfined]
 fn is_named(what: &str, callee: &Callable) -> bool {
     if callee.is_method {
         // One capital letter is a generic, and its type isn't known.
@@ -144,13 +140,11 @@ fn is_named(what: &str, callee: &Callable) -> bool {
 }
 
 /// Whether the caller's file brings something of the crate, and with `name`, that.
-#[unconfined]
 fn brings(caller: &Callable, krate: &str, name: &str) -> bool {
     caller.uses.iter().any(|(root, used)| root == krate && (name.is_empty() || used.contains('*') || has_word(used, name)))
 }
 
 /// Whether a call that is written so can lead into the crate beside. `what`: the path's last word, `root` its first.
-#[unconfined]
 fn reaches(caller: &Callable, callee: &Callable, call: Call, root: &str, what: &str) -> bool {
     let krate = callee.krate.as_str();
     match call {
@@ -169,7 +163,6 @@ fn reaches(caller: &Callable, callee: &Callable, call: Call, root: &str, what: &
 }
 
 /// The calls in the caller's body of others that take steps and count for it.
-#[unconfined]
 pub fn calls(caller: &Callable, all: &[Callable]) -> Vec<Called> {
     let body = caller.body.as_str();
     let mut found: Vec<Called> = Vec::new();
@@ -213,7 +206,6 @@ pub fn calls(caller: &Callable, all: &[Callable]) -> Vec<Called> {
 }
 
 /// Every function of the crate, and of each crate below it that is found.
-#[unconfined]
 pub fn functions(folder: &str) -> Vec<Callable> {
     let mut found = Vec::new();
     let mut folders = vec![(String::from(folder), String::new())];

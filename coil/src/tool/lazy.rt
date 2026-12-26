@@ -27,7 +27,6 @@ struct Function {
 }
 
 /// The module of a file of `src`, as the start of a name: `src/a/b.rt` is `a-b-`.
-#[unconfined]
 pub fn module_of(file: &str) -> String {
     let inside = file.strip_prefix("src/").unwrap_or(file);
     let inside = inside.strip_suffix(".rt").unwrap_or(inside);
@@ -39,7 +38,6 @@ pub fn module_of(file: &str) -> String {
 }
 
 /// Whether the crate's rule leaves this module without a proof.
-#[unconfined]
 pub fn is_unproved(rule: &str, module: &str) -> bool {
     if rule.lines().any(|line| line.trim() == "proved = False,") {
         return true;
@@ -49,7 +47,6 @@ pub fn is_unproved(rule: &str, module: &str) -> bool {
 }
 
 /// The words of a type, joined by `-`: `FrameList<T> {` is `FrameList-T`. A lifetime is left out.
-#[unconfined]
 fn words_of(text: &str) -> String {
     let text = text.split(['{', ';']).next().unwrap_or("");
     let text = text.split_once(" where ").map_or(text, |(before, _)| before);
@@ -67,7 +64,6 @@ fn words_of(text: &str) -> String {
 }
 
 /// What stands behind the generics that a text begins with.
-#[unconfined]
 pub fn past_generics(text: &str) -> &str {
     if !text.starts_with('<') {
         return text;
@@ -87,7 +83,6 @@ pub fn past_generics(text: &str) -> &str {
 }
 
 /// The line that opens the block around an indented function, without its `pub`.
-#[unconfined]
 pub fn opening_of<'a>(code: &[&'a str], at: usize) -> Option<&'a str> {
     let opening = *code[..at].iter().rev().find(|line| {
         line.chars().next().is_some_and(|letter| !letter.is_whitespace() && letter != '{' && letter != '#')
@@ -101,7 +96,6 @@ pub fn opening_of<'a>(code: &[&'a str], at: usize) -> Option<&'a str> {
 
 /// The start of a name that an indented function gets from the block around it: `impl-TYPE-`, `TRAIT-` or `MODULE-`.
 /// Nothing, if that block is of another kind.
-#[unconfined]
 pub fn owner_of(code: &[&str], at: usize) -> Option<String> {
     let opening = opening_of(code, at)?;
     if let Some(rest) = opening.strip_prefix("impl") {
@@ -120,7 +114,6 @@ struct Header {
 }
 
 /// The header of the function whose head is at `at`, unless it has no body. Its lines end before the next head.
-#[unconfined]
 fn header(code: &[&str], bytes: &[Vec<u8>], at: usize, indent: usize) -> Option<Header> {
     let stop = (at + 1..code.len()).find(|&i| head(code[i]).is_some()).unwrap_or(code.len());
     // Without a contract `{` stands at the end of the signature, as in an impl of a trait.
@@ -147,14 +140,12 @@ fn header(code: &[&str], bytes: &[Vec<u8>], at: usize, indent: usize) -> Option<
     Some(Header { signature, contract, braces })
 }
 
-#[unconfined]
 pub fn says_clause(text: &str) -> bool {
     ["requires", "ensures", "spec"].iter().any(|word| has_word(text, word))
 }
 
 /// The code of each variant without data of the crate's enum that is written as `written`. `self_type` is the type of the
 /// block around the function, for a result `Self`.
-#[unconfined]
 fn variants_of(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
     let written = written.split_once(" where ").map_or(written, |(before, _)| before);
     let path = written.split('<').next().unwrap_or("").trim();
@@ -173,7 +164,6 @@ fn variants_of(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<
 }
 
 /// The code of each lazy answer of a type.
-#[unconfined]
 fn codes_of(kind: Returns, written: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
     match kind {
         Returns::Other => variants_of(&String::from_utf8_lossy(written), self_type, sources),
@@ -184,7 +174,6 @@ fn codes_of(kind: Returns, written: &[u8], self_type: &str, sources: &[Vec<Vec<u
 /// The code of each lazy answer of a type as written. A tuple gets the answers of its parts side by side: the first
 /// takes the first answer of each part, the next the second, and a part without one more keeps its last. Nothing, if a
 /// part has no answer.
-#[unconfined]
 fn codes_for(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
     let written = written.trim();
     if let Some(inner) = written.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
@@ -206,7 +195,6 @@ fn codes_for(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Ve
 }
 
 /// The code of each lazy answer for a signature.
-#[unconfined]
 fn answers_of(signature: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
     let Some(after) = source::arrow(signature) else {
         return codes_of(source::returns(signature), b"", self_type, sources);
@@ -217,7 +205,6 @@ fn answers_of(signature: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Ve
 }
 
 /// The lines of each file of the crate's source, without comments.
-#[unconfined]
 fn sources_of(folder: &str) -> Vec<Vec<Vec<u8>>> {
     sorted(&format!("{folder}/src")).iter().filter(|path| path.ends_with(".rt"))
         .map(|path| read(path).lines().map(|line| without_comment(line).trim_end().as_bytes().to_vec()).collect())
@@ -225,7 +212,6 @@ fn sources_of(folder: &str) -> Vec<Vec<Vec<u8>>> {
 }
 
 /// Every function of the crate that has a body.
-#[unconfined]
 fn functions(folder: &str) -> Vec<Function> {
     let rule = read(&format!("{folder}/BUILD.bazel"));
     let sources = sources_of(folder);
@@ -313,7 +299,6 @@ fn functions(folder: &str) -> Vec<Function> {
 }
 
 /// The functions that were asked for: all, or each that a word names, in full or by the end of its name.
-#[unconfined]
 fn chosen(folder: &str, asked: &[&str]) -> Vec<Function> {
     let all = functions(folder);
     let fits = |function: &Function, word: &str| function.name == word || function.name.ends_with(&format!("-{word}"));
@@ -327,7 +312,6 @@ fn chosen(folder: &str, asked: &[&str]) -> Vec<Function> {
 }
 
 /// Each lazy answer that is tried, in the order of the report.
-#[unconfined]
 fn tries(functions: &[Function]) -> Vec<(&Function, &[u8])> {
     let mut tries = Vec::new();
     for function in functions.iter().filter(|function| function.why.is_empty()) {
@@ -339,7 +323,6 @@ fn tries(functions: &[Function]) -> Vec<(&Function, &[u8])> {
 }
 
 /// Makes a copy of the crate for each lazy answer, and prints the script for the sandbox.
-#[unconfined]
 pub fn plan(folder: &str, workspace: &str, asked: &[&str]) -> Vec<(String, String, String)> {
     let rule = rule_name(folder);
     let group = format!("lazy-{}", name_of(folder));
@@ -377,7 +360,6 @@ pub fn plan(folder: &str, workspace: &str, asked: &[&str]) -> Vec<(String, Strin
 }
 
 /// What a line says about one lazy answer, from the part of the output that is about it.
-#[unconfined]
 fn told(verdict: Lazy, part: &str) -> String {
     let line = |number: usize| part.lines().nth(number).unwrap_or("").trim_start();
     match verdict {
@@ -395,7 +377,6 @@ fn told(verdict: Lazy, part: &str) -> String {
 }
 
 /// Prints a line for each lazy answer and for each function without one. The answer is whether there is no hole.
-#[unconfined]
 pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> bool {
     let output = &read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();

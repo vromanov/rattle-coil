@@ -31,18 +31,15 @@ echo \"=== end $?\"
 ";
 
 /// The folders in the workspace of the crates below this one.
-#[unconfined]
 pub fn below_of(folder: &str) -> Vec<String> {
     closure(folder, &format!("crates/{}", name_of(folder))).into_iter().skip(1).map(|(_, package)| package).collect()
 }
 
-#[unconfined]
 pub fn lines_of(text: &str) -> Vec<Vec<u8>> {
     text.lines().map(|line| line.as_bytes().to_vec()).collect()
 }
 
 /// The errors, and each open goal without what is known there. `judge` chooses the lines.
-#[unconfined]
 pub fn show(output: &str, full: bool) {
     let chosen = report::choose(&lines_of(output), full);
     let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
@@ -51,7 +48,6 @@ pub fn show(output: &str, full: bool) {
 }
 
 /// A number with a comma before each three digits.
-#[unconfined]
 fn grouped(number: u128) -> String {
     let digits = format!("{number}");
     let mut out = String::new();
@@ -64,7 +60,6 @@ fn grouped(number: u128) -> String {
     out
 }
 
-#[unconfined]
 fn growth_of(word: &str) -> Growth {
     match word {
         "0" => Growth::Zero,
@@ -77,21 +72,18 @@ fn growth_of(word: &str) -> Growth {
 }
 
 /// The name of the signal that a status stands for, in brackets, or nothing.
-#[unconfined]
 fn signal_of(status: u64) -> String {
     let signals = [(4, "SIGILL"), (5, "SIGTRAP"), (6, "SIGABRT"), (7, "SIGBUS"), (8, "SIGFPE"), (9, "SIGKILL"), (11, "SIGSEGV")];
     signals.iter().find(|(signal, _)| status == 128 + signal).map_or(String::new(), |(_, name)| format!(" ({name})"))
 }
 
 /// How a run ended that gave no numbers.
-#[unconfined]
 fn trouble(status: u64) -> String {
     let signal = signal_of(status);
     if signal.is_empty() { format!("exit {status}") } else { String::from(signal.trim_matches([' ', '(', ')'])) }
 }
 
 /// Prints the row of a case, and says whether something is wrong with it.
-#[unconfined]
 fn judge_case(case: &str, time: &str, memory: &str, runs: &[&str]) -> bool {
     let (may_time, may_memory) = (growth_of(time), growth_of(memory));
     let (mut times, mut takes, mut keeps) = (Vec::new(), Vec::new(), Vec::new());
@@ -142,7 +134,6 @@ fn judge_case(case: &str, time: &str, memory: &str, runs: &[&str]) -> bool {
     !wrong.is_empty()
 }
 
-#[unconfined]
 fn judge_extremes(output: &str) -> bool {
     let mut parts = output.split(PART);
     let built = parts.next().unwrap_or("");

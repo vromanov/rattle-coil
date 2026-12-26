@@ -22,14 +22,12 @@ pub struct Traits {
 }
 
 /// What stands behind `pub` and `unsafe`.
-#[unconfined]
 fn bare(line: &str) -> &str {
     let line = line.strip_prefix("pub ").unwrap_or(line);
     line.strip_prefix("unsafe ").unwrap_or(line)
 }
 
 /// The path of the trait that an `impl` line names, without its generics, or nothing.
-#[unconfined]
 pub fn written(opening: &str) -> &str {
     let Some(rest) = bare(opening).strip_prefix("impl") else {
         return "";
@@ -41,7 +39,6 @@ pub fn written(opening: &str) -> &str {
 }
 
 /// Each `use` of a file: the first word of its path, and the whole statement.
-#[unconfined]
 pub fn uses(code: &[&str]) -> Vec<(String, String)> {
     let (mut found, mut statement) = (Vec::new(), String::new());
     for line in code {
@@ -61,7 +58,6 @@ pub fn uses(code: &[&str]) -> Vec<(String, String)> {
 }
 
 /// The first word of the path that brings a trait here, and the trait's name. A module of the crate counts as `crate`.
-#[unconfined]
 pub fn brought<'a>(path: &'a str, code: &[&str], traits: &Traits) -> (String, &'a str) {
     let name = path.rsplit("::").next().unwrap_or("");
     let mut from = match path.split_once("::") {
@@ -80,7 +76,6 @@ pub fn brought<'a>(path: &'a str, code: &[&str], traits: &Traits) -> (String, &'
 }
 
 /// The header of the declaration whose head is at `at`: up to the `;` that no `{` holds, or to the `{` of its body.
-#[unconfined]
 fn header_of(code: &[&str], at: usize) -> String {
     let mut header = String::new();
     let mut depth = 0i64;
@@ -99,7 +94,6 @@ fn header_of(code: &[&str], at: usize) -> String {
     String::from(header.trim_end_matches([' ', '{', ';']))
 }
 
-#[unconfined]
 fn read_file(folder: &str, file: &str, found: &mut Traits) {
     let text = read(file);
     let lines: Vec<&str> = text.lines().collect();
@@ -136,7 +130,6 @@ fn read_file(folder: &str, file: &str, found: &mut Traits) {
 }
 
 /// Every trait of the crate, with what it declares.
-#[unconfined]
 pub fn declared(folder: &str) -> Traits {
     let mut found = Traits { names: Vec::new(), methods: Vec::new(), modules: Vec::new() };
     for file in sorted(&format!("{folder}/src")).iter().filter(|file| file.ends_with(".rt")) {

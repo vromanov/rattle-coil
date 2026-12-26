@@ -31,7 +31,6 @@ pub struct Pack {
 }
 
 /// The pack in this file, if it is still the one that was written.
-#[unconfined]
 pub fn load(api: &Api, file: &str) -> Option<Pack> {
     let kept = String::from_utf8_lossy(&store::read(&format!("{file}.kept")).ok()?).into_owned();
     let mut lines = kept.lines();
@@ -46,7 +45,6 @@ pub fn load(api: &Api, file: &str) -> Option<Pack> {
 
 /// Whether the prover reads packs: both of its programs name the variable that gives one. A prover that reads none
 /// would miss the files that a stage leaves out.
-#[unconfined]
 pub fn reads_packs(rattle: &str) -> Result<bool, String> {
     let folder = crate::trial::parent(rattle);
     let narrow = VARIABLE.as_bytes();
@@ -71,12 +69,10 @@ fn aligned(at: u64) -> u64 {
     (at + 7) / 8 * 8
 }
 
-#[unconfined]
 fn number(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-#[unconfined]
 fn short(out: &mut Vec<u8>, value: u64) -> Result<(), String> {
     let value = u32::try_from(value).map_err(|_| String::from("the pack's names are too long"))?;
     out.extend_from_slice(&value.to_le_bytes());
@@ -86,7 +82,6 @@ fn short(out: &mut Vec<u8>, value: u64) -> Result<(), String> {
 /// Writes the pack of these files to `to`, beside its place and then renamed, and beside it what tells that it is still
 /// the file that was written, its digest, size, time and number, and the names of its files. `files` has each name below the root, with `/` between
 /// its parts, and the file that has its bytes.
-#[unconfined]
 pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Packed, String> {
     let mut below: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     below.insert(String::new(), BTreeSet::new());
@@ -194,7 +189,6 @@ pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Pa
 }
 
 /// The size, the time of the last write and the number of the file.
-#[unconfined]
 fn state_of(api: &Api, path: &str) -> Result<Option<String>, String> {
     let Some((folder, name)) = path.rsplit_once('/') else {
         return Ok(None);

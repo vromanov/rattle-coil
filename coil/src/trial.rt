@@ -26,30 +26,25 @@ const A_DAY: u64 = 864_000_000_000;
 /// The longest command line that goes to a program as it is. Windows takes 32,767 characters.
 pub const LONGEST_LINE: usize = 30_000;
 
-#[unconfined]
 pub fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-#[unconfined]
 pub fn texts(all: &[Vec<u8>]) -> Vec<String> {
     all.iter().map(|one| text(one)).collect()
 }
 
 /// The first `count` characters.
-#[unconfined]
 pub fn cut(line: &str, count: usize) -> &str {
     line.char_indices().nth(count).map_or(line, |(end, _)| &line[..end])
 }
 
 /// The errors, and each open goal without what is known there, as `check` shows them: `judge` chooses the lines.
-#[unconfined]
 pub fn show(output: &str, full: bool) {
     let _ = std::io::stdout().write_all(format!("{}\n", chosen_lines(output, full)).as_bytes());
 }
 
 /// The lines that `show` prints.
-#[unconfined]
 pub fn chosen_lines(output: &str, full: bool) -> String {
     let lines: Vec<Vec<u8>> = output.lines().map(|line| line.as_bytes().to_vec()).collect();
     let chosen = judge::report::choose(&lines, full);
@@ -59,7 +54,6 @@ pub fn chosen_lines(output: &str, full: bool) -> String {
 }
 
 /// The project's folder and the name of the library that this folder names, with `/` between their parts.
-#[unconfined]
 pub fn library_folder(api: &Api, folder: &str) -> Result<(String, String), String> {
     let folder = as_windows(&full_path(api, &as_windows(folder))?);
     let folder = folder.trim_end_matches('/');
@@ -70,18 +64,15 @@ pub fn library_folder(api: &Api, folder: &str) -> Result<(String, String), Strin
 }
 
 /// The part of the path before its last `/`.
-#[unconfined]
 pub fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or(".", |(folder, _)| folder)
 }
 
-#[unconfined]
 fn variable(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|value| as_windows(&value)).filter(|value| !value.is_empty())
 }
 
 /// The path with `/` between its parts, and `C:/x` for the `/c/x` that Git Bash writes.
-#[unconfined]
 fn as_windows(path: &str) -> String {
     let path = path.replace('\\', "/");
     let mut letters = path.chars();
@@ -120,13 +111,11 @@ pub fn is_shared(output: &str) -> bool {
 impl Run {
     /// What `coil` says when a step gave no answer. The next run reads every file anew, and runs what doesn't hold
     /// what its step wrote.
-    #[unconfined]
     pub fn without_answer(&mut self, step: &str, why: &str) -> String {
         self.store.distrust();
         format!("{step} gave no answer: {why}\ncoil: that says nothing about the library. Run it again")
     }
 
-    #[unconfined]
     fn lock_shared(&mut self) -> Result<(), String> {
         if self.shared_lock.is_none() {
             let file = format!("{}/lock", self.store.shared);
@@ -136,20 +125,17 @@ impl Run {
         Ok(())
     }
 
-    #[unconfined]
     fn unlock_shared(&mut self) {
         if let Some(held) = self.shared_lock.take() {
             close(&self.store.api, held);
         }
     }
 
-    #[unconfined]
     pub fn log(&self, name: &str) -> String {
         format!("{}/logs/{name}.log", self.state)
     }
 
     /// Makes the container. It may change the library's stage.
-    #[unconfined]
     fn open_sandbox(&mut self) -> Result<(), String> {
         if self.sandbox.is_some() {
             return Ok(());
@@ -163,7 +149,6 @@ impl Run {
 
     /// Whether the programs that start from now are given the pack, and their stages leave its files out: those of a
     /// trial are. The other steps of a trial's plan write what a build takes over, so they read the disk.
-    #[unconfined]
     pub fn give_pack(&mut self, is_given: bool) -> Result<(), String> {
         self.open_sandbox()?;
         let file = self.pack.as_ref().filter(|_| is_given).map(|(file, _)| file.clone());
@@ -176,7 +161,6 @@ impl Run {
 
     /// Takes the stage of this kind of step, and makes it if it isn't there with its grant. A stage gets the grant while
     /// it is empty: later, the grant would change the rights of the files that it links.
-    #[unconfined]
     pub fn open_stage(&mut self, kind: &str) -> Result<(), String> {
         self.open_sandbox()?;
         self.store.use_stage(kind);
@@ -195,7 +179,6 @@ impl Run {
     /// Lets the container read the parts of the toolchain that the step reads: the compiler's two programs, and the
     /// folders of the logic and of the standard library that hold one of its inputs. The toolchain is public code, and
     /// the grant stays.
-    #[unconfined]
     pub fn grant_toolchain(&mut self, step: &Step) -> Result<(), String> {
         let started = Instant::now();
         let log = self.log("rights");
@@ -227,7 +210,6 @@ impl Run {
 
     /// The digest of each logic library's files, as the logic step reads it: of the logic, or of the logic of a verdict,
     /// which has more libraries, when the list that the step writes is that one. The answer is whether it changed.
-    #[unconfined]
     fn write_hashes(&mut self, tools: &Tools, to: &str) -> Result<bool, String> {
         let is_linux = to.as_bytes() == tools.linux_hashes.as_slice();
         let mut files = texts(&tools.logic_files);
@@ -263,7 +245,6 @@ impl Run {
     }
 
     /// What the step is made from: the name and the digest of each input.
-    #[unconfined]
     fn inputs_of(&mut self, step: &Step, name: &str) -> Result<Vec<Read>, String> {
         let started = Instant::now();
         let read_before = self.store.files_read;
@@ -279,7 +260,6 @@ impl Run {
 
     /// The record of a step that wrote these files: what it was made from, and what each of them holds now. So a file
     /// that isn't what the step wrote is not taken for it.
-    #[unconfined]
     fn record(&mut self, step: &Step, name: &str, inputs: &[Read], written: &[&String]) -> Result<Vec<u8>, String> {
         let started = Instant::now();
         let read_before = self.store.files_read;
@@ -299,7 +279,6 @@ impl Run {
 
     /// Runs the step's program in the sandbox, with the stage holding its inputs, and the cache of AnTT that the step
     /// had before, if one is named. It gives the exit code and the log.
-    #[unconfined]
     fn start(&mut self, step: &Step, name: &str, cache: Option<&str>) -> Result<(u32, String), String> {
         self.open_stage(crate::kind_name(&step.kind))?;
         self.grant_toolchain(step)?;
@@ -324,7 +303,6 @@ impl Run {
 
     /// Makes the folders that the step writes to in the stage, and gives its program's file and words. Words that are
     /// too long for Windows go into a file of the stage.
-    #[unconfined]
     pub fn command(&self, step: &Step, name: &str) -> Result<(String, Vec<String>), String> {
         let stage = self.store.stage.clone();
         let scratch = format!("{stage}/tmp");
@@ -346,7 +324,6 @@ impl Run {
     }
 
     /// Where the outputs that the step had with this text are kept, or would be.
-    #[unconfined]
     fn earlier(&self, first: &str, text: &[u8]) -> Result<String, String> {
         let digest = hex_digest(&self.store.api, text)?;
         Ok(format!("{}/earlier/{}/{}", self.state, first.replace('/', "_"), &digest[..16]))
@@ -354,7 +331,6 @@ impl Run {
 
     /// Keeps a copy of the files under their record, and drops the oldest of the step's beyond `REMEMBERED`. The record
     /// is written last: a folder without it has nothing.
-    #[unconfined]
     fn remember(&self, folder: &str, text: &[u8], files: &[String]) -> Result<(), String> {
         for (number, file) in files.iter().enumerate() {
             self.store.copy(file, &format!("{folder}/{number}"))?;
@@ -374,7 +350,6 @@ impl Run {
     }
 
     /// Runs a step that writes files, unless they are those of this text. `Err` has what it printed.
-    #[unconfined]
     fn make(&mut self, step: &Step, name: &str) -> Result<Result<(), (u32, String)>, String> {
         let outputs = texts(&step.outputs);
         let Some(first) = outputs.first() else {
@@ -438,7 +413,6 @@ impl Run {
     }
 
     /// The trial's step. A trial that passes writes nothing but its cache, and what it printed is what is kept.
-    #[unconfined]
     fn check(&mut self, step: &Step, name: &str) -> Result<(u32, String), String> {
         let outputs = texts(&step.outputs);
         let [theorem, cache] = outputs.as_slice() else {
@@ -500,7 +474,6 @@ const OF_THE_RUN: [&str; 7] =
 
 /// Why what a program printed is no answer about the library, neither a pass nor a refusal, or `None` if it is one. A
 /// program that was ended, or that had too little memory, ends with a code that is neither 0 nor 1.
-#[unconfined]
 pub fn no_answer(said: &str, code: u32) -> Option<String> {
     if code > 1 {
         return Some(format!("the program ended with code {code:#x}"));
@@ -511,13 +484,11 @@ pub fn no_answer(said: &str, code: u32) -> Option<String> {
 }
 
 /// What the step printed, from its log.
-#[unconfined]
 pub fn said_in(log: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&store::read(log)?).replace("\r\n", "\n"))
 }
 
 /// Adds what a trial that ended well says: its theorem's file is there only if it had nothing to prove.
-#[unconfined]
 pub fn conclude(said: &mut String, code: u32, has_theorem: bool, name: &str) {
     if code == 0 && has_theorem {
         said.push_str(&format!("{name} has no tests to prove.\n"));
@@ -527,7 +498,6 @@ pub fn conclude(said: &mut String, code: u32, has_theorem: bool, name: &str) {
 }
 
 /// Copies the project's sources into the store, where the steps read them, and deletes those that are gone.
-#[unconfined]
 fn mirror(store: &mut Store, places: &Places, libraries: &[plan::Library]) -> Result<(), String> {
     for library in libraries {
         let folder = text(&library.folder);
@@ -555,7 +525,6 @@ fn mirror(store: &mut Store, places: &Places, libraries: &[plan::Library]) -> Re
 
 /// The steps in the order of the plan. The answer is whether the run passes, and what it printed: of a step that
 /// failed, or of the trial's own.
-#[unconfined]
 pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) -> Result<(bool, String), String> {
     let mut logic_changed = false;
     let first_output = |step: &Step| step.outputs.first().map(|output| text(output)).unwrap_or_default();
@@ -620,7 +589,6 @@ pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) 
 }
 
 /// Says what the step took, if it ran.
-#[unconfined]
 fn progress(run: &Run, before: usize, library: &str, kind: &str, started: Instant) {
     if run.ran > before {
         run.clock.say(&format!("{library}.{kind} took {:.1} s", started.elapsed().as_secs_f64()));
@@ -633,7 +601,6 @@ const MADE: [&str; 9] = ["store", "checked", "stage", "kept", "said", "earlier",
 /// Deletes all that the state has of another toolchain: its outputs, its caches, its stages with their second names of
 /// its files, and the grants. What names the toolchain is written last, so that a run that ends before that does this
 /// again.
-#[unconfined]
 fn forget_old(api: &Api, state: &str, named: &str) -> Result<(), String> {
     let marker = format!("{state}/toolchain");
     if std::fs::read_to_string(&marker).is_ok_and(|then| then == named) {
@@ -668,26 +635,22 @@ pub struct Opened {
 /// states. Not on the drive of Windows.
 const HOME: &str = "coil";
 
-#[unconfined]
 pub fn home() -> String {
     variable("COIL_HOME").unwrap_or_else(|| String::from(HOME))
 }
 
 /// Where the toolchain is.
-#[unconfined]
 pub fn toolchain_folder() -> String {
     variable("COIL_TOOLCHAIN").unwrap_or_else(|| format!("{}/toolchain", home()))
 }
 
 /// The folder with the shared part of each toolchain: it comes with the toolchain's folder.
-#[unconfined]
 pub fn shared_folders(toolchain: &str) -> String {
     variable("COIL_SHARED").unwrap_or_else(|| format!("{toolchain}/proved"))
 }
 
 /// Makes the shared part of this toolchain if it isn't there with its grant, which it gets while it is empty. With
 /// `anew`, what it had goes, and the lock stays held until the run ends it.
-#[unconfined]
 fn open_shared(run: &mut Run, anew: bool) -> Result<(), String> {
     let shared = run.store.shared.clone();
     run.store.folder(&shared)?;
@@ -716,13 +679,11 @@ fn open_shared(run: &mut Run, anew: bool) -> Result<(), String> {
 
 /// Opens the state for the library in this folder, for a trial of it, or with `is_build` for its build. The libraries
 /// that it depends on as `//crates/NAME` stand beside it.
-#[unconfined]
 pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, String> {
     open_in(folder, command, is_build, None)
 }
 
 /// The same with a state that is named here and not by the environment, and then with the shared part made anew.
-#[unconfined]
 pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<String>) -> Result<Opened, String> {
     let api = Api::open()?;
     let (project_folder, name) = library_folder(&api, folder)?;
@@ -794,7 +755,6 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
 impl Opened {
     /// Keeps the states within their limits, after a build that ran a step, which may have made the state grow by
     /// gigabytes, and otherwise if that was a day ago: a look takes seconds, which a trial or a bug shouldn't pay.
-    #[unconfined]
     fn tidy(&self) -> Result<(), String> {
         let marker = format!("{}/tidied", self.run.state);
         let last = stat(&self.api, &marker).map(|(_, _, written)| written);
@@ -823,7 +783,6 @@ impl Opened {
 
     /// Ends the run: the digests are written down, the container goes, what is over the limits is deleted, and the state
     /// is free. The stages and the grants stay for the next run.
-    #[unconfined]
     pub fn close(mut self) -> Result<(), String> {
         let ending = Instant::now();
         self.run.unlock_shared();
@@ -836,7 +795,6 @@ impl Opened {
 }
 
 /// The trial of the library in this folder.
-#[unconfined]
 pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
     let mut opened = open(folder, "trial", false)?;
     let done = steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);

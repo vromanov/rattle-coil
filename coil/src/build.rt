@@ -15,7 +15,6 @@ use std::time::Instant;
 
 /// Each name of an adapter of a foreign function's contract that the theorem of the crate names:
 /// `NAME::(WORD::)+adapter`, the longest at each place.
-#[unconfined]
 fn adapters(theorem: &[u8], name: &str, found: &mut BTreeSet<String>) {
     let start = format!("{name}::");
     let start = start.as_bytes();
@@ -49,7 +48,6 @@ fn adapters(theorem: &[u8], name: &str, found: &mut BTreeSet<String>) {
 
 /// What the verdict takes as given, a line for each, as `check` finds it: the axioms that a program's verdict lists, or
 /// the adapters that the theorems name, and the modules that a rule leaves unproved.
-#[unconfined]
 fn given(opened: &Opened) -> Result<Vec<String>, String> {
     let kept = |name: &str| opened.run.store.home(name);
     // Only what a step of this plan wrote: a file that an older version of the library left is not read.
@@ -86,7 +84,6 @@ fn given(opened: &Opened) -> Result<Vec<String>, String> {
 }
 
 /// Says what a build that passed has proved. The answer is whether anything is.
-#[unconfined]
 fn judged(opened: &Opened, answer: &mut Answer) -> Result<bool, String> {
     let rule = format!("{}/BUILD.bazel", opened.folder);
     let own = std::fs::read_to_string(&rule).map_err(|error| format!("{rule} can't be read: {error}"))?;
@@ -122,7 +119,6 @@ const NOTHING: &str = "#![targets(\"x86_64-linux\")]\n";
 /// Packs what a project's trial reads below `external`: those inputs of a trial of the small program and of a small
 /// library with one below it, which reach the whole standard library, that no step which all projects share makes. A build takes no pack:
 /// it checks from disk. `None` if this prover reads no pack.
-#[unconfined]
 fn pack_shared(opened: &Opened, work: &str) -> Result<Option<Packed>, String> {
     let toolchain = opened.run.store.toolchain.clone();
     let compiler = opened.planned.steps.iter().find_map(|step| step.words.first());
@@ -152,7 +148,6 @@ fn pack_shared(opened: &Opened, work: &str) -> Result<Option<Packed>, String> {
 
 /// The lock of a toolchain: one `prepare` of it runs at a time, and a command that needs what a `prepare` makes waits for
 /// its end. It is free again when the handle is closed, or the run ends.
-#[unconfined]
 pub fn toolchain_lock(api: &Api) -> Result<usize, String> {
     let file = format!("{}/lock", trial::toolchain_folder());
     wait_lock(api, &file, "another run prepares this toolchain: waiting for it")
@@ -160,7 +155,6 @@ pub fn toolchain_lock(api: &Api) -> Result<usize, String> {
 
 /// Proves what all projects of this toolchain share, from nothing, so that no first check waits for it. A toolchain that
 /// was prepared is left as it is: others may be using what it has.
-#[unconfined]
 pub fn prepare(full: bool) -> Result<bool, String> {
     let started = Instant::now();
     let api = Api::open()?;
@@ -214,7 +208,6 @@ pub fn prepare(full: bool) -> Result<bool, String> {
 }
 
 /// The build of the library in this folder. With `again`, a kept answer isn't taken.
-#[unconfined]
 pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     let started = Instant::now();
     // A question that can't be asked has no kept answer: the run says what is wrong.

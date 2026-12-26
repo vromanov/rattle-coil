@@ -27,7 +27,6 @@ impl Search {
 }
 
 /// The files of the copy that differ from those of the healthy library, by their path in its folder.
-#[unconfined]
 fn changed(copy: &str, healthy: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut found = Vec::new();
     walk(copy, &mut found);
@@ -43,7 +42,6 @@ fn changed(copy: &str, healthy: &str) -> Result<Vec<(String, Vec<u8>)>, String> 
 }
 
 /// The names of the copies that the tool asks for next, each with the words for its trial.
-#[unconfined]
 fn asked(notes: &str) -> Vec<(String, Vec<String>)> {
     let file = format!("{notes}/ids");
     if std::fs::metadata(&file).is_err() {
@@ -62,13 +60,11 @@ fn asked(notes: &str) -> Vec<(String, Vec<String>)> {
 }
 
 /// A part of the output, as the tool's `judge` reads it.
-#[unconfined]
 fn part(output: &mut String, name: &str, text: &str) {
     output.push_str(&format!("{}{name}\n{text}\n{}end {name}\n", outcome::PART, outcome::PART));
 }
 
 /// The command for the library in this folder. The answer is whether all is as wanted.
-#[unconfined]
 pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, String> {
     let kind = which.name();
     let folder = full(folder);
@@ -158,7 +154,6 @@ pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, Str
 }
 
 /// `coil lazy`: each lazy answer goes into a copy of its own, tried beside the library as it is.
-#[unconfined]
 pub fn lazy_answers(folder: &str, words: &[String]) -> Result<bool, String> {
     let folder = full(folder);
     let is_full = words.iter().any(|word| word == "--full");

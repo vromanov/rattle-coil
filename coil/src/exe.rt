@@ -110,12 +110,10 @@ struct Crate {
     dlls: Vec<String>,
 }
 
-#[unconfined]
 fn variable(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|value| value.replace('\\', "/")).filter(|value| !value.is_empty())
 }
 
-#[unconfined]
 fn windows_rules(folder: &str) -> Result<Windows, String> {
     let file = format!("{folder}/WINDOWS.bazel");
     let mut found = Windows::default();
@@ -145,7 +143,6 @@ fn windows_rules(folder: &str) -> Result<Windows, String> {
 }
 
 /// The rule of the file `BUILD.bazel` of the folder, if there is one.
-#[unconfined]
 fn build_rules(folder: &str) -> Result<Option<Declared>, String> {
     let file = format!("{folder}/BUILD.bazel");
     if !Path::new(&file).is_file() {
@@ -155,7 +152,6 @@ fn build_rules(folder: &str) -> Result<Option<Declared>, String> {
     Ok(Some(Declared { program: rule.program, name: rule.name, deps: rule.deps, core: rule.uses_core, root: None }))
 }
 
-#[unconfined]
 fn place_of(label: &str, asking: &str) -> Result<Place, String> {
     let label = label.split(':').next().unwrap_or(label);
     // The standard library names its own crates as `//library/NAME`.
@@ -179,7 +175,6 @@ struct Folders {
 }
 
 /// The crate at this place. `program` is the program that is asked for, by its name or the first one.
-#[unconfined]
 fn read_crate(folders: &Folders, found: &Known, place: &Place, program: Option<Option<&str>>) -> Result<Crate, String> {
     let folder = match place {
         Place::Project(name) => match found.folder(name) {
@@ -234,7 +229,6 @@ fn read_crate(folders: &Folders, found: &Known, place: &Place, program: Option<O
 }
 
 /// The program and every crate below it, the program first.
-#[unconfined]
 fn read_all(api: &Api, folders: &Folders, name: &str, program: Option<&str>) -> Result<Vec<Crate>, String> {
     let mut found = Known::new();
     let mut crates = vec![read_crate(folders, &found, &Place::Project(String::from(name)), Some(program))?];
@@ -261,7 +255,6 @@ const BUILT: [&str; 4] = ["rti", "rtb", "rtc", "rtg"];
 
 /// Where `coil prepare` keeps the standard library's built crates. If they aren't there, a `prepare` that is at work is
 /// waited for: this command writes none of them.
-#[unconfined]
 fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate]) -> Result<String, String> {
     let mut known = Store::new(api, toolchain_folder, state, Vec::new(), "exe")?;
     let key = known.toolchain_key()?;
@@ -317,7 +310,6 @@ fn root_in_stage(one: &Crate, project: &str) -> String {
 
 /// Copies what the compiler reads into the stage. What an earlier run copied of the sources goes first, so that no file
 /// that is gone from the project stays.
-#[unconfined]
 fn fill(api: &Api, stage: &str, project: &str, built: &str, crates: &[Crate], asked: &Asked) -> Result<(), String> {
     let system = asked.system;
     for part in ["kit", "out"] {
@@ -393,7 +385,6 @@ fn fill(api: &Api, stage: &str, project: &str, built: &str, crates: &[Crate], as
 }
 
 /// The crates as `link` takes them.
-#[unconfined]
 fn units(crates: &[Crate], project: &str) -> Vec<Unit> {
     crates.iter().map(|one| Unit {
         name: one.name.as_bytes().to_vec(),
@@ -414,7 +405,6 @@ fn split(target: &str) -> (&str, Option<&str>) {
 }
 
 /// Builds the program of the crate into `file`. The answer is whether the compiler made it.
-#[unconfined]
 pub fn exe(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
     let asked = asked(words)?;
     let system = asked.system;
@@ -454,7 +444,6 @@ pub fn exe(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
 }
 
 /// Runs the compiler in the stage of this program, and gives the program that it made, or `None` if it refused.
-#[unconfined]
 fn compile(
     state: &str, toolchain_folder: &str, compiler: &str, project: &str, crates: &[Crate], output: &str, asked: &Asked,
 ) -> Result<Option<String>, String> {

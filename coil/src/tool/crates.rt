@@ -33,7 +33,6 @@ const STEPS: [(&str, &str); 5] = [
 ];
 
 /// Makes a crate from the template.
-#[unconfined]
 pub fn new(folder: &str) {
     if is_file(folder) || is_dir(folder) && !sorted(folder).is_empty() {
         fail(&format!("{folder} isn't empty"));
@@ -75,7 +74,6 @@ pub fn new(folder: &str) {
 }
 
 /// The name in the crate's rule.
-#[unconfined]
 pub fn rule_name(folder: &str) -> String {
     let rule = format!("{folder}/BUILD.bazel");
     if !is_file(&rule) {
@@ -96,7 +94,6 @@ pub fn rule_name(folder: &str) -> String {
 }
 
 /// The names of the crates that the rule depends on, wherever they are.
-#[unconfined]
 pub fn depended_on(source: &str) -> Vec<String> {
     let text = read(&format!("{source}/BUILD.bazel"));
     text.match_indices("\"//crates/").map(|(at, start)| String::from(first_word(&text[at + start.len()..]))).collect()
@@ -104,7 +101,6 @@ pub fn depended_on(source: &str) -> Vec<String> {
 
 /// Copies the crate into the workspace, and each crate below it once. `whole` names its 21 crates 123 times, and a file of
 /// Windows takes long to read from here.
-#[unconfined]
 pub fn place(workspace: &str, source: &str, package: &str) {
     for (source, package) in closure(source, package) {
         place_alone(workspace, &source, &package);
@@ -112,7 +108,6 @@ pub fn place(workspace: &str, source: &str, package: &str) {
 }
 
 /// The path without links and `..`.
-#[unconfined]
 fn real(path: &str) -> String {
     match std::fs::canonicalize(path) {
         Ok(real) => plain(&real.to_string_lossy()),
@@ -121,7 +116,6 @@ fn real(path: &str) -> String {
 }
 
 /// The folders that the file `crates.paths` in `holder` lists, each as its real path. No file: none.
-#[unconfined]
 pub fn listed_folders(holder: &str) -> Vec<String> {
     let file = format!("{holder}/crates.paths");
     let mut folders = Vec::new();
@@ -144,14 +138,12 @@ pub fn listed_folders(holder: &str) -> Vec<String> {
 
 /// The folder of the crate `name` for a crate that stands in `holder`: beside it, or in a folder that `crates.paths`
 /// there lists. Nothing, if no folder has it, and an error that names both, if two do.
-#[unconfined]
 pub fn found_in(holder: &str, name: &str) -> Option<String> {
     found_among(holder, name, &listed_folders(holder), &mut Vec::new())
 }
 
 /// Whether the folder has something of this name. A folder is listed once and kept in `listings`: a Windows drive answers
 /// one listing sooner than a question for each name that isn't there.
-#[unconfined]
 fn has_entry(listings: &mut Vec<(String, Vec<String>)>, folder: &str, name: &str) -> bool {
     let at = match listings.iter().position(|(known, _)| known == folder) {
         Some(at) => at,
@@ -173,7 +165,6 @@ fn has_entry(listings: &mut Vec<(String, Vec<String>)>, folder: &str, name: &str
 }
 
 /// `found_in` with the folders that `crates.paths` of `holder` lists already read.
-#[unconfined]
 fn found_among(holder: &str, name: &str, listed: &[String], listings: &mut Vec<(String, Vec<String>)>)
     -> Option<String> {
     let mut found: Vec<String> = Vec::new();
@@ -199,7 +190,6 @@ fn found_among(holder: &str, name: &str, listed: &[String], listings: &mut Vec<(
 
 /// The crate and each one below it: its folder here, and its package in the workspace. The crate comes first. One that was
 /// found in another folder looks for its own from there.
-#[unconfined]
 pub fn closure(source: &str, package: &str) -> Vec<(String, String)> {
     let mut all = vec![(String::from(source), String::from(package))];
     // Each `crates.paths` is read once, and a name is looked up once from a folder: a Windows drive answers slowly.
@@ -244,7 +234,6 @@ pub fn closure(source: &str, package: &str) -> Vec<(String, String)> {
 
 /// Prints all that a run of the crate reads: the crate's parts and those of each crate below it, each as the folder that
 /// holds the crate, a tab, and the path from the crate's name on. `bugs`: the list of its bugs too.
-#[unconfined]
 pub fn inputs(folder: &str, bugs: bool) {
     rule_name(folder);
     for (source, _) in closure(folder, &format!("crates/{}", name_of(folder))) {
@@ -260,7 +249,6 @@ pub fn inputs(folder: &str, bugs: bool) {
     }
 }
 
-#[unconfined]
 pub fn place_alone(workspace: &str, source: &str, package: &str) {
     let target = format!("{workspace}/{package}");
     remove(&target);
@@ -274,7 +262,6 @@ pub fn place_alone(workspace: &str, source: &str, package: &str) {
 }
 
 /// Copies the crate and puts the bug into it.
-#[unconfined]
 pub fn place_broken(workspace: &str, source: &str, package: &str, bug: &Bug) {
     place_alone(workspace, source, package);
     let file = format!("{workspace}/{package}/{}", bug.file);
@@ -284,7 +271,6 @@ pub fn place_broken(workspace: &str, source: &str, package: &str, bug: &Bug) {
     }
 }
 
-#[unconfined]
 fn taken(field: Option<String>, key: &str, bug: &str) -> String {
     match field {
         Some(value) => value,
@@ -292,7 +278,6 @@ fn taken(field: Option<String>, key: &str, bug: &str) -> String {
     }
 }
 
-#[unconfined]
 fn finished(mut fields: [Option<String>; 5]) -> Bug {
     let name = taken(fields[0].take(), "name", "without a name");
     Bug {
@@ -304,7 +289,6 @@ fn finished(mut fields: [Option<String>; 5]) -> Bug {
     }
 }
 
-#[unconfined]
 pub fn bugs(source: &str) -> Vec<Bug> {
     let listed = format!("{source}/bugs.toml");
     if !is_file(&listed) {

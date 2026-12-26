@@ -33,7 +33,6 @@ pub struct Places {
 }
 
 impl Places {
-    #[unconfined]
     pub fn real(&self, folder: &str) -> String {
         if let Some(rest) = folder.strip_prefix("crates/") {
             let (name, below) = rest.split_once('/').map_or((rest, ""), |(name, below)| (name, below));
@@ -52,7 +51,6 @@ impl Places {
 }
 
 /// Reads the file that names the compiler and its logic: a line for each, its key, a blank and its value.
-#[unconfined]
 pub fn toolchain(file: &str) -> Result<Toolchain, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{file} can't be read: {error}"))?;
     let mut found = Toolchain {
@@ -85,18 +83,15 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
     Ok(found)
 }
 
-#[unconfined]
 fn bytes(text: &str) -> Vec<u8> {
     text.as_bytes().to_vec()
 }
 
-#[unconfined]
 fn all_bytes(texts: &[String]) -> Vec<Vec<u8>> {
     texts.iter().map(|text| bytes(text)).collect()
 }
 
 /// The folder of a dependency, as a rule names it: `//crates/NAME` or `@rattle//library/NAME`.
-#[unconfined]
 fn folder_of(label: &str, tools: &Toolchain) -> Result<String, String> {
     let label = label.split(':').next().unwrap_or(label);
     if let Some(name) = label.strip_prefix("@rattle//library/").or_else(|| label.strip_prefix("//library/")) {
@@ -109,7 +104,6 @@ fn folder_of(label: &str, tools: &Toolchain) -> Result<String, String> {
 }
 
 /// The folders that the rule depends on, `core` first.
-#[unconfined]
 fn dependencies(rule: &Rule, tools: &Toolchain) -> Result<Vec<String>, String> {
     let mut folders = Vec::new();
     if rule.uses_core {
@@ -121,7 +115,6 @@ fn dependencies(rule: &Rule, tools: &Toolchain) -> Result<Vec<String>, String> {
     Ok(folders)
 }
 
-#[unconfined]
 fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools: &Toolchain, places: &Places, every_test: bool) -> Result<Library, String> {
     let standard = folder.starts_with(&format!("{}/", tools.library));
     let real = places.real(folder);
@@ -171,7 +164,6 @@ fn last(folder: &str) -> &str {
 }
 
 /// The libraries of the folders and of all that they depend on. `every_test`: prove every crate's tests, as Bazel does.
-#[unconfined]
 pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain, places: &mut Places, every_test: bool) -> Result<Vec<Library>, String> {
     let mut known: Vec<String> = Vec::new();
     for folder in folders {
@@ -220,7 +212,6 @@ pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain,
 }
 
 /// The sources of the logic below each of the folders, in the order of the folders.
-#[unconfined]
 fn logic_files(roots: &[String], places: &Places) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     for root in roots {
@@ -234,7 +225,6 @@ fn logic_files(roots: &[String], places: &Places) -> Result<Vec<String>, String>
     Ok(found)
 }
 
-#[unconfined]
 pub fn tools(toolchain: &Toolchain, prefix: &str, threads: &str, places: &Places) -> Result<Tools, String> {
     let added: Vec<String> = toolchain.linux_logic.iter().filter(|root| !toolchain.logic.contains(root)).cloned().collect();
     let place = |path: &str| bytes(&format!("{prefix}{path}"));

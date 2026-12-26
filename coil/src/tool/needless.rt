@@ -75,18 +75,15 @@ pub struct Crate {
     pub items: Vec<Item>,
 }
 
-#[unconfined]
 pub fn code_of(line: &str) -> &str {
     line.split_once("--").map_or(line, |(code, _)| code)
 }
 
-#[unconfined]
 fn starts_any(line: &str, words: &[&str]) -> bool {
     words.iter().any(|word| line.starts_with(word))
 }
 
 /// The name that a line declares.
-#[unconfined]
 pub fn declared(line: &str) -> &str {
     let mut rest = line;
     for word in ["pub ", "unfoldable ", "instance ", "abbrev ", "pub ", "data ", "record "] {
@@ -95,7 +92,6 @@ pub fn declared(line: &str) -> &str {
     rest.split([' ', '\t', '(', ')', '{', '}', ':', ',']).next().unwrap_or("")
 }
 
-#[unconfined]
 fn sort_of(path: &str, first: &str, name: &str, text: &str) -> Sort {
     // A block such as `mod _ (x : A) where` holds definitions, so what it uses counts. A header or `pub mod Name` is a
     // line of its own.
@@ -115,7 +111,6 @@ fn sort_of(path: &str, first: &str, name: &str, text: &str) -> Sort {
 }
 
 /// The definitions of a file, and `file` is its number.
-#[unconfined]
 pub fn items_of(source: &Source, file: usize, items: &mut Vec<Item>) {
     let first_item = items.len();
     let mut starts: Vec<usize> = (0..source.lines.len()).filter(|&i| source.heads[i]).collect();
@@ -157,7 +152,6 @@ pub fn items_of(source: &Source, file: usize, items: &mut Vec<Item>) {
     }
 }
 
-#[unconfined]
 pub fn source_of(folder: &str, path: &str) -> Source {
     let lines: Vec<String> = read(&format!("{folder}/{path}")).lines().map(String::from).collect();
     let bytes: Vec<Vec<u8>> = lines.iter().map(|line| line.as_bytes().to_vec()).collect();
@@ -165,7 +159,6 @@ pub fn source_of(folder: &str, path: &str) -> Source {
     Source { path: String::from(path), lines, heads }
 }
 
-#[unconfined]
 pub fn crate_at(folder: &str, name: &str) -> Crate {
     let mut sources = Vec::new();
     let mut items = Vec::new();
@@ -183,7 +176,6 @@ pub fn crate_at(folder: &str, name: &str) -> Crate {
 }
 
 /// Who uses whom: a pair for each item whose text names another.
-#[unconfined]
 pub fn uses(items: &[Item]) -> Vec<(usize, usize)> {
     let mut edges = Vec::new();
     for (from, item) in items.iter().enumerate() {
@@ -200,7 +192,6 @@ pub fn uses(items: &[Item]) -> Vec<(usize, usize)> {
 }
 
 /// The text of each proof file without the items that are `gone`.
-#[unconfined]
 fn without(of: &Crate, gone: &[bool]) -> Vec<String> {
     let mut texts = Vec::new();
     for (file, source) in of.sources.iter().enumerate() {
@@ -222,7 +213,6 @@ fn without(of: &Crate, gone: &[bool]) -> Vec<String> {
 }
 
 /// The entries of the rule set that the crate has, beside `auto`.
-#[unconfined]
 pub fn entries_of(items: &[Item]) -> Vec<String> {
     let found = items.iter().find(|item| item.name == "ruleset" || item.text.contains("ruleset default_tactic"));
     let Some(item) = items.iter().find(|item| item.text.contains("ruleset default_tactic =")).or(found) else {
@@ -233,13 +223,11 @@ pub fn entries_of(items: &[Item]) -> Vec<String> {
         .map(String::from).collect()
 }
 
-#[unconfined]
 pub fn last_part(entry: &str) -> &str {
     entry.rsplit_once('.').map_or(entry, |(_, name)| name)
 }
 
 /// The name under which `Lib.antt` imports the module, if it does.
-#[unconfined]
 pub fn alias_of(of: &Crate, module: &str) -> Option<String> {
     let start = format!("use {module} as ");
     let lib = of.sources.iter().find(|source| source.path == "proofs/Lib.antt")?;
@@ -248,7 +236,6 @@ pub fn alias_of(of: &Crate, module: &str) -> Option<String> {
 
 /// Whether `Lib.antt` imports the name of the module by itself, so that the rule set can name it as it is. A list can go
 /// on over indented lines.
-#[unconfined]
 pub fn imports_name(of: &Crate, module: &str, name: &str) -> bool {
     let start = format!("from {module} use ");
     let Some(lib) = of.sources.iter().find(|source| source.path == "proofs/Lib.antt") else {
@@ -272,7 +259,6 @@ pub fn imports_name(of: &Crate, module: &str, name: &str) -> bool {
 }
 
 /// The public definitions of a lemma file of `specs`, of this crate or of one below.
-#[unconfined]
 fn shared_lemmas(of: &Crate, folder: &str, name: &str, known: &mut Vec<Candidate>) {
     if !is_file(&format!("{folder}/specs/Lemmas.antt")) {
         return;
@@ -296,7 +282,6 @@ fn shared_lemmas(of: &Crate, folder: &str, name: &str, known: &mut Vec<Candidate
 
 /// The lemmas that can close a goal from the default tactic: what the rule set has, the public lemmas of `proofs`, and
 /// those of `specs/Lemmas.antt` here and in the crates that this one depends on.
-#[unconfined]
 pub fn candidates(of: &Crate) -> Vec<Candidate> {
     let mut found = Vec::new();
     for entry in entries_of(&of.items) {
@@ -345,7 +330,6 @@ pub fn candidates(of: &Crate) -> Vec<Candidate> {
 }
 
 /// The rule set of the members of `set`, as a line of `Lib.antt`.
-#[unconfined]
 pub fn rule_set(all: &[Candidate], set: &[u8]) -> String {
     let mut entries = vec![String::from("auto")];
     for (at, one) in all.iter().enumerate() {
@@ -357,7 +341,6 @@ pub fn rule_set(all: &[Candidate], set: &[u8]) -> String {
 }
 
 /// The `use` lines that the rule set of `set` needs and that `Lib.antt` doesn't have.
-#[unconfined]
 pub fn imports_of(all: &[Candidate], set: &[u8], lines: &[String]) -> Vec<String> {
     let mut needed: Vec<String> = Vec::new();
     if !lines.iter().any(|line| line.trim() == AUTO_MODULE) {
@@ -373,7 +356,6 @@ pub fn imports_of(all: &[Candidate], set: &[u8], lines: &[String]) -> Vec<String
 }
 
 /// The word `default_tactic` as `other`.
-#[unconfined]
 fn renamed(line: &str, other: &str) -> String {
     let word = "default_tactic";
     let is_name = |letter: char| letter.is_alphanumeric() || letter == '_' || letter == '-';
@@ -393,7 +375,6 @@ fn renamed(line: &str, other: &str) -> String {
 /// `Lib.antt` with the rule set of `set` in the place of its default tactic. A rule set can't name what is defined below
 /// it, so it stands behind the last lemma of the set. What stands above it and names the old default tactic names `auto`,
 /// if that was all of it, and otherwise the old rule set under the name `BEFORE`.
-#[unconfined]
 pub fn ruled(text: &str, all: &[Candidate], set: &[u8]) -> String {
     let lines: Vec<String> = text.lines().map(String::from).collect();
     let bytes: Vec<Vec<u8>> = lines.iter().map(|line| line.as_bytes().to_vec()).collect();
@@ -464,7 +445,6 @@ pub fn ruled(text: &str, all: &[Candidate], set: &[u8]) -> String {
 }
 
 /// A copy of the crate with these proof files, and with the rule set of `set` if there is one.
-#[unconfined]
 pub fn make_copy(of: &Crate, target: &str, texts: &[String], all: &[Candidate], set: Option<&[u8]>) {
     remove(target);
     make_dir(target);
@@ -486,7 +466,6 @@ pub struct Heard {
     pub millis: u64,
 }
 
-#[unconfined]
 pub fn heard(notes: &str, id: &str) -> Option<Heard> {
     let path = format!("{notes}/{id}.out");
     if !is_file(&path) {
@@ -518,7 +497,6 @@ pub enum Want {
     Breaks,
 }
 
-#[unconfined]
 pub fn does(heard: &Heard, want: &Want) -> bool {
     match want {
         Want::Closes(target) => heard.is_whole && decide::within(&heard.open, target),
@@ -529,7 +507,6 @@ pub fn does(heard: &Heard, want: &Want) -> bool {
 
 impl Search {
     /// What the set did, or nothing, and then it is wanted.
-    #[unconfined]
     pub fn ask(&mut self, set: &[u8]) -> Option<Heard> {
         let known = self.tried.iter().find(|(one, _)| one == set).and_then(|(_, id)| heard(&self.notes, id));
         if known.is_none() && !self.wanted.iter().any(|one| one == set) {
@@ -539,7 +516,6 @@ impl Search {
     }
 
     /// Whether each of the sets has been tried. Those that haven't are wanted.
-    #[unconfined]
     pub fn knows(&mut self, sets: &[Vec<u8>]) -> bool {
         let mut known = true;
         for set in sets {
@@ -551,7 +527,6 @@ impl Search {
     }
 
     /// The first of the tried sets that does what is wanted.
-    #[unconfined]
     pub fn first(&mut self, sets: &[Vec<u8>], want: &Want) -> Option<Vec<u8>> {
         sets.iter().find(|set| self.ask(set.as_slice()).is_some_and(|heard| does(&heard, want))).cloned()
     }
@@ -564,7 +539,6 @@ impl Search {
     ///
     /// A member of `kept` is never left out, and then the answer is what stands beside them, without the last question:
     /// this finds the lemmas that break what the crate's own rule set does.
-    #[unconfined]
     pub fn fewest(&mut self, start: &[u8], kept: &[bool], want: &Want) -> Option<Vec<u8>> {
         let mut current = start.to_vec();
         let mut needed: Vec<bool> = kept.to_vec();
@@ -636,7 +610,6 @@ impl Search {
     }
 }
 
-#[unconfined]
 pub fn without_members(set: &[u8], members: &[usize]) -> Vec<u8> {
     let mut fewer = set.to_vec();
     for &member in members {
@@ -655,7 +628,6 @@ struct Chosen {
 }
 
 /// The first error of a trial, with the place that it names.
-#[unconfined]
 fn first_error(output: &str) -> String {
     let mut lines = output.lines().skip_while(|line| !line.starts_with("error"));
     let Some(error) = lines.next() else {
@@ -667,13 +639,11 @@ fn first_error(output: &str) -> String {
     }
 }
 
-#[unconfined]
 pub fn text_of(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
 
 /// The lemmas that the proofs of these goals call, directly or through others.
-#[unconfined]
 fn called_by(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], goals: &[Vec<u8>]) -> Vec<u8> {
     let start: Vec<bool> = of.items.iter()
         .map(|item| item.sort == Sort::Answer && decide::is_among(item.name.as_bytes(), goals)).collect();
@@ -682,7 +652,6 @@ fn called_by(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], goals: &[V
 }
 
 /// The set of lemmas for the rule set. Nothing, while trials are missing.
-#[unconfined]
 fn choose_lemmas(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard, search: &mut Search)
     -> Option<Chosen> {
     // The crate's own entries stand first. With them alone the trial is the plain one.
@@ -741,7 +710,6 @@ fn choose_lemmas(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain:
 }
 
 /// The sets that were tried, as the notes have them.
-#[unconfined]
 pub fn tried_sets(notes: &str) -> Vec<(Vec<u8>, String)> {
     let mut tried = Vec::new();
     for path in sorted(notes) {
@@ -753,7 +721,6 @@ pub fn tried_sets(notes: &str) -> Vec<(Vec<u8>, String)> {
 }
 
 /// Puts the crate into the workspace and lists it, as for a trial. The words are `--lemmas` and `--write FOLDER`.
-#[unconfined]
 pub fn plan(folder: &str, workspace: &str, words: &[&str]) {
     let mut at = 0;
     while at < words.len() {
@@ -773,7 +740,6 @@ pub fn plan(folder: &str, workspace: &str, words: &[&str]) {
 }
 
 /// Makes the copies to try next and prints their names, or nothing once the report is written to `report` of the notes.
-#[unconfined]
 pub fn probe(workspace: &str, name: &str, notes: &str) {
     let of = crate_at(&format!("{workspace}/crates/{name}"), name);
     let group = format!("{workspace}/needless-{name}");
@@ -830,7 +796,6 @@ pub fn probe(workspace: &str, name: &str, notes: &str) {
 }
 
 /// Prints the names of the copies to try, and counts the round.
-#[unconfined]
 pub fn round(notes: &str, ids: &[String]) {
     let counted = format!("{notes}/rounds");
     let before = if is_file(&counted) { read(&counted) } else { String::new() };
@@ -838,7 +803,6 @@ pub fn round(notes: &str, ids: &[String]) {
     write(&format!("{notes}/ids"), &ids.join("\n"));
 }
 
-#[unconfined]
 pub fn report_broken(notes: &str, what: &str, heard: &Heard) {
     let errors: Vec<&str> = heard.output.lines().filter(|line| line.starts_with("error")).take(10).collect();
     let mut text = format!("T no report: the trial of {what} gave no whole answer\n");
@@ -849,13 +813,11 @@ pub fn report_broken(notes: &str, what: &str, heard: &Heard) {
     write(&format!("{notes}/report"), &text);
 }
 
-#[unconfined]
 pub fn seconds(millis: u64) -> String {
     format!("{}.{} s", millis / 1000, millis % 1000 / 100)
 }
 
 /// Tries the slim crate, and the time of the rule set, and then writes the report.
-#[unconfined]
 fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard, chosen: Option<Chosen>,
     stripped: &[String], group: &str, notes: &str, with_lemmas: bool, is_written: bool) {
     let set = chosen.as_ref().map(|chosen| chosen.set.clone());
@@ -982,7 +944,6 @@ fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard
     }
 }
 
-#[unconfined]
 fn lemma_report(text: &mut String, of: &Crate, all: &[Candidate], chosen: Option<&Chosen>, times: Option<(u64, u64)>,
     is_slow: bool, members: &[usize], notes: &str) {
     let Some(chosen) = chosen else {
@@ -1043,7 +1004,6 @@ fn lemma_report(text: &mut String, of: &Crate, all: &[Candidate], chosen: Option
 }
 
 /// The names of the crates beside `folder` that depend on it and name the lemma in their proofs or specs.
-#[unconfined]
 fn used_beside(folder: &str, lemma: &str, beside: &[(String, String)]) -> Vec<String> {
     let module = format!("Rattle.{}.", name_of(folder));
     beside.iter().filter(|(_, text)| text.contains(module.as_str()) && decide::names(text.as_bytes(), lemma.as_bytes()))
@@ -1051,7 +1011,6 @@ fn used_beside(folder: &str, lemma: &str, beside: &[(String, String)]) -> Vec<St
 }
 
 /// The proofs and specs of each crate beside this one that depends on it.
-#[unconfined]
 fn crates_beside(folder: &str) -> Vec<(String, String)> {
     let name = name_of(folder);
     let mut found = Vec::new();
@@ -1075,7 +1034,6 @@ fn crates_beside(folder: &str) -> Vec<(String, String)> {
     found
 }
 
-#[unconfined]
 fn sorted_folders(folder: &str) -> Vec<String> {
     let mut found: Vec<String> = match std::fs::read_dir(folder) {
         Ok(entries) => entries.flatten()
@@ -1087,7 +1045,6 @@ fn sorted_folders(folder: &str) -> Vec<String> {
 }
 
 /// Prints the report. The answer is whether no hand proof is needless and no lemma unused.
-#[unconfined]
 pub fn judge(folder: &str, output_file: &str, words: &[&str]) -> bool {
     let output = read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();

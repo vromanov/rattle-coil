@@ -4,19 +4,16 @@ use std::fs;
 use std::io::Write;
 
 /// Prints the whole text. When the reader is gone, as with `| head`, the rest doesn't matter.
-#[unconfined]
 pub fn say(text: &str) {
     let _ = std::io::stdout().write_all(text.as_bytes());
 }
 
-#[unconfined]
 pub fn fail(text: &str) -> ! {
     eprintln!("error: {text}");
     std::process::exit(2)
 }
 
 /// The text of a file, with `\n` at the end of each line.
-#[unconfined]
 pub fn read(path: &str) -> String {
     match fs::read(path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).replace("\r\n", "\n"),
@@ -24,14 +21,12 @@ pub fn read(path: &str) -> String {
     }
 }
 
-#[unconfined]
 pub fn write(path: &str, text: &str) {
     if let Err(error) = fs::write(path, text) {
         fail(&format!("can't write {path}: {error}"));
     }
 }
 
-#[unconfined]
 pub fn is_file(path: &str) -> bool {
     match fs::metadata(path) {
         Ok(about) => about.is_file(),
@@ -39,7 +34,6 @@ pub fn is_file(path: &str) -> bool {
     }
 }
 
-#[unconfined]
 pub fn is_dir(path: &str) -> bool {
     match fs::metadata(path) {
         Ok(about) => about.is_dir(),
@@ -47,7 +41,6 @@ pub fn is_dir(path: &str) -> bool {
     }
 }
 
-#[unconfined]
 pub fn make_dir(path: &str) {
     if let Err(error) = fs::create_dir_all(path) {
         fail(&format!("can't make {path}: {error}"));
@@ -55,7 +48,6 @@ pub fn make_dir(path: &str) {
 }
 
 /// Puts the files of a folder into `found`, in the order that the disk has them, and gives the folders in it.
-#[unconfined]
 fn list(folder: &str, found: &mut Vec<String>) -> Vec<String> {
     let mut inside = Vec::new();
     let entries = match fs::read_dir(folder) {
@@ -72,7 +64,6 @@ fn list(folder: &str, found: &mut Vec<String>) -> Vec<String> {
     inside
 }
 
-#[unconfined]
 fn walk_inside(folders: &[String], found: &mut Vec<String>) {
     let deeper: Vec<Vec<String>> = folders.iter().map(|folder| list(folder, found)).collect();
     for folders in &deeper {
@@ -81,13 +72,11 @@ fn walk_inside(folders: &[String], found: &mut Vec<String>) {
 }
 
 /// The files in a folder, then those in the folders inside it, and then what is deeper.
-#[unconfined]
 pub fn walk(folder: &str, found: &mut Vec<String>) {
     walk_inside(&[String::from(folder)], found);
 }
 
 /// The same, sorted folder by folder.
-#[unconfined]
 pub fn sorted(folder: &str) -> Vec<String> {
     let mut found = Vec::new();
     walk(folder, &mut found);
@@ -96,7 +85,6 @@ pub fn sorted(folder: &str) -> Vec<String> {
 }
 
 /// Copies a file, or a folder with all that is in it.
-#[unconfined]
 pub fn copy(from: &str, to: &str) {
     if is_dir(from) {
         make_dir(to);
@@ -110,7 +98,6 @@ pub fn copy(from: &str, to: &str) {
     }
 }
 
-#[unconfined]
 pub fn remove(folder: &str) {
     if is_dir(folder) {
         if let Err(error) = fs::remove_dir_all(folder) {
@@ -120,37 +107,31 @@ pub fn remove(folder: &str) {
 }
 
 /// The path with `/` between its parts, and without the prefix that Windows puts before a real path.
-#[unconfined]
 pub fn plain(path: &str) -> String {
     let path = path.replace('\\', "/");
     String::from(path.strip_prefix("//?/").unwrap_or(&path))
 }
 
 /// The full path of a folder that was named on the command line, with `/` and without one at its end.
-#[unconfined]
 pub fn full(folder: &str) -> String {
     let path = std::path::absolute(folder).map_or_else(|_| String::from(folder), |path| plain(&path.to_string_lossy()));
     String::from(path.trim_end_matches('/'))
 }
 
-#[unconfined]
 pub fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
-#[unconfined]
 pub fn name_of(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
 /// The first `count` characters.
-#[unconfined]
 pub fn cut(text: &str, count: usize) -> &str {
     text.char_indices().nth(count).map_or(text, |(end, _)| &text[..end])
 }
 
 /// The text with spaces behind it, up to `width` characters.
-#[unconfined]
 pub fn pad(text: &str, width: usize) -> String {
     let mut padded = String::from(text);
     for _ in text.chars().count()..width {
@@ -160,7 +141,6 @@ pub fn pad(text: &str, width: usize) -> String {
 }
 
 /// The same with the spaces before it.
-#[unconfined]
 pub fn pad_left(text: &str, width: usize) -> String {
     let mut padded = String::new();
     for _ in text.chars().count()..width {
@@ -171,19 +151,16 @@ pub fn pad_left(text: &str, width: usize) -> String {
 }
 
 /// Whether a character belongs to a word.
-#[unconfined]
 pub fn in_word(letter: char) -> bool {
     letter.is_alphanumeric() || letter == '_'
 }
 
 /// The word at the start of a text.
-#[unconfined]
 pub fn first_word(text: &str) -> &str {
     text.split(|letter| !in_word(letter)).next().unwrap_or("")
 }
 
 /// Whether the text has `word` with no letter beside it.
-#[unconfined]
 pub fn has_word(text: &str, word: &str) -> bool {
     text.match_indices(word).any(|(at, _)| {
         !text[..at].chars().next_back().is_some_and(in_word) && !text[at + word.len()..].chars().next().is_some_and(in_word)

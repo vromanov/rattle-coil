@@ -3,7 +3,6 @@
 use crate::win::{Api, call};
 
 /// The digest of the bytes, in hex.
-#[unconfined]
 pub fn hex_digest(api: &Api, data: &[u8]) -> Result<String, String> {
     if data.len() >= u32::MAX as usize {
         return Err(String::from("a file of 4 GB or more can't be hashed"));

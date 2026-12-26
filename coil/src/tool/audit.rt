@@ -43,7 +43,6 @@ struct Place<'a> {
 }
 
 /// The words of `/// Steps:`, with the lines that go on with them.
-#[unconfined]
 fn steps_words(above: &[&str]) -> String {
     let mut words = String::new();
     for line in above.iter().rev() {
@@ -60,19 +59,16 @@ fn steps_words(above: &[&str]) -> String {
     words
 }
 
-#[unconfined]
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|letter| !in_word(letter)).filter(|word| !word.is_empty())
 }
 
 /// What can change behind a plain `&`. No contract shows such a change, and `no_effects` allows it.
-#[unconfined]
 fn is_shared(word: &str) -> bool {
     word.starts_with("Atomic") || word.starts_with("Once") || word.ends_with("Cell")
         || ["Mutex", "RwLock", "Condvar", "Rc", "Arc"].contains(&word)
 }
 
-#[unconfined]
 fn shared_in(text: &str) -> Vec<String> {
     let mut found: Vec<String> = words(text).filter(|word| is_shared(word)).map(String::from).collect();
     if text.match_indices("*mut").any(|(at, it)| !text[at + it.len()..].chars().next().is_some_and(in_word)) {
@@ -81,18 +77,15 @@ fn shared_in(text: &str) -> Vec<String> {
     found
 }
 
-#[unconfined]
 pub fn without_comment(line: &str) -> &str {
     line.split_once("//").map_or(line, |(code, _)| code)
 }
 
-#[unconfined]
 fn after<'a>(text: &'a str, start: &str) -> &'a str {
     text.strip_prefix(start).unwrap_or(text)
 }
 
 /// A function's header, cut where its first clause or its `where` begins: the signature, and the contract.
-#[unconfined]
 pub fn split(header: &str) -> (String, String) {
     let at = [" requires", " ensures", " spec ", " where "].iter().filter_map(|word| header.find(*word)).min();
     let (signature, contract) = header.split_at(at.unwrap_or(header.len()));
@@ -100,7 +93,6 @@ pub fn split(header: &str) -> (String, String) {
 }
 
 /// The spaces before a function's head, and its name.
-#[unconfined]
 pub fn head(line: &str) -> Option<(&str, &str)> {
     let start = line.trim_start();
     let mut rest = start;
@@ -117,7 +109,6 @@ pub fn head(line: &str) -> Option<(&str, &str)> {
 }
 
 /// The names of the statics, and of the structs with a field that can change in secret.
-#[unconfined]
 fn secret_names(text: &str) -> Vec<String> {
     let mut names = Vec::new();
     for line in text.lines() {
@@ -147,7 +138,6 @@ fn secret_names(text: &str) -> Vec<String> {
 }
 
 /// Whether the function calls itself by its name, by `Self::` or by `self.`.
-#[unconfined]
 pub fn calls_itself(name: &str, body: &str) -> bool {
     body.match_indices(&format!("{name}(")).any(|(at, _)| {
         let before = &body[..at];
@@ -162,7 +152,6 @@ pub fn calls_itself(name: &str, body: &str) -> bool {
 }
 
 /// What stands after `&mut` or `&'a mut`.
-#[unconfined]
 fn after_mut(text: &str) -> Option<&str> {
     let rest = text.strip_prefix('&')?;
     let rest = match rest.strip_prefix('\'') {
@@ -173,7 +162,6 @@ fn after_mut(text: &str) -> Option<&str> {
 }
 
 /// The arguments that the function can change.
-#[unconfined]
 fn changed(taken: &str) -> Vec<String> {
     let mut names = Vec::new();
     for (at, _) in taken.match_indices(": &") {
@@ -190,13 +178,11 @@ fn changed(taken: &str) -> Vec<String> {
     names
 }
 
-#[unconfined]
 fn first_that_ends(lines: &[&str], from: usize, to: usize, wanted: &str) -> Option<usize> {
     (from..to).find(|&i| lines[i].trim_end() == wanted)
 }
 
 /// The lines of the `{` and of the `}` of the function whose head is at `at`. A declaration has one line for both.
-#[unconfined]
 pub fn body_of(lines: &[&str], at: usize, indent: &str) -> (usize, usize) {
     let end = first_that_ends(lines, at, lines.len(), &format!("{indent}}}")).unwrap_or(lines.len() - 1);
     let opening = first_that_ends(lines, at, end, &format!("{indent}{{"));
@@ -212,14 +198,12 @@ pub fn body_of(lines: &[&str], at: usize, indent: &str) -> (usize, usize) {
 }
 
 /// A call as a row names it.
-#[unconfined]
 fn named(call: &Called) -> String {
     let written = &call.written;
     if call.krate.is_empty() { format!("`{written}(`") } else { format!("`{written}(` of the crate `{}`", call.krate) }
 }
 
 /// Why the `Steps` that a function hands on aren't all that it takes.
-#[unconfined]
 fn left_out(body: &str, rounds: &Rounds, recurses: bool, called: &[Called]) -> Vec<String> {
     let mut why: Vec<String> = rounds.uncounted.iter()
         .map(|head| format!("`{}` doesn't start with `steps.one()`: it isn't counted", cut(head, 60))).collect();
@@ -236,7 +220,6 @@ fn left_out(body: &str, rounds: &Rounds, recurses: bool, called: &[Called]) -> V
 }
 
 /// Prints a row for the function whose head is at `at`, and gives what it adds to the end of the report.
-#[unconfined]
 fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, place: &Place<'_>) -> Sum {
     let above: Vec<&str> = lines[..at].iter().rev().map(|line| line.trim())
         .take_while(|line| line.starts_with("///") || line.starts_with("#[")).collect();
@@ -405,7 +388,6 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
 }
 
 /// The traits of each crate that this one depends on and that is found, beside it or by `crates.paths`.
-#[unconfined]
 fn neighbours(folder: &str) -> Vec<(String, Traits)> {
     let mut found = Vec::new();
     for krate in depended_on(folder) {
@@ -418,7 +400,6 @@ fn neighbours(folder: &str) -> Vec<(String, Traits)> {
 
 /// The lines of a file of `src` and of each module above it, in which `#![dialect(Rust)]` counts for the file. A file that
 /// the rule names as a root has none above it.
-#[unconfined]
 fn lines_above(folder: &str, file: &str, rule: &str) -> Vec<Vec<u8>> {
     let mut files = vec![String::from(file)];
     if file != "src/lib.rt" && file != "src/main.rt" && !rule.contains(&format!("root = \"{file}\"")) {
@@ -434,7 +415,6 @@ fn lines_above(folder: &str, file: &str, rule: &str) -> Vec<Vec<u8>> {
 }
 
 /// Says whether every function has all its promises.
-#[unconfined]
 pub fn promises(folder: &str) -> bool {
     let _ = rule_name(folder);
     let (mut gaps, mut measures) = (0, 0);

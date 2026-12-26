@@ -6,7 +6,6 @@ use crate::tool::outcome::lines_of;
 use judge::steps::{self, Loop};
 
 /// The lines of each proof file of a crate.
-#[unconfined]
 pub fn proofs(folder: &str) -> Vec<Vec<Vec<u8>>> {
     let inside = format!("{folder}/proofs");
     if !is_dir(&inside) {
@@ -16,7 +15,6 @@ pub fn proofs(folder: &str) -> Vec<Vec<Vec<u8>>> {
 }
 
 /// The code of a body without what stands in quotes, where a word such as `for` is no loop and a `{` opens nothing.
-#[unconfined]
 pub fn without_texts(body: &str) -> String {
     let mut body = body.replace("'\"'", "' '").replace("\\\"", "  ");
     for mark in ["'{'", "'}'", "'('", "')'", "'['", "']'"] {
@@ -26,7 +24,6 @@ pub fn without_texts(body: &str) -> String {
 }
 
 /// The record of a function in the proofs as one line, without comments, and the lines that give its size.
-#[unconfined]
 fn record_of(proofs: &[Vec<Vec<u8>>], name: &str) -> (String, Vec<String>) {
     let size = format!("{name}-size");
     let (mut record, mut sizes) = (String::new(), Vec::new());
@@ -50,14 +47,12 @@ fn record_of(proofs: &[Vec<Vec<u8>>], name: &str) -> (String, Vec<String>) {
 }
 
 /// The head of a loop, from its word to its `{`, on one line.
-#[unconfined]
 fn head_of(body: &str, at: usize) -> String {
     let head = body[at..].split('{').next().unwrap_or("");
     head.split_whitespace().collect::<Vec<&str>>().join(" ")
 }
 
 /// The name that the compiler gives a `for`: its label, or `loop-` and the first name of its pattern.
-#[unconfined]
 fn name_of_for(body: &str, at: usize) -> String {
     if let Some(before) = body[..at].trim_end().strip_suffix(':') {
         let label = before.rsplit('\'').next().unwrap_or("");
@@ -79,7 +74,6 @@ pub struct Rounds {
     pub measures: Vec<String>,
 }
 
-#[unconfined]
 pub fn rounds(body: &str, name: &str, proofs: &[Vec<Vec<u8>>]) -> Rounds {
     let loops: Vec<Loop> = steps::loops(body.as_bytes());
     let bytes = body.as_bytes();
