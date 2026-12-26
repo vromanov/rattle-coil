@@ -139,6 +139,14 @@ fn read_crate(folders: &Folders, place: &Place, program: Option<Option<&str>>) -
         Place::Standard(name) => format!("{}/{name}", folders.standard),
         Place::Kit(name) => format!("{}/{name}", folders.kit),
     };
+    if let Place::Kit(name) = place {
+        if !Path::new(&format!("{folder}/BUILD.bazel")).is_file() {
+            return Err(format!(
+                "{folder} isn't there: this toolchain has no `{name}` of the port's kit. Lay the toolchain out again with \
+                 Coil's tests/toolchain.sh, which makes it, or set COIL_KIT to a folder that has {name}/"
+            ));
+        }
+    }
     let windows = windows_rules(&folder)?;
     let built = build_rules(&folder)?;
     let is_wanted = |rule: &Declared| match program {
