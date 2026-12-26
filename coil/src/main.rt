@@ -10,6 +10,7 @@
 #![dialect(Rust)]
 #![targets("x86_64-windows")]
 
+mod clock;
 mod project;
 mod rules;
 mod sandbox;

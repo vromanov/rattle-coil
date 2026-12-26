@@ -1,0 +1,53 @@
+//! What each part of a run took. It is always written to a file of the state, so that a slow run can be looked at after
+//! it, and with `COIL_TIMES` set it is also said on the error stream.
+
+use crate::win::{Api, call};
+use std::time::Instant;
+
+/// How much of the file is kept, in bytes.
+const KEPT: usize = 100_000;
+
+pub struct Clock {
+    file: String,
+    is_loud: bool,
+}
+
+impl Clock {
+    /// Starts the lines of one run with its date and time, and with what it checks.
+    #[unconfined]
+    pub fn open(api: &Api, file: String, is_loud: bool, what: &str) -> Clock {
+        let clock = Clock { file, is_loud };
+        let mut now: [u16; 8] = [0; 8];
+        call(api.kernel.get("GetLocalTime"), &[now.as_mut_ptr() as usize]);
+        let [year, month, _, day, hour, minute, second, _] = now;
+        clock.keep(&format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} {what}"));
+        clock
+    }
+
+    #[unconfined]
+    fn keep(&self, line: &str) {
+        let mut lines = std::fs::read_to_string(&self.file).unwrap_or_default();
+        if lines.len() > KEPT {
+            let from = lines.char_indices().map(|(at, _)| at).find(|at| *at >= lines.len() - KEPT / 2).unwrap_or(0);
+            lines = String::from(&lines[from..]);
+        }
+        lines.push_str(line);
+        lines.push('\n');
+        // A time that can't be written fails no run.
+        let _ = std::fs::write(&self.file, lines);
+    }
+
+    #[unconfined]
+    pub fn say(&self, line: &str) {
+        self.keep(line);
+        if self.is_loud {
+            eprintln!("coil: {line}");
+        }
+    }
+
+    /// What the part that began then took.
+    #[unconfined]
+    pub fn phase(&self, what: &str, started: Instant) {
+        self.say(&format!("  {what}: {:.2} s", started.elapsed().as_secs_f64()));
+    }
+}

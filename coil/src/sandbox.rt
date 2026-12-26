@@ -91,20 +91,25 @@ struct Running {
 
 /// Starts it, waits for its end and gives its exit code. `sid`, if not zero, is the container that it runs in.
 #[unconfined]
-fn run(api: &Api, start: &Start, sid: usize) -> Result<u32, String> {
+fn run(api: &Api, start: &Start, sid: usize) -> Result<(u32, f64), String> {
     let running = begin(api, start, sid)?;
     end(api, running)
 }
 
+/// Waits for the program's end, and gives its exit code and the seconds that it was on a processor.
 #[unconfined]
-fn end(api: &Api, running: Running) -> Result<u32, String> {
+fn end(api: &Api, running: Running) -> Result<(u32, f64), String> {
     let kernel = &api.kernel;
     call(kernel.get("WaitForSingleObject"), &[running.process, 0xffff_ffff]);
     let mut code: [u32; 1] = [0];
+    // When it started and ended, then its time in the system and its own, each in tenths of a microsecond.
+    let mut times: [u64; 4] = [0; 4];
+    let at = times.as_mut_ptr() as usize;
+    call(kernel.get("GetProcessTimes"), &[running.process, at, at + 8, at + 16, at + 24]);
     let done = if call(kernel.get("GetExitCodeProcess"), &[running.process, code.as_mut_ptr() as usize]) as u32 == 0 {
         Err(failed("GetExitCodeProcess"))
     } else {
-        Ok(code[0])
+        Ok((code[0], (times[2] + times[3]) as f64 / 1e7))
     };
     close(api, running.thread);
     close(api, running.process);
@@ -153,8 +158,9 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
     startup[12] = log as u64;
     let capabilities: [u64; 3] = [sid as u64, 0, 0];
     let mut attributes: Vec<u64> = Vec::new();
-    // CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, BELOW_NORMAL_PRIORITY_CLASS
-    let mut flags: usize = 0x4 | 0x400 | 0x4000;
+    // CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT. The priority is that of `coil`: below the normal one, a program
+    // that is held to eight processors can wait minutes for them while others compute there.
+    let mut flags: usize = 0x4 | 0x400;
     if sid != 0 {
         let mut size: [u64; 1] = [0];
         call(kernel.get("InitializeProcThreadAttributeList"), &[0, 1, 0, size.as_mut_ptr() as usize]);
@@ -255,7 +261,7 @@ impl Sandbox {
         }
         for (folder, said, started) in running {
             let problem = match end(&self.api, started) {
-                Ok(0) => continue,
+                Ok((0, _)) => continue,
                 Ok(_) => {
                     let said = fs::read_to_string(&said).unwrap_or_default();
                     format!("the rights on {folder} can't be changed: {}", said.trim())
@@ -343,7 +349,14 @@ impl Sandbox {
     /// Runs the program inside the container, in `folder`, with an environment that says nothing of the user but where
     /// Windows keeps the container's own folder.
     #[unconfined]
-    pub fn run(&self, program: &str, words: &[String], folder: &str, scratch: &str, log: &str) -> Result<u32, String> {
+    pub fn run(
+        &self,
+        program: &str,
+        words: &[String],
+        folder: &str,
+        scratch: &str,
+        log: &str,
+    ) -> Result<(u32, f64), String> {
         let system = std::env::var("SystemRoot").unwrap_or_else(|_| String::from("C:\\Windows"));
         // Without LOCALAPPDATA, CreateProcessW fails.
         let local = std::env::var("LOCALAPPDATA").map_err(|_| String::from("LOCALAPPDATA isn't set"))?;

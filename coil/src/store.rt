@@ -29,6 +29,34 @@ pub fn write(path: &str, data: &[u8]) -> Result<(), String> {
     fs::write(path, data).map_err(|error| format!("{path} can't be written: {error}"))
 }
 
+/// Deletes the file or the folder with all in it, if it is there. Of a junction only the junction goes.
+#[unconfined]
+pub fn remove(api: &Api, path: &str) -> Result<(), String> {
+    // The paths that are still to go, each folder again after what is in it.
+    let mut waiting: Vec<(String, bool)> = vec![(String::from(path), false)];
+    while let Some((path, emptied)) = waiting.pop() {
+        if emptied {
+            delete_folder(api, &path)?;
+            continue;
+        }
+        let Some((attributes, _, _)) = stat(api, &path) else {
+            continue;
+        };
+        if attributes & IS_LINK != 0 {
+            delete_folder(api, &path)?;
+        } else if attributes & IS_FOLDER == 0 {
+            delete_file(api, &path)?;
+        } else {
+            waiting.push((path.clone(), true));
+            for entry in fs::read_dir(&path).map_err(|error| format!("{path} can't be listed: {error}"))? {
+                let entry = entry.map_err(|error| format!("{path} can't be listed: {error}"))?;
+                waiting.push((format!("{path}/{}", entry.file_name().to_string_lossy()), false));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The toolchain, the store and the stage, and the digests that were asked for.
 pub struct Store {
     pub api: Api,
@@ -124,32 +152,10 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes the file or the folder with all in it, if it is there. Of a junction only the junction goes.
+    /// Deletes the file or the folder with all in it, if it is there.
     #[unconfined]
     pub fn remove(&self, path: &str) -> Result<(), String> {
-        // The paths that are still to go, each folder again after what is in it.
-        let mut waiting: Vec<(String, bool)> = vec![(String::from(path), false)];
-        while let Some((path, emptied)) = waiting.pop() {
-            if emptied {
-                delete_folder(&self.api, &path)?;
-                continue;
-            }
-            let Some((attributes, _, _)) = stat(&self.api, &path) else {
-                continue;
-            };
-            if attributes & IS_LINK != 0 {
-                delete_folder(&self.api, &path)?;
-            } else if attributes & IS_FOLDER == 0 {
-                delete_file(&self.api, &path)?;
-            } else {
-                waiting.push((path.clone(), true));
-                for entry in fs::read_dir(&path).map_err(|error| format!("{path} can't be listed: {error}"))? {
-                    let entry = entry.map_err(|error| format!("{path} can't be listed: {error}"))?;
-                    waiting.push((format!("{path}/{}", entry.file_name().to_string_lossy()), false));
-                }
-            }
-        }
-        Ok(())
+        remove(&self.api, path)
     }
 
     /// Writes the file only if it has something else now.

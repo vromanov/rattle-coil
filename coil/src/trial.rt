@@ -2,11 +2,12 @@
 //! let it skip, each in the sandbox with its inputs alone, and prints what `check trial` prints. Nothing here is
 //! promised.
 
+use crate::clock::Clock;
 use crate::project::{self, Places};
 use crate::sandbox::Sandbox;
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
-use crate::win::{Api, close, lock, program_path};
+use crate::win::{Api, close, list, lock, program_path, stat};
 use keep::Read;
 use plan::{Kind, Step, Tools};
 use std::collections::BTreeSet;
@@ -15,6 +16,9 @@ use std::time::Instant;
 
 /// What `check` says under each trial.
 const RESTS_ON: &str = "Rests on AnTT's cache of earlier runs. Only `build` checks from scratch";
+
+/// How many sets of outputs of one step of the project are kept, the last one among them.
+const REMEMBERED: usize = 4;
 
 /// The longest command line that goes to a program as it is. Windows takes 32,767 characters.
 const LONGEST_LINE: usize = 30_000;
@@ -59,6 +63,7 @@ fn variable(name: &str) -> Option<String> {
 /// One run of `coil`.
 struct Run {
     store: Store,
+    clock: Clock,
     /// Made when the first step has to run.
     sandbox: Option<Sandbox>,
     state: String,
@@ -86,7 +91,7 @@ impl Run {
         let log = self.log("rights");
         sandbox.grant(&[self.store.checked.clone(), format!("{}/external", self.store.store)], false, &log)?;
         self.sandbox = Some(sandbox);
-        phase("the container", started);
+        self.clock.phase("the container", started);
         Ok(())
     }
 
@@ -137,7 +142,7 @@ impl Run {
         if let Some(sandbox) = &mut self.sandbox {
             sandbox.grant(&needed, false, &log)?;
         }
-        phase("the rights on the toolchain", started);
+        self.clock.phase("the rights on the toolchain", started);
         Ok(())
     }
 
@@ -183,7 +188,7 @@ impl Run {
             inputs.push(Read { name: input.clone(), digest: digest.into_bytes() });
         }
         let text = keep::text(&self.program, &step.words, &inputs);
-        phase("the inputs' digests", started);
+        self.clock.phase("the inputs' digests", started);
         Ok(text)
     }
 
@@ -196,7 +201,7 @@ impl Run {
         let staged = Instant::now();
         self.store.stage_inputs(&texts(&step.inputs), cache)?;
         let stage = self.store.stage.clone();
-        phase("the stage", staged);
+        self.clock.phase("the stage", staged);
         let scratch = format!("{stage}/tmp");
         store::write(&format!("{scratch}/unused"), b"")?;
         for output in &step.outputs {
@@ -218,11 +223,48 @@ impl Run {
             return Err(String::from("there is no sandbox"));
         };
         let ran = Instant::now();
-        let code = sandbox.run(&program, &words, &stage, &scratch, &log)?;
-        phase("the program", ran);
+        let (code, busy) = sandbox.run(&program, &words, &stage, &scratch, &log)?;
+        // Much less time on a processor than in all means that it waited, for a processor or for the disk.
+        let took = ran.elapsed().as_secs_f64();
+        self.clock.say(&format!("  the program of {name}: {took:.2} s, {busy:.2} s on a processor"));
         let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
         self.ran += 1;
         Ok((code, said))
+    }
+
+    /// Where the outputs that the step had with this text are kept, or would be.
+    #[unconfined]
+    fn earlier(&self, first: &str, text: &[u8]) -> Result<String, String> {
+        let digest = hex_digest(&self.store.api, text)?;
+        Ok(format!("{}/earlier/{}/{}", self.state, first.replace('/', "_"), &digest[..16]))
+    }
+
+    /// Whether that folder has the outputs of this text.
+    #[unconfined]
+    fn has_outputs_of(&self, folder: &str, text: &[u8]) -> Result<bool, String> {
+        let named = format!("{folder}/text");
+        Ok(self.store.exists(&named) && !keep::has_to_run(&store::read(&named)?, text))
+    }
+
+    /// Keeps a copy of the files under the text that they were made from, and drops the oldest of the step's beyond
+    /// `REMEMBERED`. The text is written last: a folder without it has nothing.
+    #[unconfined]
+    fn remember(&self, folder: &str, text: &[u8], files: &[String]) -> Result<(), String> {
+        for (number, file) in files.iter().enumerate() {
+            self.store.copy(file, &format!("{folder}/{number}"))?;
+        }
+        store::write(&format!("{folder}/text"), text)?;
+        let step = parent(folder);
+        let mut all: Vec<(u64, String)> = list(&self.store.api, step)?.into_iter().map(|entry| {
+            let written = stat(&self.store.api, &format!("{step}/{}/text", entry.name)).map_or(0, |(_, _, written)| written);
+            (written, entry.name)
+        }).collect();
+        all.sort();
+        let old = all.len().saturating_sub(REMEMBERED);
+        for (_, name) in all.into_iter().take(old) {
+            self.store.remove(&format!("{step}/{name}"))?;
+        }
+        Ok(())
     }
 
     /// Runs a step that writes files, unless they are those of this text. `Err` has what it printed.
@@ -242,14 +284,30 @@ impl Run {
         }
         // What the step wrote last isn't what its inputs give now, and a step that fails must leave no sign of it.
         self.store.remove(&kept)?;
+        // A library of the project goes back and forth between versions of its text, as with `git switch`.
+        let is_own = first.starts_with("crates/");
+        let earlier = self.earlier(first, &now)?;
+        if is_own && self.has_outputs_of(&earlier, &now)? {
+            for (number, output) in wanted.iter().enumerate() {
+                self.store.forget(output);
+                self.store.copy(&format!("{earlier}/{number}"), &self.store.home(output))?;
+            }
+            store::write(&kept, &now)?;
+            self.clock.say(&format!("  {name}: the outputs of an earlier run"));
+            return Ok(Ok(()));
+        }
         let (code, said) = self.start(step, name, None)?;
         if code != 0 {
             return Ok(Err((code, said)));
         }
-        for output in wanted {
+        for output in &wanted {
             self.store.keep_output(output).map_err(|error| format!("{name} ended well and wrote no {output}: {error}"))?;
         }
         store::write(&kept, &now)?;
+        if is_own {
+            let homes: Vec<String> = wanted.iter().map(|output| self.store.home(output)).collect();
+            self.remember(&earlier, &now, &homes)?;
+        }
         Ok(Ok(()))
     }
 
@@ -269,6 +327,12 @@ impl Run {
             return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
         }
         self.store.remove(&kept)?;
+        let earlier = self.earlier(theorem, &now)?;
+        if self.has_outputs_of(&earlier, &now)? {
+            self.store.copy(&format!("{earlier}/0"), &said_before)?;
+            store::write(&kept, &now)?;
+            return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
+        }
         // The cache is a folder, which the step changes. It stays in the stage: a copy of it each way would cost more
         // than the step's proofs. A mark says that a step is at it, so that one that didn't end leaves no cache.
         self.open_stage(crate::kind_name(&step.kind))?;
@@ -287,6 +351,7 @@ impl Run {
             ));
             store::write(&said_before, said.as_bytes())?;
             store::write(&kept, &now)?;
+            self.remember(&earlier, &now, &[said_before.clone()])?;
         }
         Ok((code, said))
     }
@@ -335,7 +400,7 @@ fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String], full
                     return Err(String::from("the step of the logic's digests has no output"));
                 };
                 logic_changed = run.write_hashes(tools, to)?;
-                phase("the logic's digests", hashing);
+                run.clock.phase("the logic's digests", hashing);
             }
             Kind::Trial => {
                 if logic_changed {
@@ -370,20 +435,30 @@ fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String], full
     Err(String::from("the plan has no step of a trial"))
 }
 
-/// With `COIL_TIMES` set, says on the error stream what a part of the work took.
+/// Says what the step took, if it ran.
 #[unconfined]
-fn phase(what: &str, started: Instant) {
-    if variable("COIL_TIMES").is_some() {
-        eprintln!("coil:   {what}: {:.2} s", started.elapsed().as_secs_f64());
+fn progress(run: &Run, before: usize, library: &str, kind: &str, started: Instant) {
+    if run.ran > before {
+        run.clock.say(&format!("{library}.{kind} took {:.1} s", started.elapsed().as_secs_f64()));
     }
 }
 
-/// With `COIL_TIMES` set, says on the error stream what each step that ran took.
+/// The folders and files of a state that were made by a toolchain or with it.
+const MADE: [&str; 9] = ["store", "checked", "stage", "kept", "said", "earlier", "busy", "granted", "digests"];
+
+/// Deletes all that the state has of another toolchain: its outputs, its caches, its stages with their second names of
+/// its files, and the grants. What names the toolchain is written last, so that a run that ends before that does this
+/// again.
 #[unconfined]
-fn progress(run: &Run, before: usize, library: &str, kind: &str, started: Instant) {
-    if run.ran > before && variable("COIL_TIMES").is_some() {
-        eprintln!("coil: {library}.{kind} took {:.1} s", started.elapsed().as_secs_f64());
+fn forget_old(api: &Api, state: &str, named: &str) -> Result<(), String> {
+    let marker = format!("{state}/toolchain");
+    if std::fs::read_to_string(&marker).is_ok_and(|then| then == named) {
+        return Ok(());
     }
+    for part in MADE {
+        store::remove(api, &format!("{state}/{part}"))?;
+    }
+    store::write(&marker, named.as_bytes())
 }
 
 /// The trial of the library in this folder. The libraries that it depends on as `//crates/NAME` stand beside it.
@@ -412,6 +487,8 @@ pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
     };
     std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
     let held = lock(&api, &format!("{state}/lock"))?;
+    let is_loud = variable("COIL_TIMES").is_some();
+    let clock = Clock::open(&api, format!("{state}/logs/times.log"), is_loud, &format!("trial {folder}"));
     let begun = Instant::now();
 
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
@@ -423,17 +500,21 @@ pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
     // The folder that was named comes first among the libraries.
     let planned = plan::trial(&libraries, &tools, 0).map_err(|error| crate::refusal(&error, &names))?;
 
-    phase("reading the project and planning", begun);
+    clock.phase("reading the project and planning", begun);
     let begun = Instant::now();
+    // The two programs are read on each run: all of a state rests on them.
+    let compiler = text(&tools.rattle);
+    let mut program = Vec::new();
+    for file in [compiler.clone(), format!("{}/antt.dll", parent(&compiler))] {
+        program.push(hex_digest(&api, &store::read(&format!("{toolchain_folder}/{file}"))?)?.into_bytes());
+    }
+    let named: Vec<String> = texts(&program);
+    forget_old(&api, &state, &named.join("\n"))?;
+    std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
     let mut kept_files = Store::new(api, &toolchain_folder, &state, texts(&tools.logic_files), name)?;
     mirror(&mut kept_files, &places, &libraries)?;
-    phase("the store", begun);
-    let compiler = text(&tools.rattle);
-    let program = vec![
-        kept_files.digest(&compiler)?.into_bytes(),
-        kept_files.digest(&format!("{}/antt.dll", parent(&compiler)))?.into_bytes(),
-    ];
-    let mut run = Run { store: kept_files, sandbox: None, state: state.clone(), program, ran: 0 };
+    clock.phase("the store", begun);
+    let mut run = Run { store: kept_files, clock, sandbox: None, state: state.clone(), program, ran: 0 };
     let done = steps(&mut run, &tools, &planned, &names, full);
 
     // The stage and the grants stay for the next run.
@@ -442,7 +523,7 @@ pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
     if let Some(sandbox) = run.sandbox.take() {
         sandbox.close();
     }
-    phase("the end", ending);
+    run.clock.phase("the end", ending);
     close(&api, held);
     let passes = done?;
     saved?;
