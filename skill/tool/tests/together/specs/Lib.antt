@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use List, [], cond, eqb, max, ℕ, ◌+◌, ◌∷◌
+
+-- The lengths of the lines, in order, without their ends. A line ends with byte 10, and the last one can lack it.
+-- `current` is the number of bytes of the line that the list starts in.
+abbrev pub line_lengths : ℕ → List ℕ → List ℕ
+line_lengths current [] = cond (eqb current 0) [] [ current ]
+line_lengths current (byte ∷ rest) = cond (eqb byte 10) (current ∷ line_lengths 0 rest) (line_lengths (current + 1) rest)
+
+-- The largest number of a list, 0 for an empty list.
+abbrev pub largest : List ℕ → ℕ
+largest [] = 0
+largest (first ∷ rest) = max first (largest rest)
+
+-- The place of the first `want` in a list, counted from 1. 0 if it is not there.
+abbrev pub place : ℕ → List ℕ → ℕ
+place _ [] = 0
+place want (first ∷ rest) = cond (eqb first want) 1 (cond (eqb (place want rest) 0) 0 (place want rest + 1))

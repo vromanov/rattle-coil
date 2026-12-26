@@ -21,6 +21,19 @@ const IN_COPY: usize = 4;
 const MOST: usize = 192;
 /// After so many seconds of tries, no more lemmas are begun.
 const SECONDS: u64 = 60;
+/// What the authors' guide gives for each kind of code (`docs rattle`, "Answering goals"), tried before all else. A single
+/// lemma comes before the sets, so that it stays if it is enough.
+const AUTHORS: [(&str, &str); 19] = [
+    ("Rattle.core.specs.Lemmas.Unsafe.Elements", "at_bound"), ("Rattle.core.specs.Lemmas.Unsafe.Elements", "at_front"),
+    ("Rattle.core.specs.Lemmas.Unsafe.Elements", "at_back"), ("Rattle.core.specs.Lemmas.Unsafe.Elements", "at_take"),
+    ("Rattle.core.specs.Lemmas.Unsafe.Elements", "at_set_same"), ("Rattle.core.specs.Lemmas.Unsafe.Elements", "at_set_other"),
+    ("Rattle.core.specs.Lemmas.Unsafe.Elements", "swap_permutes"), ("Rattle.alloc.specs.Lemmas.Lists", "take_next"),
+    ("Rattle.alloc.specs.Lemmas.Lists", "drop_next"), ("Rattle.core.specs.Lemmas.Auto", "with_lists"),
+    ("Rattle.core.specs.Lemmas.Auto", "with_elements"), ("Rattle.core.specs.Lemmas.Auto", "with_powers"),
+    ("native.List", "lengths"), ("native.List", "elements"), ("native.Bits", "digit_laws"), ("native.Bits", "bit_laws"),
+    ("Rattle.alloc.specs.Lemmas.Collecting", "with_iterators"), ("Rattle.std.specs.Lemmas.Lookups", "with_maps"),
+    ("Rattle.core.specs.Lemmas.Numbers.Integers.Signed", "signed"),
+];
 /// How many copies of one round are new ones. The trials of a round run side by side.
 const COPIES: usize = 8;
 
@@ -288,6 +301,26 @@ fn lemmas(workspace: &str, name: &str, lab: &str, counted: &str) -> Vec<Lemma> {
     out.into_iter().zip(is_first).filter(|(_, is_first)| *is_first).map(|(lemma, _)| lemma).collect()
 }
 
+/// The places of the authors' entries in `all`, which gets those that aren't a lemma of it, such as a set.
+#[unconfined]
+fn authors(all: &mut Vec<Lemma>) -> Vec<usize> {
+    let mut places = Vec::new();
+    for (module, name) in AUTHORS {
+        let known = all.iter().position(|lemma| {
+            lemma.module == module && lemma.name.rsplit_once('.').map_or(lemma.name.as_str(), |(_, last)| last) == name
+        });
+        match known {
+            Some(at) => places.push(at),
+            None => {
+                places.push(all.len());
+                all.push(Lemma { name: String::from(name), module: String::from(module), text: String::new(),
+                    from: Near::Library, pasted: None, file: String::from(module), uses: 0 });
+            }
+        }
+    }
+    places
+}
+
 /// The place of each word of `words` in the sorted vocabulary.
 #[unconfined]
 fn numbered(words: &[String], vocabulary: &[String]) -> Vec<usize> {
@@ -522,10 +555,17 @@ pub fn probe(workspace: &str, name: &str, notes: &str, lab: &str, seconds: &str)
     if !is_file(&counted) {
         write(&counted, &lemma_uses(lab));
     }
-    let all = lemmas(workspace, name, lab, &read(&counted));
+    let mut all = lemmas(workspace, name, lab, &read(&counted));
     let text = lib_text(&of);
     let own = search::entries_of(&of.items);
-    let (order, sharing) = ranked(&all, &goals);
+    let (likely, sharing) = ranked(&all, &goals);
+    let mut order = authors(&mut all);
+    let first = order.len();
+    for at in likely {
+        if order.len() < MOST && !order.contains(&at) {
+            order.push(at);
+        }
+    }
     let mut modules: Vec<String> = all.iter().map(|lemma| lemma.module.clone()).collect();
     modules.sort();
     modules.dedup();
@@ -678,8 +718,9 @@ pub fn probe(workspace: &str, name: &str, notes: &str, lab: &str, seconds: &str)
     let rounds = format!("{notes}/rounds");
     let rounds = if is_file(&rounds) { read(&rounds) } else { String::new() };
     let copies: u64 = rounds.lines().map(|line| line.parse::<u64>().unwrap_or(0)).sum();
-    report.push_str(&format!("T tried {tried} of {sharing} lemmas that share a name with a goal, the most likely first: \
-        {copies} trials in {} rounds, {seconds} s\n", rounds.lines().count()));
+    report.push_str(&format!("T tried {} of the authors' sets and lemmas, then {} of {sharing} lemmas that share a name \
+        with a goal, the most likely first: {copies} trials in {} rounds, {seconds} s\n", tried.min(first),
+        tried.saturating_sub(first), rounds.lines().count()));
     report.push_str(if closed.len() == goals.len() { "OK\n" } else { "F\n" });
     write(&format!("{notes}/report"), &report);
 }

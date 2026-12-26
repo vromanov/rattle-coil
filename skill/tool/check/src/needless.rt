@@ -717,11 +717,18 @@ fn choose_lemmas(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain:
         }
     };
     let closed: Vec<Vec<u8>> = plain.open.iter().filter(|goal| !decide::is_among(goal, &target)).cloned().collect();
-    if closed.is_empty() {
+    // Nothing closes, and the crate's rule set has no entry that could go.
+    if closed.is_empty() && own_count == 0 {
         return Some(Chosen { set: vec![b'0'; all.len()], harmful, gave_up: false });
     }
+    // The crate's own entries can go too: lemmas that close a goal only together are closed already with them, so what
+    // counts is what stays closed, never what one more lemma closes. The search starts with them and with what the hand
+    // proofs of the goals that close call.
     let mut start = called_by(of, edges, all, &closed);
     for (at, one) in start.iter_mut().enumerate() {
+        if own[at] {
+            *one = b'1';
+        }
         if full[at] == b'0' {
             *one = b'0';
         }
@@ -856,10 +863,14 @@ pub fn seconds(millis: u64) -> String {
 fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard, chosen: Option<Chosen>,
     stripped: &[String], group: &str, notes: &str, with_lemmas: bool, is_written: bool) {
     let set = chosen.as_ref().map(|chosen| chosen.set.clone());
-    let uses_lemmas = set.as_ref().is_some_and(|set| set.contains(&b'1'));
-    // Open with the rule set of the chosen lemmas, which the search has tried, or with the crate's own default tactic.
+    // Whether the chosen set differs from the crate's own, whose entries stand first. It can be smaller, even empty.
+    let own_count = entries_of(&of.items).len();
+    let is_new = chosen.as_ref().is_some_and(|chosen| !chosen.gave_up
+        && chosen.set.iter().enumerate().any(|(at, &one)| (one == b'1') != (at < own_count)));
+    let uses_lemmas = is_new && set.as_ref().is_some_and(|set| set.contains(&b'1'));
+    // Open with the chosen rule set, which the search has tried, or with the crate's own default tactic.
     let tried = tried_sets(notes);
-    let ruled_trial = set.as_ref().filter(|_| uses_lemmas)
+    let ruled_trial = set.as_ref().filter(|_| is_new)
         .and_then(|set| tried.iter().find(|(one, _)| one == set))
         .and_then(|(_, id)| heard(notes, id));
     let open = ruled_trial.map_or_else(|| plain.open.clone(), |heard| heard.open);
@@ -869,12 +880,12 @@ fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard
         Sort::Lemma => all.iter().enumerate().any(|(member, one)| one.item == Some(at)
             && set.as_ref().is_some_and(|set| set[member] == b'1')),
         Sort::Import => false,
-        Sort::Other => !(uses_lemmas && item.text.contains("ruleset default_tactic")),
+        Sort::Other => !(is_new && item.text.contains("ruleset default_tactic")),
     }).collect();
     let needed = decide::reach(&roots, edges);
     let gone: Vec<bool> = of.items.iter().enumerate().map(|(at, item)| item.sort == Sort::Answer && !needed[at]).collect();
     let slim = without(of, &gone);
-    let slim_set = if uses_lemmas { set.as_deref() } else { None };
+    let slim_set = if is_new { set.as_deref() } else { None };
     let mut ids = Vec::new();
     if heard(notes, "slim").is_none() {
         make_copy(of, &format!("{group}/slim"), &slim, all, slim_set);
@@ -951,7 +962,9 @@ fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard
     }
     let is_passed = last.is_whole && decide::within(&last.open, &Vec::new());
     if is_passed {
-        text.push_str("T checked: the crate without the needless proofs passes its trial. `build` gives the verdict\n");
+        let ruled_with = if is_new { "with exactly the rule set above, " } else { "" };
+        text.push_str(&format!("T checked: {ruled_with}the crate without the needless proofs passes its trial. `build` \
+            gives the verdict\n"));
     } else {
         text.push_str("T WRONG: the crate without the needless proofs does NOT pass its trial. Take none of them out\n");
         for line in last.output.lines().filter(|line| line.starts_with("error") || line.starts_with("    goal ")).take(10) {
@@ -982,6 +995,13 @@ fn lemma_report(text: &mut String, of: &Crate, all: &[Candidate], chosen: Option
     };
     let rounds = read(&format!("{notes}/rounds"));
     let trials: u64 = rounds.lines().map(|line| line.parse::<u64>().unwrap_or(0)).sum();
+    let own_count = entries_of(&of.items).len();
+    let dropped: Vec<&str> = (0..own_count.min(all.len())).filter(|&at| !chosen.gave_up && chosen.set[at] != b'1')
+        .map(|at| all[at].entry.as_str()).collect();
+    if !dropped.is_empty() {
+        text.push_str(&format!("T lemmas that the rule set has now and can lose, since every goal closes without them: {}\n",
+            dropped.join(", ")));
+    }
     for (at, (_, what)) in chosen.harmful.iter().enumerate() {
         if chosen.harmful[..at].iter().any(|(_, known)| known == what) {
             continue;
@@ -992,11 +1012,15 @@ fn lemma_report(text: &mut String, of: &Crate, all: &[Candidate], chosen: Option
     }
     if chosen.gave_up {
         text.push_str(&format!("T lemmas: the search stopped, since {MOST_HARMFUL} lemmas broke a goal or the trial\n"));
-    } else if members.is_empty() {
+    } else if members.is_empty() && dropped.is_empty() {
         text.push_str(&format!("T lemmas: none of {} closes a goal\n", all.len()));
     } else {
-        text.push_str(&format!("T lemmas: {} of {} close goals, and none of those can be left out. Put into proofs/Lib.antt:\n",
-            members.len(), all.len()));
+        if members.is_empty() {
+            text.push_str("T lemmas: no goal needs one. Put into proofs/Lib.antt:\n");
+        } else {
+            text.push_str(&format!("T lemmas: {} of {} close goals, and none of those can be left out. Put into \
+                proofs/Lib.antt:\n", members.len(), all.len()));
+        }
         let lib = of.sources.iter().find(|source| source.path == "proofs/Lib.antt");
         let lines: Vec<String> = lib.map_or(Vec::new(), |source| source.lines.clone());
         for line in imports_of(all, &chosen.set, &lines) {

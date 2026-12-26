@@ -148,16 +148,40 @@ fn listed_folders(holder: &str) -> Vec<String> {
 /// there lists. Nothing, if no folder has it, and an error that names both, if two do.
 #[unconfined]
 pub fn found_in(holder: &str, name: &str) -> Option<String> {
-    found_among(holder, name, &listed_folders(holder))
+    found_among(holder, name, &listed_folders(holder), &mut Vec::new())
+}
+
+/// Whether the folder has something of this name. A folder is listed once and kept in `listings`: a Windows drive answers
+/// one listing sooner than a question for each name that isn't there.
+#[unconfined]
+fn has_entry(listings: &mut Vec<(String, Vec<String>)>, folder: &str, name: &str) -> bool {
+    let at = match listings.iter().position(|(known, _)| known == folder) {
+        Some(at) => at,
+        None => {
+            // `new` asks about a folder that it is about to make, which holds nothing.
+            let names = if !is_dir(folder) {
+                Vec::new()
+            } else {
+                match std::fs::read_dir(folder) {
+                    Ok(entries) => entries.flatten().map(|entry| String::from(entry.file_name().to_string_lossy())).collect(),
+                    Err(error) => fail(&format!("can't read {folder}: {error}")),
+                }
+            };
+            listings.push((String::from(folder), names));
+            listings.len() - 1
+        }
+    };
+    listings[at].1.iter().any(|known| known == name)
 }
 
 /// `found_in` with the folders that `crates.paths` of `holder` lists already read.
 #[unconfined]
-fn found_among(holder: &str, name: &str, listed: &[String]) -> Option<String> {
+fn found_among(holder: &str, name: &str, listed: &[String], listings: &mut Vec<(String, Vec<String>)>)
+    -> Option<String> {
     let mut found: Vec<String> = Vec::new();
     for folder in std::iter::once(holder).chain(listed.iter().map(|folder| folder.as_str())) {
         let there = format!("{folder}/{name}");
-        if is_file(&format!("{there}/BUILD.bazel")) {
+        if has_entry(listings, folder, name) && is_file(&format!("{there}/BUILD.bazel")) {
             found.push(there);
         }
     }
@@ -183,6 +207,7 @@ pub fn closure(source: &str, package: &str) -> Vec<(String, String)> {
     // Each `crates.paths` is read once, and a name is looked up once from a folder: a Windows drive answers slowly.
     let mut lists: Vec<(String, Vec<String>)> = Vec::new();
     let mut asked: Vec<(String, String)> = Vec::new();
+    let mut listings: Vec<(String, Vec<String>)> = Vec::new();
     let mut next = 0;
     while next < all.len() {
         let source = all[next].0.clone();
@@ -199,7 +224,7 @@ pub fn closure(source: &str, package: &str) -> Vec<(String, String)> {
                 continue;
             }
             asked.push((String::from(holder), other.clone()));
-            let Some(folder) = found_among(holder, &other, &lists[list].1) else {
+            let Some(folder) = found_among(holder, &other, &lists[list].1, &mut listings) else {
                 let listed = if is_file(&format!("{holder}/crates.paths")) { ", nor in a folder of its crates.paths" } else { "" };
                 fail(&format!("{} depends on //crates/{other}, and there is no crate {holder}/{other}{listed}", name_of(&source)))
             };
