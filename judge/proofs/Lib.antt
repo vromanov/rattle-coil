@@ -14,15 +14,21 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.judge.crate.proofs.Texts use begins_fits, has_next, nothing_left, places_next, something_left, too_long
 from Rattle.judge.crate.proofs.Reports use no_error_lost, other_count, other_length
-from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal, source-says_of-loop-i-preserved-goal, report-verdict-returns-in-Some-clause-only_said-goal,
-  report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal, reuse-same_lines-returns-then-len-len-goal,
-  reuse-only_named-returns-then-len-len-goal,
-  text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal, toml-read-loop-i-preserved-goal,
-  toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal, answers-has_ended-returns-goal,
-  text-places-loop-i-preserved-goal,
-  needless-name_at-returns-goal, needless-tried_answer-returns-goal, needless-open_edge-returns-then-not-marked-clause-found-goal, needless-open_edge-loop-k-preserved-goal, needless-reach-loop-i-preserved-goal, needless-reach-loop-marked-init-goal, needless-reach-in_bounds-edges-goal, needless-reach-in_bounds-value-goal, needless-reach-loop-marked-preserved-goal, needless-reach-loop-marked-smaller-goal, needless-without-loop-i-preserved-goal, source-unit_of-returns-goal, source-unit_variants-returns-then-open-len-goal
+from Rattle.judge.crate.needs use
+  steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal,
+  source-says-loop-i-preserved-goal, source-says_of-loop-i-preserved-goal,
+  report-verdict-returns-in-Some-clause-only_said-goal, report-choose-returns-clause-no_error_lost-goal,
+  text-has-loop-i-preserved-goal, reuse-same_lines-returns-then-len-len-goal,
+  reuse-only_named-returns-then-len-len-goal, text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal,
+  toml-read-loop-i-preserved-goal, toml-read-returns-clause-read-goal, toml-value_at-returns-clause-found-goal,
+  answers-has_ended-returns-goal, text-places-loop-i-preserved-goal, needless-name_at-returns-goal,
+  needless-tried_answer-returns-goal, needless-open_edge-returns-then-not-marked-clause-found-goal,
+  needless-open_edge-loop-k-preserved-goal, needless-reach-loop-marked-init-goal, needless-reach-in_bounds-edges-goal,
+  needless-reach-in_bounds-value-goal, needless-reach-loop-marked-preserved-goal,
+  needless-reach-loop-marked-smaller-goal, needless-without-loop-i-preserved-goal, source-unit_of-returns-goal,
+  source-unit_variants-returns-then-open-len-goal
 from Rattle.judge.crate.proofs.Needless use closed_next, covers_itself, covers_set, front_is_take, grounded_set,
-  grounded_start, marked_here, marked_past, open_at, open_below, take_all, take_one_more, tried_no_answers, unmarked_set,
+  grounded_start, marked_here, marked_past, open_at, open_below, take_all, tried_no_answers, unmarked_set,
   without_next, open_parts, without_gone
 from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, front_is_taken, many_lines, pair_is
 from Rattle.judge.crate.proofs.Steps use part_grows
@@ -36,10 +42,11 @@ from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.judge.specs use covers, grounded, is_open, is_open_edge, marked_at, skip, tried_answer, unmarked, without_parts, closed, capital, front, says_here, says_of, begins, choose, front, over, pair_of, measures, rest_after, step, table, Reads
 from Rattle.judge.crate.proofs.Reports use promise_is_goal
 from Rattle.judge.types use text-Kind, toml-Item
-from native.List use drop_of_length-le, length-set, set, drop, drop-drop, drop-length, drop-take, get_elem?, length, length-drop, take, elements, lengths
+from native.List use drop_of_length-le, length-set, set, drop, drop-drop, drop-length, drop-take, get_elem?, length, length-drop, take, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from Rattle.alloc.specs.Lemmas.Lists use take_next
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, drop-drop, lengths, drop_next, too_long, begins_fits, nothing_left, something_left)
+pub ruleset default_tactic = (auto, append-nil, append_assoc, drop-drop, lengths, drop_next, too_long, begins_fits, nothing_left, something_left, take_next)
 
 pub text-has-loop-i-preserved {𝓁} : text-has-loop-i-preserved-goal {𝓁}
 text-has-loop-i-preserved known =
@@ -366,17 +373,6 @@ needless-open_edge-loop-k-preserved known =
   ( omega (known.loop-k-test.is, known.len.ensures.value, known.k.is)
   , (let on : known.k.result ≡ suc k = omega (known.k.is) in
       ap (λ n. closed marks (drop n edges)) on) ∙ sym step ∙ known.loop-k.invariant.1
-  )
-
-pub needless-reach-loop-i-preserved {𝓁} : needless-reach-loop-i-preserved-goal {𝓁}
-needless-reach-loop-i-preserved known =
-  let start = known.args.start.now in
-  let i = known.loop-i.i in
-  let next = take_one_more start i known.element-start.value known.element-start.is in
-  let on : suc i ≡ known.i.result = omega (known.i.is) in
-  ( omega (known.loop-i-test.is, known.len.ensures.value, known.i.is)
-  , known.push.ensures.value ∙ ap (λ marks. marks ++ [ known.element-start.value ]) known.loop-i.invariant.1 ∙ next
-    ∙ ap (λ n. take n start) on
   )
 
 pub needless-reach-loop-marked-init {𝓁} : needless-reach-loop-marked-init-goal {𝓁}
