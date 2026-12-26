@@ -25,7 +25,6 @@ impl Answer {
     }
 
     /// Prints the line and holds it.
-    #[unconfined]
     pub fn say(&mut self, line: &str) {
         println!("{line}");
         self.text.push_str(line);
@@ -54,7 +53,6 @@ pub struct Question {
 
 impl Question {
     /// The question of these words about the library in this folder. `is_build` says which libraries are below it.
-    #[unconfined]
     pub fn ask(folder: &str, words: String, is_build: bool) -> Result<Question, String> {
         let api = Api::open()?;
         let (project, name) = crate::trial::library_folder(&api, folder)?;
@@ -64,7 +62,6 @@ impl Question {
     }
 
     /// The digest of the question as its files are now. With `store`, a file that the run copied there is read there.
-    #[unconfined]
     fn digest(&self, store: Option<&str>) -> Result<String, String> {
         let api = &self.api;
         let toolchain_folder = crate::trial::toolchain_folder();
@@ -107,7 +104,6 @@ impl Question {
     }
 
     /// The answer that an earlier run of the same question had, if it is kept. It is kept anew from now.
-    #[unconfined]
     pub fn recall(&self) -> Option<String> {
         let kept = self.kept();
         let answer = store::read(&kept).ok()?;
@@ -117,13 +113,11 @@ impl Question {
 
     /// Whether the files are still those of the question: those of the project, and the copies in `store` that the run
     /// read. Asked while the run still holds its state.
-    #[unconfined]
     pub fn is_unchanged(&self, store: &str) -> bool {
         [None, Some(store)].into_iter().all(|store| self.digest(store).is_ok_and(|now| now == self.key))
     }
 
     /// Keeps the answer, and deletes those that no run asked for in a long time.
-    #[unconfined]
     pub fn keep(&self, answer: &Answer) -> Result<(), String> {
         let kept = self.kept();
         let text = format!(
@@ -144,7 +138,6 @@ impl Question {
 
 /// What tells one toolchain from another without a read of its files: the file that names it, and the name, size, time of
 /// the last write and number of each file that it holds.
-#[unconfined]
 pub fn compiler(api: &Api, toolchain: &str) -> Result<String, String> {
     let mut found = Vec::new();
     let mut waiting = vec![String::from("external")];

@@ -14,7 +14,6 @@ pub struct Clock {
 
 impl Clock {
     /// Starts the lines of one run with its date and time, and with what it checks.
-    #[unconfined]
     pub fn open(api: &Api, file: String, is_loud: bool, what: &str) -> Clock {
         let clock = Clock { file, is_loud };
         let mut now: [u16; 8] = [0; 8];
@@ -24,7 +23,6 @@ impl Clock {
         clock
     }
 
-    #[unconfined]
     fn keep(&self, line: &str) {
         let mut lines = std::fs::read_to_string(&self.file).unwrap_or_default();
         if lines.len() > KEPT {
@@ -37,7 +35,6 @@ impl Clock {
         let _ = std::fs::write(&self.file, lines);
     }
 
-    #[unconfined]
     pub fn say(&self, line: &str) {
         self.keep(line);
         if self.is_loud {
@@ -46,7 +43,6 @@ impl Clock {
     }
 
     /// What the part that began then took.
-    #[unconfined]
     pub fn phase(&self, what: &str, started: Instant) {
         self.say(&format!("  {what}: {:.2} s", started.elapsed().as_secs_f64()));
     }

@@ -26,12 +26,10 @@ struct Bug {
     file: String,
 }
 
-#[unconfined]
 fn taken(field: Option<String>, key: &str, bug: &str) -> Result<String, String> {
     field.ok_or_else(|| format!("bugs.toml: the bug {bug} has no `{key}`"))
 }
 
-#[unconfined]
 fn finished(mut fields: [Option<String>; 5]) -> Result<Bug, String> {
     let name = taken(fields[0].take(), "name", "without a name")?;
     Ok(Bug {
@@ -44,7 +42,6 @@ fn finished(mut fields: [Option<String>; 5]) -> Result<Bug, String> {
 }
 
 /// The bugs of the folder's `bugs.toml`, read and refused as `check` does it.
-#[unconfined]
 fn listed(folder: &str) -> Result<Vec<Bug>, String> {
     let listed = format!("{folder}/bugs.toml");
     let text = std::fs::read_to_string(&listed).map_err(|_| {
@@ -89,7 +86,6 @@ fn listed(folder: &str) -> Result<Vec<Bug>, String> {
 }
 
 /// The bugs that were asked for by name, or all.
-#[unconfined]
 fn chosen(all: Vec<Bug>, asked: &[String]) -> Result<Vec<Bug>, String> {
     for word in asked {
         if !all.iter().any(|bug| bug.name == *word) {
@@ -115,7 +111,6 @@ struct Printed {
 }
 
 /// Runs each bug's trial. It gives what each printed, in the order of the bugs.
-#[unconfined]
 fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]) -> Result<Vec<Printed>, String> {
     let outputs = texts(&step.outputs);
     let [theorem, cache] = outputs.as_slice() else {
@@ -203,7 +198,6 @@ fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]
 }
 
 /// The text with spaces behind it, up to `width` characters.
-#[unconfined]
 fn pad(text: &str, width: usize) -> String {
     let mut padded = String::from(text);
     for _ in text.chars().count()..width {
@@ -213,7 +207,6 @@ fn pad(text: &str, width: usize) -> String {
 }
 
 /// Prints a line for each bug, as `check bugs` does. The answer is whether each of them is refused.
-#[unconfined]
 fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut Answer) -> bool {
     let width = bugs.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();
@@ -273,7 +266,6 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut
 }
 
 /// The text of each bug's file with the bug in it, from the copy of the project in the store.
-#[unconfined]
 fn broken(run: &Run, name: &str, bugs: &[Bug], inputs: &[String]) -> Result<Vec<Vec<u8>>, String> {
     let mut found = Vec::new();
     let mut files = Vec::new();
@@ -299,7 +291,6 @@ fn broken(run: &Run, name: &str, bugs: &[Bug], inputs: &[String]) -> Result<Vec<
 }
 
 /// The bugs of the library in this folder, or those that are named.
-#[unconfined]
 pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool) -> Result<bool, String> {
     let flag = if full { " --full" } else { "" };
     let question = Question::ask(folder, format!("bugs{flag} {}", asked.join(" ")), false).ok();

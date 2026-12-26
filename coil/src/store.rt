@@ -11,13 +11,11 @@ use crate::win::{Api, IS_FOLDER, IS_LINK, case_sensitive, copy_file, delete_file
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
-#[unconfined]
 pub fn read(path: &str) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|error| format!("{path} can't be read: {error}"))
 }
 
 /// The folder of the file, made if it isn't there.
-#[unconfined]
 fn folder_for(path: &str) -> Result<(), String> {
     match path.rsplit_once('/') {
         Some((folder, _)) => fs::create_dir_all(folder).map_err(|error| format!("{folder} can't be made: {error}")),
@@ -26,7 +24,6 @@ fn folder_for(path: &str) -> Result<(), String> {
 }
 
 /// Writes the file whole: beside its place, then renamed into it. A reader never sees half of one.
-#[unconfined]
 pub fn write(path: &str, data: &[u8]) -> Result<(), String> {
     folder_for(path)?;
     let new = format!("{path}.new");
@@ -35,7 +32,6 @@ pub fn write(path: &str, data: &[u8]) -> Result<(), String> {
 }
 
 /// Deletes the file or the folder with all in it, if it is there. Of a junction only the junction goes.
-#[unconfined]
 pub fn remove(api: &Api, path: &str) -> Result<(), String> {
     // The paths that are still to go, each folder again after what is in it.
     let mut waiting: Vec<(String, bool)> = vec![(String::from(path), false)];
@@ -135,7 +131,6 @@ pub fn tree_digest(api: &Api, folder: &str) -> Result<String, String> {
 }
 
 impl Store {
-    #[unconfined]
     pub fn new(api: Api, toolchain: &str, state: &str, logic: Vec<String>, library: &str) -> Result<Store, String> {
         let mut store = Store {
             api,
@@ -172,7 +167,6 @@ impl Store {
     }
 
     /// Writes down the digests for the next run.
-    #[unconfined]
     pub fn save(&self) -> Result<(), String> {
         let mut lines = String::new();
         for (name, (size, written, digest)) in &self.hashed {
@@ -185,18 +179,15 @@ impl Store {
         self.stage = format!("{}/{kind}", self.stages);
     }
 
-    #[unconfined]
     pub fn exists(&self, path: &str) -> bool {
         stat(&self.api, path).is_some()
     }
 
-    #[unconfined]
     fn is_folder(&self, path: &str) -> bool {
         stat(&self.api, path).is_some_and(|(attributes, _, _)| attributes & IS_FOLDER != 0)
     }
 
     /// Makes the folder, and a new one tells names apart by their case.
-    #[unconfined]
     pub fn folder(&self, path: &str) -> Result<(), String> {
         if !self.exists(path) {
             fs::create_dir_all(path).map_err(|error| format!("{path} can't be made: {error}"))?;
@@ -213,13 +204,11 @@ impl Store {
     }
 
     /// Deletes the file or the folder with all in it, if it is there.
-    #[unconfined]
     pub fn remove(&self, path: &str) -> Result<(), String> {
         remove(&self.api, path)
     }
 
     /// Writes the file only if it has something else now.
-    #[unconfined]
     pub fn write_if_new(&self, path: &str, data: &[u8]) -> Result<bool, String> {
         if self.exists(path) && read(path)? == data {
             return Ok(false);
@@ -228,7 +217,6 @@ impl Store {
         Ok(true)
     }
 
-    #[unconfined]
     pub fn move_file(&self, from: &str, to: &str) -> Result<(), String> {
         folder_for(to)?;
         self.remove(to)?;
@@ -236,7 +224,6 @@ impl Store {
     }
 
     /// Where a step's output of this name is kept.
-    #[unconfined]
     pub fn home(&self, name: &str) -> String {
         // The check of the logic apart from the other outputs: it has thousands of files.
         if name.starts_with("external/rattle+/bazel/checked") {
@@ -250,13 +237,11 @@ impl Store {
 
     /// Whether the toolchain has the file at this path: `coil` writes none of those, unlike the shared part, which may
     /// lie in the toolchain's folder.
-    #[unconfined]
     fn is_toolchain(&self, path: &str) -> bool {
         path.strip_prefix(self.toolchain.as_str()).is_some_and(|rest| rest.starts_with("/external/"))
     }
 
     /// What tells one toolchain from another: the name and the digest of each of its files.
-    #[unconfined]
     pub fn toolchain_key(&mut self) -> Result<String, String> {
         let mut found = Vec::new();
         let mut waiting = vec![String::from("external")];
@@ -281,7 +266,6 @@ impl Store {
     }
 
     /// Where the file of this name is: at home if a step or the project put it there, else in the toolchain.
-    #[unconfined]
     pub fn place(&self, name: &str) -> String {
         let stored = self.home(name);
         if !self.logic.contains(name) && self.exists(&stored) { stored } else { format!("{}/{name}", self.toolchain) }
@@ -289,7 +273,6 @@ impl Store {
 
     /// The digest of a file, or of a folder's names and files. A file that has the size and the time of its last write
     /// that it had when it was hashed is not read again, unless it is of the state and `is_fresh`.
-    #[unconfined]
     pub fn digest(&mut self, name: &str) -> Result<String, String> {
         if let Some(known) = self.digests.get(name) {
             return Ok(known.clone());
@@ -319,7 +302,6 @@ impl Store {
 
     /// The size and the time of the last write of the file. Those of the toolchain come from the list of their folder:
     /// asking for each of its thousands of files took 0.8 s, and under load 9 s.
-    #[unconfined]
     fn stamp(&mut self, path: &str) -> Result<Option<(u64, u64)>, String> {
         let parts = path.rsplit_once('/').filter(|_| self.is_toolchain(path));
         let Some((folder, name)) = parts else {
@@ -335,7 +317,6 @@ impl Store {
         Ok(self.listed.get(folder).and_then(|files| files.get(name)).copied())
     }
 
-    #[unconfined]
     fn file_digest(&mut self, name: &str) -> Result<String, String> {
         let place = self.place(name);
         let Some((size, written)) = self.stamp(&place)? else {
@@ -345,7 +326,6 @@ impl Store {
     }
 
     /// The digest of the file of this name, which is at `place` with this size and time of its last write.
-    #[unconfined]
     fn digest_of(&mut self, name: &str, place: &str, size: u64, written: u64) -> Result<String, String> {
         let is_taken = !self.is_fresh || self.is_toolchain(place);
         if let Some((then_size, then_written, digest)) = self.hashed.get(name).filter(|_| is_taken) {
@@ -360,20 +340,17 @@ impl Store {
     }
 
     /// Says what a folder of the logic holds, where that was hashed already.
-    #[unconfined]
     pub fn know(&mut self, name: &str, digest: &str) {
         self.digests.insert(String::from(name), String::from(digest));
     }
 
     /// Forgets every digest that was taken by size and time, so that the next run reads each file again: something that
     /// a run was given may not be what it was.
-    #[unconfined]
     pub fn distrust(&mut self) {
         self.hashed.clear();
     }
 
     /// A step wrote the file anew.
-    #[unconfined]
     pub fn forget(&mut self, name: &str) {
         self.digests.remove(name);
         self.hashed.remove(name);
@@ -381,7 +358,6 @@ impl Store {
 
     /// The files of an input that is a folder: of the logic's, those that the plan knows, and of one that a step
     /// wrote, all.
-    #[unconfined]
     fn files_in(&self, name: &str) -> Result<Vec<String>, String> {
         if name.ends_with('/') {
             return Ok(self.logic.iter().filter(|file| file.starts_with(name)).cloned().collect());
@@ -391,7 +367,6 @@ impl Store {
 
     /// The files of a folder that a step wrote, in the order of their names, each with its size and the time of its
     /// last write: each folder in it is listed once, and no file is asked for by itself.
-    #[unconfined]
     fn walk(&self, name: &str) -> Result<Vec<(String, u64, u64)>, String> {
         let root = self.place(name);
         let mut found = Vec::new();
@@ -411,7 +386,6 @@ impl Store {
     }
 
     /// The number and the attributes of what is at this path. Its folder is listed once.
-    #[unconfined]
     fn find(&self, listed: &mut Listed, path: &str) -> Result<Option<(u64, u32)>, String> {
         let Some((folder, name)) = path.rsplit_once('/') else {
             return Ok(None);
@@ -427,7 +401,6 @@ impl Store {
     }
 
     /// Each file that these inputs name, as the stage has to hold it.
-    #[unconfined]
     fn wanted(&self, inputs: &[String]) -> Result<BTreeMap<String, Wanted>, String> {
         let mut listed = BTreeMap::new();
         let mut waiting: Vec<(String, bool)> = inputs.iter().map(|input| (input.clone(), true)).collect();
@@ -458,7 +431,6 @@ impl Store {
     }
 
     /// Where each file of these inputs is: its name, then the file. A folder gives each file in it.
-    #[unconfined]
     pub fn files_of(&self, inputs: &[String]) -> Result<BTreeMap<String, String>, String> {
         Ok(self.wanted(inputs)?.into_iter().map(|(name, wanted)| (name, wanted.place)).collect())
     }
@@ -466,7 +438,6 @@ impl Store {
     /// Makes the stage hold the files that these inputs name, and nothing else: whatever else is there goes, a file
     /// that a run left as one that somebody put there or made anew. A second name stays while it is the file's. The one
     /// folder that `cache` names, of AnTT, is left as it is.
-    #[unconfined]
     pub fn stage_inputs(&mut self, inputs: &[String], cache: Option<&str>) -> Result<(), String> {
         let mut wanted = self.wanted(inputs)?;
         let mut folders = BTreeSet::new();
@@ -531,7 +502,6 @@ impl Store {
     /// Copies the file, or the folder with all in it, in place of what is there, whole: beside its place, then renamed
     /// into it. So a second name of the old file keeps what it had, and a reader never sees half of the new one. What
     /// is new takes its rights from where it is made: a file that is moved keeps the ones that it had.
-    #[unconfined]
     pub fn copy(&self, from: &str, to: &str) -> Result<(), String> {
         folder_for(to)?;
         let new = format!("{to}.new");
@@ -559,7 +529,6 @@ impl Store {
     /// the one in `from`: AnTT writes such a file whole beside it and renames it into place. What it writes in place is
     /// copied, when it differs in size or in the time of its last write. A module under `carried` is copied too. It adds
     /// to `made` how many files it gave a second name and how many it copied, and the bytes of those.
-    #[unconfined]
     pub fn twin_folder(&self, from: &str, to: &str, made: &mut Twinned) -> Result<(), String> {
         let mut waiting = vec![String::new()];
         while let Some(folder) = waiting.pop() {
@@ -605,7 +574,6 @@ impl Store {
     /// Takes a copy of the file or folder, where a step wrote it in the stage, to where it is kept, and deletes it in the
     /// stage: the standard library's outputs are gigabytes. A copy takes its rights from where it is made, a file that is
     /// moved would keep the container's.
-    #[unconfined]
     pub fn keep_output(&mut self, name: &str) -> Result<(), String> {
         self.forget(name);
         // A pack hides the disk: one that may have an older text of a shared file is no longer one.

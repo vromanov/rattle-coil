@@ -22,7 +22,6 @@ const TABLE: &str = "external/rattle++call_table+call_table/src";
 const KIT_RULES: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\nrattle_library(name = \"windows\", deps = [\"@rattle//library/std\"])\n";
 
 /// Copies the file, or the folder with all in it. A link of the checkout gives what it leads to.
-#[unconfined]
 fn copy(api: &Api, from: &str, to: &str) -> Result<(), String> {
     let mut waiting = vec![(String::from(from), String::from(to))];
     while let Some((from, to)) = waiting.pop() {
@@ -65,7 +64,6 @@ fn header(file: &[u8]) -> usize {
 
 /// Writes the call table below `to`: each module of the port's model that `model.lock` names, under the table's name,
 /// and the files that list the modules of each folder.
-#[unconfined]
 fn call_table(api: &Api, port: &str, to: &str) -> Result<(), String> {
     let lock = format!("{port}/rattle/logic/linux/table/model.lock");
     let lines = fs::read_to_string(&lock).map_err(|error| format!("{lock} can't be read: {error}"))?;
@@ -105,7 +103,6 @@ fn call_table(api: &Api, port: &str, to: &str) -> Result<(), String> {
 }
 
 /// Lays the toolchain out in `to`, which is made.
-#[unconfined]
 fn fill(api: &Api, lines: &str, port: &str, programs: &str, to: &str) -> Result<(), String> {
     let text = fs::read_to_string(lines).map_err(|error| format!("{lines} can't be read: {error}"))?;
     let rattle = format!("{to}/{RATTLE}");
@@ -161,7 +158,6 @@ fn named_by(api: &Api, folder: &str) -> Result<String, String> {
 
 /// Lays a toolchain out, in `folder` or else in a folder of `chosen::folders` that its files name. No run takes the
 /// latter until `coil prepare` of it ended well.
-#[unconfined]
 pub fn lay(lines: &str, port: &str, programs: &str, folder: Option<&str>) -> Result<bool, String> {
     let api = Api::open()?;
     let folder = folder.map(|folder| String::from(folder.replace('\\', "/").trim_end_matches('/')));

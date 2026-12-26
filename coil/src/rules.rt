@@ -36,7 +36,6 @@ enum Token {
     Mark(char),
 }
 
-#[unconfined]
 fn tokens(text: &str) -> Vec<Token> {
     let letters: Vec<char> = text.chars().collect();
     let mut tokens = Vec::new();
@@ -77,7 +76,6 @@ fn tokens(text: &str) -> Vec<Token> {
 }
 
 /// The value that begins at `tokens[at]`, and where it ends.
-#[unconfined]
 fn value(tokens: &[Token], at: usize) -> Option<(Value, usize)> {
     match tokens.get(at)? {
         Token::Text(text) => Some((Value::Text(text.clone()), at + 1)),
@@ -104,7 +102,6 @@ fn value(tokens: &[Token], at: usize) -> Option<(Value, usize)> {
 }
 
 /// The attributes of the call whose `(` is before `tokens[at]`.
-#[unconfined]
 fn attributes(tokens: &[Token], at: usize) -> Result<BTreeMap<String, Value>, String> {
     let mut found = BTreeMap::new();
     let mut i = at;
@@ -126,7 +123,6 @@ fn attributes(tokens: &[Token], at: usize) -> Result<BTreeMap<String, Value>, St
 
 /// The C sources, as paths from the file's folder, of the `cc_library` rules that `wanted` names as `:NAME`. Other
 /// calls of the file, such as `load`, aren't read.
-#[unconfined]
 pub fn c_sources(build: &str, wanted: &[String]) -> Result<Vec<String>, String> {
     let text = fs::read_to_string(build).map_err(|error| format!("{build} can't be read: {error}"))?;
     let tokens = tokens(&text);
@@ -150,7 +146,6 @@ pub fn c_sources(build: &str, wanted: &[String]) -> Result<Vec<String>, String> 
 }
 
 /// Each call of the file, such as `windows_dlls(names = [...])`, with its attributes, in the order of the file.
-#[unconfined]
 pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{file} can't be read: {error}"))?;
     let tokens = tokens(&text);
@@ -178,7 +173,6 @@ pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, Strin
 }
 
 /// The rule of the file: its first `rattle_library` or `rattle_binary`.
-#[unconfined]
 pub fn rule(build: &str) -> Result<Rule, String> {
     let text = fs::read_to_string(build).map_err(|error| format!("{build} can't be read: {error}"))?;
     let tokens = tokens(&text);
@@ -228,7 +222,6 @@ pub fn rule(build: &str) -> Result<Rule, String> {
 }
 
 /// The files below `folder/part` whose names end so, as paths from `folder` with `/`, sorted as Bazel sorts them.
-#[unconfined]
 pub fn files(folder: &str, part: &str, ending: &str) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     let mut waiting = vec![String::from(part)];

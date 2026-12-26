@@ -30,7 +30,6 @@ type Old = (u64, String, u64, String);
 
 /// Adds each folder of `root` that `coil` made and this run doesn't use: it has its lock, and `mark`, whose time says
 /// when it was used.
-#[unconfined]
 fn found(
     api: &Api,
     root: &str,
@@ -55,13 +54,11 @@ fn found(
     Ok(())
 }
 
-#[unconfined]
 fn gigabytes(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1e9)
 }
 
 /// What the files in the folder take, of those whose number `seen` doesn't have yet.
-#[unconfined]
 fn taken(api: &Api, folder: &str, seen: &mut BTreeSet<u64>) -> Result<u64, String> {
     let mut bytes = 0;
     let mut waiting = vec![String::from(folder)];
@@ -81,7 +78,6 @@ fn taken(api: &Api, folder: &str, seen: &mut BTreeSet<u64>) -> Result<u64, Strin
 }
 
 /// Deletes a state that no run holds. The answer is whether it did.
-#[unconfined]
 fn delete_state(api: &Api, folder: &str) -> Result<bool, String> {
     let named = format!("{folder}/lock");
     let Ok(held) = lock(api, &named) else {
@@ -100,7 +96,6 @@ fn delete_state(api: &Api, folder: &str) -> Result<bool, String> {
 
 /// Keeps what is under `root`, the states, and under `parts`, the shared parts, within the limits. Without a root only
 /// the state of the run is looked at. `now` is the time of a write made now. The answer says what was deleted.
-#[unconfined]
 pub fn tidy(
     api: &Api,
     root: Option<&str>,

@@ -8,7 +8,6 @@ use crate::win::{Api, program_path};
 use std::path::Path;
 
 /// The libraries that the words name: each a library's folder, or a folder with libraries in it.
-#[unconfined]
 fn named(api: &Api, words: &[String]) -> Result<Vec<(String, String)>, String> {
     let mut found = Vec::new();
     for word in words {
@@ -34,7 +33,6 @@ fn named(api: &Api, words: &[String]) -> Result<Vec<(String, String)>, String> {
 }
 
 /// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted.
-#[unconfined]
 pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let api = Api::open()?;
     let libraries = named(&api, words)?;

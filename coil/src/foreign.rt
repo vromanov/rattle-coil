@@ -12,7 +12,6 @@ use crate::win::Api;
 use std::path::Path;
 
 /// The path of `gcc.exe`.
-#[unconfined]
 fn gcc() -> Result<String, String> {
     let setting = format!("{}/gcc.txt", trial::home());
     let told = std::env::var("COIL_GCC").ok().filter(|value| !value.is_empty()).or_else(|| {
@@ -35,7 +34,6 @@ fn gcc() -> Result<String, String> {
 }
 
 /// Runs one of GCC's programs, and gives what it printed. Its temporary files go to `folder`, not to the user's.
-#[unconfined]
 fn ran(api: &Api, program: &str, words: &[&str], folder: &str) -> Result<String, String> {
     let mut all = vec![String::from(program)];
     all.extend(words.iter().map(|word| String::from(*word)));
@@ -65,7 +63,6 @@ fn ran(api: &Api, program: &str, words: &[&str], folder: &str) -> Result<String,
 
 /// Makes `folder/NAME` from the sources, and gives its path. Each function that they define and others can call is
 /// renamed in the objects and exported under its own name, so that the C runtime of the DLL keeps Windows' own.
-#[unconfined]
 pub fn dll(api: &Api, sources: &[String], folder: &str, name: &str) -> Result<String, String> {
     let gcc = gcc()?;
     let beside = trial::parent(&gcc);
