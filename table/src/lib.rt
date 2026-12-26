@@ -1,0 +1,203 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The texts of the call table that Rattle's logic reads, which is made from the port's model of x86: the model's
+//! modules under the table's name, and the files that list the modules of each folder. A name or a text is its bytes.
+//! It reads no file.
+
+ghost { from native.List use drop };
+
+/// A module or a folder of modules, below another folder of the table.
+#[derive(Drop)]
+pub struct Child {
+    /// The folder's path below the table's root, empty for the root.
+    pub folder: Vec<u8>,
+    pub name: Vec<u8>,
+}
+
+/// Writes the bytes behind the others.
+/// Steps: one for each byte.
+fn add(to: &mut Vec<u8>, text: &[u8])
+    ensures { to.new ≡ to.old ++ text.now }
+{
+    for &byte in text {
+        to.push(byte);
+    }
+}
+
+/// A copy of the bytes.
+/// Steps: one for each byte.
+fn copy(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ text.now }
+{
+    let mut copied = Vec::new();
+    add(&mut copied, text);
+    copied
+}
+
+/// Whether the byte can be a part of a name: a letter of ASCII, a digit or `_`.
+fn is_word(byte: u8) -> bool
+    ensures { result ≡ specs.is_word byte }
+{
+    matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_')
+}
+
+/// Whether the text has the word at this place.
+/// Steps: one for each byte of the word.
+fn is_at(text: &[u8], at: usize, word: &[u8]) -> bool
+    requires { at ≤ length text.now }
+    ensures { result ≡ specs.begins word.now (drop at text.now) }
+{
+    let mut i = 0;
+    while i < word.len() {
+        if at + i >= text.len() || text[at + i] != word[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether a capital letter stands at this place.
+fn is_capital(text: &[u8], at: usize) -> bool
+    ensures { result ≡ specs.capital (drop at text.now) }
+{
+    match text.get(at) {
+        Some(&byte) => matches!(byte, b'A'..=b'Z'),
+        None => false,
+    }
+}
+
+/// How long the start of a path of the model is at the start of the text: `X86.` or `X86User.` before a capital letter,
+/// or 0.
+/// Steps: at most twelve.
+fn model_path(rest: &[u8]) -> usize
+    ensures { result ≡ specs.model_path rest.now }
+{
+    if is_at(rest, 0, b"X86.") && is_capital(rest, 4) {
+        4
+    } else if is_at(rest, 0, b"X86User.") && is_capital(rest, 8) {
+        8
+    } else {
+        0
+    }
+}
+
+/// The text with each path of the model's libraries under the table's name, `RattleCallTable.`: each `X86.` or
+/// `X86User.` that no letter, digit or `_` stands before, and that a capital letter follows.
+/// Steps: one for each byte, and at most twelve for each.
+pub fn renamed(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.under_table 0 false text.now }
+{
+    let mut out = Vec::new();
+    let mut skip = 0;
+    let mut is_inside = false;
+    let mut at = 0;
+    while at < text.len() {
+        let byte = text[at];
+        if skip > 0 {
+            skip -= 1;
+        } else {
+            let length = if is_inside { 0 } else { model_path(&text[at..]) };
+            if length > 0 {
+                add(&mut out, b"RattleCallTable.");
+                skip = length - 1;
+            } else {
+                out.push(byte);
+            }
+        }
+        is_inside = is_word(byte);
+        at += 1;
+    }
+    out
+}
+
+/// Whether the two are the same bytes.
+/// Steps: one for each byte of the first.
+fn same(one: &[u8], other: &[u8]) -> bool
+    ensures { result ≡ specs.equal one.now other.now }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < one.len() {
+        if one[i] != other[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether the list has the name.
+/// Steps: one for each byte of the list.
+fn holds(list: &[Vec<u8>], name: &[u8]) -> bool
+    ensures { result ≡ specs.among list.now name.now }
+{
+    for one in list {
+        if same(one, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the folder's list has the name already.
+/// Steps: one for each byte of the list.
+fn is_listed(found: &[Child], folder: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.listed found.now folder.now name.now }
+{
+    for child in found {
+        if same(&child.folder, folder) && same(&child.name, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Lists the name under the folder, unless it is there already or the folder is a module itself.
+/// Steps: one for each byte of the modules and of the list.
+fn add_child(found: &mut Vec<Child>, modules: &[Vec<u8>], folder: &[u8], name: &[u8])
+    ensures { found.new ≡ specs.add_child modules.now folder.now name.now found.old }
+{
+    if !holds(modules, folder) && !is_listed(found, folder, name) {
+        found.push(Child { folder: copy(folder), name: copy(name) });
+    }
+}
+
+/// Lists each part of the module's path under the folder that holds it.
+/// Steps: for each part, one for each byte of the modules and of the list.
+fn add_module(found: &mut Vec<Child>, modules: &[Vec<u8>], module: &[u8])
+    ensures { found.new ≡ specs.walk modules.now [] [] module.now found.old }
+{
+    let mut folder = Vec::new();
+    let mut name = Vec::new();
+    for &byte in module {
+        if byte == b'/' {
+            add_child(found, modules, &folder, &name);
+            if !folder.is_empty() {
+                folder.push(b'/');
+            }
+            add(&mut folder, &name);
+            name = Vec::new();
+        } else {
+            name.push(byte);
+        }
+    }
+    add_child(found, modules, &folder, &name);
+}
+
+/// What the files of each folder list: each part of each module's path once, in the order of the modules. A module is
+/// a path such as `Base/Bits`. A folder that is a module itself lists nothing: its file is the module's.
+/// Steps: for each part of each module, one for each byte of the modules and of the list.
+/// Memory: the list.
+pub fn children(modules: &[Vec<u8>]) -> Vec<Child>
+    ensures { result ≡ specs.gathered modules.now modules.now [] }
+{
+    let mut found = Vec::new();
+    for module in modules {
+        add_module(&mut found, modules, module);
+    }
+    found
+}

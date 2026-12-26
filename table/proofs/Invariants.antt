@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.table.crate.given use
+  add-given, is_at-given, renamed-given, same-given, holds-given, is_listed-given, add_module-given, children-given
+from Rattle.table.specs use begins, under_table, equal, among, listed, walk, gathered
+from RattleGenerated.Prelude use [], false, ◌≡◌, ◌++◌, ◌∷◌
+from native.List use drop, length
+
+abbrev pub add {𝓁} : add-given {𝓁, _}
+add = record {
+  loop-byte = λ now. now.to.old ++ now.byte-iterator ≡ now.args.to.old ++ now.text.now;
+}
+
+abbrev pub is_at {𝓁} : is_at-given {𝓁, _}
+is_at = record {
+  loop-i = λ now.
+    (now.at ≤ length now.text.now) × (now.i ≤ length now.word.now)
+    × (begins (drop now.i now.word.now) (drop (now.at + now.i) now.text.now) ≡ begins now.word.now (drop now.at now.text.now));
+  loop-i-measure = λ now. length now.word - now.i;
+}
+
+abbrev pub renamed {𝓁} : renamed-given {𝓁, _}
+renamed = record {
+  loop-at = λ now.
+    (now.at ≤ length now.text.now)
+    × (now.out ++ under_table now.skip now.is_inside (drop now.at now.text.now) ≡ under_table 0 false now.text.now);
+  loop-at-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-i = λ now.
+    (now.i ≤ length now.one.now) × (length now.one.now ≡ length now.other.now)
+    × (equal (drop now.i now.one.now) (drop now.i now.other.now) ≡ equal now.one.now now.other.now);
+  loop-i-measure = λ now. length now.one - now.i;
+}
+
+abbrev pub holds {𝓁} : holds-given {𝓁, _}
+holds = record {
+  loop-one = λ now. among now.one-iterator now.name.now ≡ among now.list.now now.name.now;
+}
+
+abbrev pub is_listed {𝓁} : is_listed-given {𝓁, _}
+is_listed = record {
+  loop-child = λ now. listed now.child-iterator now.folder.now now.name.now ≡ listed now.found.now now.folder.now now.name.now;
+}
+
+abbrev pub add_module {𝓁} : add_module-given {𝓁, _}
+add_module = record {
+  loop-byte = λ now.
+    walk now.modules.now now.folder now.name now.byte-iterator now.found.old
+      ≡ walk now.modules.now [] [] now.module.now now.args.found.old;
+}
+
+abbrev pub children {𝓁} : children-given {𝓁, _}
+children = record {
+  loop-module = λ now. gathered now.modules.now now.module-iterator now.found ≡ gathered now.modules.now now.modules.now [];
+}
