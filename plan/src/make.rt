@@ -32,7 +32,7 @@ fn copy(text: &[u8]) -> Vec<u8>
 /// `folder/file`.
 /// Steps: one for each byte.
 /// Memory: the path.
-fn join(folder: &[u8], file: &[u8]) -> Vec<u8>
+pub fn join(folder: &[u8], file: &[u8]) -> Vec<u8>
     ensures { result ≡ specs.join folder.now file.now }
 {
     let mut path = copy(folder);
@@ -119,12 +119,53 @@ pub fn sources(libraries: &[Library], tools: &Tools) -> Vec<Vec<u8>>
     all.push(copy(&tools.rattle));
     append(&mut all, &tools.logic_files);
     append(&mut all, &tools.linux_files);
+    let logic = folders(&tools.logic);
+    append(&mut all, &logic);
+    let linux = folders(&tools.linux_logic);
+    append(&mut all, &linux);
     let mut i = 0;
     while i < libraries.len() {
         let library = &libraries[i];
         append_in(&mut all, &library.folder, &library.sources);
         append_in(&mut all, &library.folder, &library.specs);
         append_in(&mut all, &library.folder, &library.proofs);
+        i += 1;
+    }
+    all
+}
+
+/// The folder of `name=folder`, with a `/` at its end, which says that an input is a folder.
+/// Steps: one for each byte.
+/// Memory: the path.
+fn folder_of(root: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.folder_of root.now }
+{
+    let mut folder = Vec::new();
+    let mut i = 0;
+    while i < root.len() && root[i] != b'=' {
+        i += 1;
+    }
+    if i < root.len() {
+        i += 1;
+        while i < root.len() {
+            folder.push(root[i]);
+            i += 1;
+        }
+        folder.push(b'/');
+    }
+    folder
+}
+
+/// The folders of the logic's libraries.
+/// Steps: one for each byte.
+/// Memory: the paths.
+fn folders(roots: &[Vec<u8>]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.folders roots.now }
+{
+    let mut all = Vec::new();
+    let mut i = 0;
+    while i < roots.len() {
+        all.push(folder_of(&roots[i]));
         i += 1;
     }
     all
@@ -182,7 +223,7 @@ fn add_new(to: &mut Vec<usize>, from: &[usize]) {
 /// `order` has each library after those that it depends on.
 /// Steps: at most the product of the numbers of libraries and of dependencies, squared.
 /// Memory: a list for each library.
-fn closures(libraries: &[Library], order: &[usize]) -> Vec<Vec<usize>> {
+pub fn closures(libraries: &[Library], order: &[usize]) -> Vec<Vec<usize>> {
     let mut below: Vec<Vec<usize>> = Vec::new();
     for _ in libraries {
         below.push(Vec::new());
@@ -271,6 +312,13 @@ impl List {
         }
     }
 
+    /// The folders of the logic.
+    fn logic(&mut self, tools: &Tools, linux: bool) {
+        for folder in &folders(if linux { &tools.linux_logic } else { &tools.logic }) {
+            self.one(folder);
+        }
+    }
+
     /// The files of a library's folder.
     fn files(&mut self, folder: &[u8], files: &[Vec<u8>]) {
         for file in files {
@@ -281,7 +329,9 @@ impl List {
 
 /// `out/name.extension`.
 /// Memory: the path.
-fn made(library: &Library, extension: &[u8]) -> Vec<u8> {
+pub fn made(library: &Library, extension: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.made_file library.now extension.now }
+{
     let mut path = join(&library.out, &library.name);
     add(&mut path, extension);
     path
@@ -389,6 +439,7 @@ fn proving_inputs(tools: &Tools, linux: bool) -> List {
     inputs.one(&tools.rattle);
     inputs.one(if linux { &tools.linux_hashes } else { &tools.hashes });
     inputs.one(if linux { &tools.linux_checked } else { &tools.checked });
+    inputs.logic(tools, linux);
     inputs
 }
 
@@ -423,6 +474,7 @@ fn logic_steps(steps: &mut Vec<Step>, tools: &Tools, linux: bool) {
     if linux {
         inputs.one(&tools.checked);
     }
+    inputs.logic(tools, linux);
     let mut outputs = List::new();
     outputs.one(if linux { &tools.linux_checked } else { &tools.checked });
     steps.push(step(Kind::Logic, None, words, inputs, outputs));
@@ -569,8 +621,11 @@ fn theorem_step(
                 words.items.push(word);
             }
         }
-    } else if library.sliced {
-        words.one(b"--sliced");
+    } else {
+        inputs.files(&library.folder, &library.specs);
+        if library.sliced {
+            words.one(b"--sliced");
+        }
     }
     words.one(b"--untracked");
     words.items.push(join(&library.folder, &library.root));
@@ -581,6 +636,75 @@ fn theorem_step(
     outputs.items.push(cache);
     let kind = if tests { Kind::Tests } else { Kind::Theorem };
     steps.push(step(kind, Some(number), words, inputs, outputs));
+}
+
+/// The trial of a crate: its contracts and its theorem in one step, with no verdict.
+fn trial_step(steps: &mut Vec<Step>, libraries: &[Library], tools: &Tools, number: usize, library: &Library, below: &[usize]) {
+    let named = library_crates(libraries, library, &[]);
+    let mut words = List::new();
+    let mut inputs = proving_inputs(tools, false);
+    words.one(&tools.rattle);
+    words.one(b"theorem");
+    words.pair(b"--threads", &tools.threads);
+    words.one(b"--untracked");
+    words.one(b"--output");
+    words.items.push(made(library, b".trial"));
+    words.one(b"--trial");
+    words.pair(b"--crate-name", &library.name);
+    if !named.is_empty() {
+        words.pair(b"--library-crates", &named);
+    }
+    // As the lab's trial script has them: the checked logic before the logic's libraries.
+    words.pair(b"--logic-hashes", &tools.hashes);
+    words.pair(b"--checked-logic", &tools.checked);
+    for root in &tools.logic {
+        words.pair(b"--logic", root);
+    }
+    crate_inputs(&mut words, &mut inputs, libraries, library);
+    let read = contracts_below(libraries, library, below);
+    words.each(b"--contracts", libraries, &read, b".contracts");
+    inputs.each(b"", libraries, &read, b".contracts");
+    inputs.each(b"", libraries, &read, b".contracts.below");
+    words.each(b"--records", libraries, below, b".contracts.records");
+    inputs.each(b"", libraries, below, b".contracts.records");
+    for file in &library.specs {
+        antt(&mut words, b"--spec", library, file);
+        inputs.items.push(join(&library.folder, file));
+    }
+    for file in &library.proofs {
+        if is_impls(file) {
+            let mut word = copy(b"../");
+            add(&mut word, file);
+            word.push(b'=');
+            let path = join(&library.folder, file);
+            add(&mut word, &path);
+            words.one(b"--spec");
+            words.items.push(word);
+        }
+    }
+    for file in &library.proofs {
+        let shown = match inside(file, b"proofs/") {
+            Some(rest) => rest,
+            None => file.as_slice(),
+        };
+        let mut word = copy(shown);
+        word.push(b'=');
+        let path = join(&library.folder, file);
+        add(&mut word, &path);
+        words.one(b"--antt");
+        words.items.push(word);
+        inputs.items.push(path);
+    }
+    for module in &library.unproved {
+        words.pair(b"--unproved-module", module);
+    }
+    words.items.push(join(&library.folder, &library.root));
+    let mut outputs = List::new();
+    outputs.made(b"", library, b".trial");
+    let mut cache = made(library, b".trial");
+    add(&mut cache, b".cache");
+    outputs.items.push(cache);
+    steps.push(step(Kind::Trial, Some(number), words, inputs, outputs));
 }
 
 /// The type check of a library that others share.
@@ -631,9 +755,8 @@ fn verdict_step(steps: &mut Vec<Step>, libraries: &[Library], tools: &Tools, num
 /// All the steps: the logic, and then those of each library in the order given.
 /// Steps: a few for each library, and for each what its lists of files and dependencies take.
 /// Memory: the steps.
-pub fn steps(libraries: &[Library], tools: &Tools, order: &[usize]) -> Vec<Step> {
-    let below = closures(libraries, order);
-    let used = in_programs(libraries, &below);
+pub fn steps(libraries: &[Library], tools: &Tools, order: &[usize], below: &[Vec<usize>]) -> Vec<Step> {
+    let used = in_programs(libraries, below);
     let mut programs = false;
     for library in libraries {
         if library.program {
@@ -670,6 +793,43 @@ pub fn steps(libraries: &[Library], tools: &Tools, order: &[usize]) -> Vec<Step>
         }
         if library.program {
             verdict_step(&mut steps, libraries, tools, number, library, under);
+        }
+    }
+    steps
+}
+
+/// The order of the steps of a trial: what is below the target, as the full order has it, and then the target.
+/// Steps: at most the product of the numbers of libraries.
+/// Memory: the order.
+pub fn trial_order(order: &[usize], below: &[usize], target: usize) -> Vec<usize> {
+    let mut kept = Vec::new();
+    for &number in order {
+        if holds(below, number) {
+            kept.push(number);
+        }
+    }
+    kept.push(target);
+    kept
+}
+
+/// The logic, the interface and the contracts of each library below the target, and the target's trial.
+/// Steps: a few for each library, and for each what its lists of files and dependencies take.
+/// Memory: the steps.
+pub fn trial_steps(libraries: &[Library], tools: &Tools, order: &[usize], below: &[Vec<usize>], target: usize) -> Vec<Step> {
+    let mut steps = Vec::new();
+    logic_steps(&mut steps, tools, false);
+    for &number in order {
+        let Some(library) = libraries.get(number) else {
+            continue;
+        };
+        let Some(under) = below.get(number) else {
+            continue;
+        };
+        if number == target {
+            trial_step(&mut steps, libraries, tools, number, library, under);
+        } else {
+            compile_step(&mut steps, libraries, tools, number, library, false);
+            contracts_step(&mut steps, libraries, tools, number, library, under);
         }
     }
     steps

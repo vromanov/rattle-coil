@@ -83,3 +83,44 @@ meaning = "the right answer, but by copying the path on each look"
 file = "src/check.rt"
 old = "    let mut i = 0;\n    while i < paths.len() {"
 new = "    let _copy = path.to_vec();\n    let mut i = 0;\n    while i < paths.len() {"
+
+[[bug]]
+name = "forgets_proof_files"
+meaning = "a theorem step without one of the proof files is taken as complete"
+file = "src/check.rt"
+old = "    let proofs = has_files(inputs, &library.folder, &library.proofs);"
+new = "    let proofs = has_files(inputs, &library.folder, &library.sources);"
+
+[[bug]]
+name = "forgets_specs"
+meaning = "a theorem step without one of the specs is taken as complete"
+file = "src/check.rt"
+old = "    let specs = has_files(inputs, &library.folder, &library.specs);\n    let proofs"
+new = "    let specs = has_files(inputs, &library.folder, &library.sources);\n    let proofs"
+
+[[bug]]
+name = "forgets_a_library_below"
+meaning = "a theorem step without the contracts of a standard library below is taken as complete"
+file = "src/check.rt"
+old = """    let standard = has_made(inputs, libraries, below, b".contracts", true);
+    let standard_below = has_made(inputs, libraries, below, b".contracts.below", true);
+    let code = has_made(inputs, libraries, compiled, b".rtc", false);
+    let mine"""
+new = """    let standard = has_made(inputs, libraries, &library.deps, b".contracts", true);
+    let standard_below = has_made(inputs, libraries, below, b".contracts.below", true);
+    let code = has_made(inputs, libraries, compiled, b".rtc", false);
+    let mine"""
+
+[[bug]]
+name = "forgets_a_step"
+meaning = "a library without its typing step is taken as complete"
+file = "src/check.rt"
+old = "(!program && contracted && typed))"
+new = "(!program && contracted))"
+
+[[bug]]
+name = "shallow_below"
+meaning = "what is below a library need not have what its dependencies need"
+file = "src/check.rt"
+old = "if !among(&deps[i], &below[i]) || !deps_among(&below[i], deps, &below[i]) {"
+new = "if !among(&deps[i], &below[i]) {"

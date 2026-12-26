@@ -1,8 +1,9 @@
 //! What a list of steps has to keep, looked at after it was written. A plan that fails here is never given out.
 
-use crate::Step;
+use crate::make;
+use crate::{Kind, Library, Step};
 
-ghost { from Rattle.plan.types use Step as Planned };
+ghost { from Rattle.plan.types use Library as Crate, Step as Planned };
 
 ghost { from native.List use drop, get_elem?, take };
 
@@ -143,4 +144,404 @@ pub fn first_astray(steps: &[Step], order: &[usize]) -> Option<usize>
         i += 1;
     }
     None
+}
+
+/// Steps: one look at each number.
+fn member(list: &[usize], x: usize) -> bool
+    ensures { result ≡ specs.has list.now x }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < list.len() {
+        if list[i] == x {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether each number of the first list is in the second.
+/// Steps: at most the product of the lengths.
+fn among(some: &[usize], all: &[usize]) -> bool
+    ensures { result ≡ true → specs.all_in some.now all.now ≡ true }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < some.len() {
+        if !member(all, some[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether the dependencies of each library of the first list are in the second.
+/// Steps: at most the product of the lengths and of the number of dependencies.
+fn deps_among(some: &[usize], deps: &[Vec<usize>], all: &[usize]) -> bool
+    ensures { result ≡ true → specs.all_closed deps.now some.now all.now ≡ true }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    while i < some.len() {
+        let y = some[i];
+        if y < deps.len() && !among(&deps[y], all) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether what is below each library has its dependencies and theirs: nothing below it can be missing then.
+/// Steps: at most the product of the numbers of libraries and of dependencies, squared.
+pub fn closed(deps: &[Vec<usize>], below: &[Vec<usize>]) -> bool
+    ensures { result ≡ true → specs.closed deps.now below.now ≡ true }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if deps.len() != below.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < deps.len() {
+        if !among(&deps[i], &below[i]) || !deps_among(&below[i], deps, &below[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether each file of a folder is among the paths.
+/// Steps: at most one comparison of each file with each path.
+fn has_files(paths: &[Vec<u8>], folder: &[u8], files: &[Vec<u8>]) -> bool
+    ensures { result ≡ true → specs.all_listed (specs.joined folder.now files.now) paths.now ≡ true }
+{
+    let mut i = 0;
+    while i < files.len() {
+        let path = make::join(folder, &files[i]);
+        if !listed(paths, &path) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether the file `name.extension` of the library of this number is among the paths, if there is such a library and it
+/// is one of those asked about.
+/// Steps: at most one comparison with each path.
+fn has_one(paths: &[Vec<u8>], libraries: &[Library], number: usize, extension: &[u8], standard: bool) -> bool
+    ensures {
+        result ≡ true
+        → specs.all_listed (specs.made_one (get_elem? libraries.now number) extension.now standard) paths.now ≡ true
+    }
+{
+    if number >= libraries.len() {
+        return true;
+    }
+    let library = &libraries[number];
+    if standard && !library.standard {
+        return true;
+    }
+    let path = make::made(library, extension);
+    listed(paths, &path)
+}
+
+/// Whether the file `name.extension` of each of these libraries, or of the standard ones, is among the paths.
+/// Steps: at most one comparison of each library with each path.
+fn has_made(paths: &[Vec<u8>], libraries: &[Library], numbers: &[usize], extension: &[u8], standard: bool) -> bool
+    ensures {
+        result ≡ true
+        → specs.all_listed (specs.made_each libraries.now numbers.now extension.now standard) paths.now ≡ true
+    }
+{
+    let mut i = 0;
+    while i < numbers.len() {
+        if !has_one(paths, libraries, numbers[i], extension, standard) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether the word ends with `=path`, as the words that hand a file to AnTT do.
+/// Steps: one for each byte of the path.
+fn ends_with_name(word: &[u8], path: &[u8]) -> bool
+    ensures { result ≡ true → specs.ends word.now (61 ∷ path.now) ≡ true }
+{
+    let mut tail = Vec::new();
+    tail.push(b'=');
+    let mut i = 0;
+    while i < path.len() {
+        tail.push(path[i]);
+        i += 1;
+    }
+    word.len() >= tail.len() && same(&word[word.len() - tail.len()..], &tail)
+}
+
+/// Whether the words hand each file of a folder on under a name.
+/// Steps: at most one comparison of each file with each word.
+fn all_named(words: &[Vec<u8>], folder: &[u8], files: &[Vec<u8>]) -> bool
+    ensures { result ≡ true → specs.all_named words.now (specs.joined folder.now files.now) ≡ true }
+{
+    let mut i = 0;
+    while i < files.len() {
+        let path = make::join(folder, &files[i]);
+        if !named(words, &path) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Steps: at most one comparison with each word.
+fn named(words: &[Vec<u8>], path: &[u8]) -> bool
+    ensures { result ≡ true → specs.named_in words.now path.now ≡ true }
+{
+    let mut i = 0;
+    while i < words.len() {
+        if ends_with_name(&words[i], path) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the step reads each file of the crate and what the steps below it made. `own` is that of a theorem of a
+/// shared library, which reads the crate's own contracts. Else it checks them itself, from the specs.
+/// It asks each question, so that each has its answer whatever the others say.
+/// Steps: at most one comparison of each of these files with each input and word.
+fn theorem_reads(step: &Step, libraries: &[Library], number: usize, below: &[usize], own: bool) -> bool
+    requires { number < length libraries.now }
+    ensures {
+        result ≡ true → (library : Crate) → get_elem? libraries.now number ≡ Some library
+        → (specs.all_groups (specs.theorem_needs libraries.now library number below.now own) step.now.inputs ≡ true)
+          × (specs.named_groups step.now.words (specs.theorem_named library own) ≡ true)
+    }
+{
+    let library = &libraries[number];
+    let inputs = &step.inputs;
+    let none: [Vec<u8>; 0] = [];
+    let no_one: [usize; 0] = [];
+    let itself = [number];
+    let own_crate: &[usize] = if own { &itself } else { &no_one };
+    let shown_specs: &[Vec<u8>] = if own { &none } else { &library.specs };
+    let compiled: &[usize] = if library.const_eval { &library.deps } else { &no_one };
+
+    let sources = has_files(inputs, &library.folder, &library.sources);
+    let specs = has_files(inputs, &library.folder, &library.specs);
+    let proofs = has_files(inputs, &library.folder, &library.proofs);
+    let interfaces = has_made(inputs, libraries, &library.deps, b".rti", false);
+    let contracts = has_made(inputs, libraries, &library.deps, b".contracts", false);
+    let listed_below = has_made(inputs, libraries, &library.deps, b".contracts.below", false);
+    let standard = has_made(inputs, libraries, below, b".contracts", true);
+    let standard_below = has_made(inputs, libraries, below, b".contracts.below", true);
+    let code = has_made(inputs, libraries, compiled, b".rtc", false);
+    let mine = has_made(inputs, libraries, own_crate, b".contracts", false);
+    let mine_below = has_made(inputs, libraries, own_crate, b".contracts.below", false);
+    let mine_records = has_made(inputs, libraries, own_crate, b".contracts.records", false);
+    let spec_words = all_named(&step.words, &library.folder, shown_specs);
+    let proof_words = all_named(&step.words, &library.folder, &library.proofs);
+    sources && specs && proofs && interfaces && contracts && listed_below && standard && standard_below && code && mine
+        && mine_below && mine_records && spec_words && proof_words
+}
+
+/// The same for a contracts step: the sources, the specs, and what the steps below made.
+/// Steps: at most one comparison of each of these files with each input and word.
+fn contracts_reads(step: &Step, libraries: &[Library], number: usize, below: &[usize]) -> bool
+    requires { number < length libraries.now }
+    ensures {
+        result ≡ true → (library : Crate) → get_elem? libraries.now number ≡ Some library
+        → (specs.all_groups (specs.contracts_needs libraries.now library below.now) step.now.inputs ≡ true)
+          × (specs.named_groups step.now.words [ specs.joined library.folder library.specs ] ≡ true)
+    }
+{
+    let library = &libraries[number];
+    let inputs = &step.inputs;
+    let no_one: [usize; 0] = [];
+    let compiled: &[usize] = if library.const_eval { &library.deps } else { &no_one };
+
+    let sources = has_files(inputs, &library.folder, &library.sources);
+    let specs = has_files(inputs, &library.folder, &library.specs);
+    let interfaces = has_made(inputs, libraries, &library.deps, b".rti", false);
+    let contracts = has_made(inputs, libraries, &library.deps, b".contracts", false);
+    let listed_below = has_made(inputs, libraries, &library.deps, b".contracts.below", false);
+    let standard = has_made(inputs, libraries, below, b".contracts", true);
+    let standard_below = has_made(inputs, libraries, below, b".contracts.below", true);
+    let code = has_made(inputs, libraries, compiled, b".rtc", false);
+    let spec_words = all_named(&step.words, &library.folder, &library.specs);
+    sources && specs && interfaces && contracts && listed_below && standard && standard_below && code && spec_words
+}
+
+/// A number for each kind of step, so that two can be compared.
+fn tag(kind: &Kind) -> usize
+    ensures { result ≡ specs.tag kind.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match kind {
+        Kind::Hashes => 0,
+        Kind::Logic => 1,
+        Kind::Interface => 2,
+        Kind::Bodies => 3,
+        Kind::Contracts => 4,
+        Kind::Theorem => 5,
+        Kind::Typing => 6,
+        Kind::Tests => 7,
+        Kind::Verdict => 8,
+        Kind::Trial => 9,
+    }
+}
+
+/// Whether the step is of this kind and of this library.
+fn is_of(step: &Step, number: usize, kind: usize) -> bool
+    ensures { result ≡ specs.is_of number kind step.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    match step.library {
+        Some(library) => library == number && tag(&step.kind) == kind,
+        None => false,
+    }
+}
+
+/// Whether the library has its theorem step, or its trial, and the step reads all that it has to.
+/// Steps: see `theorem_reads`, for one step.
+fn has_theorem(steps: &[Step], libraries: &[Library], number: usize, below: &[usize], own: bool, kind: usize) -> bool
+    requires { number < length libraries.now }
+    ensures {
+        result ≡ true → (library : Crate) → get_elem? libraries.now number ≡ Some library
+        → specs.holds_step steps.now number kind (specs.theorem_needs libraries.now library number below.now own)
+              (specs.theorem_named library own) ≡ true
+    }
+{
+    let mut i = 0;
+    while i < steps.len() {
+        if is_of(&steps[i], number, kind) && theorem_reads(&steps[i], libraries, number, below, own) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the library has its contracts step, and the step reads all that it has to.
+/// Steps: see `contracts_reads`, for one step.
+fn has_contracts(steps: &[Step], libraries: &[Library], number: usize, below: &[usize]) -> bool
+    requires { number < length libraries.now }
+    ensures {
+        result ≡ true → (library : Crate) → get_elem? libraries.now number ≡ Some library
+        → specs.holds_step steps.now number 4 (specs.contracts_needs libraries.now library below.now)
+              [ specs.joined library.folder library.specs ] ≡ true
+    }
+{
+    let mut i = 0;
+    while i < steps.len() {
+        if is_of(&steps[i], number, 4) && contracts_reads(&steps[i], libraries, number, below) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the library has a step of this kind that reads what another of its steps wrote.
+/// Steps: at most one comparison with each input of its steps.
+fn has_reader(steps: &[Step], libraries: &[Library], number: usize, kind: usize, extension: &[u8]) -> bool
+    ensures {
+        result ≡ true
+        → specs.holds_step steps.now number kind [ specs.made_each libraries.now [ number ] extension.now false ] []
+            ≡ true
+    }
+{
+    let itself = [number];
+    let mut i = 0;
+    while i < steps.len() {
+        if is_of(&steps[i], number, kind) && has_made(&steps[i].inputs, libraries, &itself, extension, false) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the library has its steps: contracts, theorem and typing, or for a program a theorem that checks its own
+/// contracts and a verdict. It asks each question, so that each has its answer whatever the others say.
+/// Steps: see `has_theorem` and `has_contracts`.
+fn is_whole(steps: &[Step], libraries: &[Library], number: usize, below: &[usize]) -> bool
+    requires { number < length libraries.now }
+    ensures {
+        result ≡ true → (library : Crate) → get_elem? libraries.now number ≡ Some library
+        → specs.whole libraries.now library number below.now steps.now ≡ true
+    }
+{
+    let program = libraries[number].program;
+    let contracted = has_contracts(steps, libraries, number, below);
+    let checked = has_theorem(steps, libraries, number, below, !program, 5);
+    let typed = has_reader(steps, libraries, number, 6, b".theorem");
+    let judged = has_reader(steps, libraries, number, 8, b".theorem");
+    checked && ((program && judged) || (!program && contracted && typed))
+}
+
+/// The first library that lacks a step, or whose contracts or theorem step lacks a file.
+/// Steps: at most one comparison of each file of each library with each step, input and word.
+pub fn first_partial(libraries: &[Library], below: &[Vec<usize>], steps: &[Step]) -> Option<usize>
+    ensures { result ≡ None → specs.whole_all libraries.now libraries.now 0 below.now steps.now ≡ true }
+{
+    if below.len() != libraries.len() {
+        return Some(0);
+    }
+    let mut i = 0;
+    while i < libraries.len() {
+        if !is_whole(steps, libraries, i, &below[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Whether each library below the target has its contracts step, and the target a trial that reads all it has to.
+/// Steps: as `first_partial`, for the libraries below the target.
+pub fn tried(libraries: &[Library], target: usize, below: &[Vec<usize>], steps: &[Step]) -> bool
+    ensures { result ≡ true → specs.tried libraries.now target below.now steps.now ≡ true }
+{
+    if target >= libraries.len() || below.len() != libraries.len() {
+        return false;
+    }
+    let under = &below[target];
+    let mut i = 0;
+    while i < under.len() {
+        let y = under[i];
+        if y < libraries.len() && !has_contracts(steps, libraries, y, &below[y]) {
+            return false;
+        }
+        i += 1;
+    }
+    has_trial(steps, libraries, target, under)
+}
+
+/// Whether the target has a trial that reads all that a theorem reads, and the records of the contracts below it.
+fn has_trial(steps: &[Step], libraries: &[Library], number: usize, below: &[usize]) -> bool
+    requires { number < length libraries.now }
+    ensures {
+        result ≡ true → (library : Crate) → get_elem? libraries.now number ≡ Some library
+        → specs.holds_step steps.now number 9 (specs.trial_needs libraries.now library number below.now)
+              (specs.theorem_named library false) ≡ true
+    }
+{
+    let library = &libraries[number];
+    let mut i = 0;
+    while i < steps.len() {
+        if is_of(&steps[i], number, 9) && theorem_reads(&steps[i], libraries, number, below, false)
+            && has_made(&steps[i].inputs, libraries, below, b".contracts.records", false)
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }

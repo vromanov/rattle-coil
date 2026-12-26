@@ -1,0 +1,61 @@
+-- Lemmas about the checks that a plan forgets nothing.
+from RattleGenerated.Prelude use ThisTarget
+mod Steps ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use
+  Bool, List, None, Option, Some, [], cond, eqb, false, length, not, refl, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use drop, get_elem?, get_or, take
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.plan.types use Library, Step
+from Rattle.plan.specs use listed, same, ends, named_in, is_of, holds_step, folder_of, folders, all_groups, named_groups, all_listed
+
+pub ends_at : (word : List ℕ) (k : ℕ) (tail : List ℕ) → same (drop k word) tail ≡ true → ends word tail ≡ true
+ends_at [] k tail here = grind (ends, drop, here)
+ends_at (b ∷ rest) zero tail here = grind (ends, drop, here)
+ends_at (b ∷ rest) (suc k) tail here =
+  grind (ends, drop, ends_at rest k tail (grind (drop, here)))
+
+pub named_at : (words : List (List ℕ)) (i : ℕ) (word path : List ℕ)
+  → get_elem? words i ≡ Some word → ends word (61 ∷ path) ≡ true → named_in words path ≡ true
+named_at [] i word path found here = absurd (grind only found)
+named_at (w ∷ rest) zero word path found here = grind (named_in, found, here)
+named_at (w ∷ rest) (suc i) word path found here =
+  grind (named_in, named_at rest i word path (grind only found) here)
+
+pub step_at : (steps : List Step) (i : ℕ) (step : Step) (x kind : ℕ) (needs named : List (List (List ℕ)))
+  → get_elem? steps i ≡ Some step → is_of x kind step ≡ true → all_groups needs step.inputs ≡ true
+  → named_groups step.words named ≡ true → holds_step steps x kind needs named ≡ true
+step_at [] i step x kind needs named found of reads says = absurd (grind only found)
+step_at (s ∷ rest) zero step x kind needs named found of reads says =
+  let same_step : s ≡ step = grind only found in
+  grind (holds_step, same_step, of, reads, says)
+step_at (s ∷ rest) (suc i) step x kind needs named found of reads says =
+  grind (holds_step, step_at rest i step x kind needs named (grind only found) of reads says)
+
+pub get_or_some : {A : Type 0} (xs : List A) (i : ℕ) (value fallback : A)
+  → get_elem? xs i ≡ Some value → get_or xs i fallback ≡ value
+get_or_some [] i value fallback found = absurd (grind only found)
+get_or_some (x ∷ rest) zero value fallback found = grind (get_or, found)
+get_or_some (x ∷ rest) (suc i) value fallback found =
+  grind (get_or, get_or_some rest i value fallback (grind only found))
+
+pub get_or_past : {A : Type 0} (xs : List A) (i : ℕ) (fallback : A) → length xs ≤ i → get_or xs i fallback ≡ fallback
+get_or_past [] i fallback past = grind (get_or)
+get_or_past (x ∷ rest) zero fallback past = absurd (grind only past)
+get_or_past (x ∷ rest) (suc i) fallback past = grind (get_or, get_or_past rest i fallback (grind only past))
+
+pub folders_snoc : (roots : List (List ℕ)) (root : List ℕ) → folders (roots ++ [ root ]) ≡ folders roots ++ [ folder_of root ]
+folders_snoc [] root = grind (folders)
+folders_snoc (r ∷ rest) root = grind (folders, folders_snoc rest root)
+
+pub all_listed_append : (one other known : List (List ℕ))
+  → all_listed (one ++ other) known ≡ (all_listed one known && all_listed other known)
+all_listed_append [] other known = grind (all_listed)
+all_listed_append (p ∷ rest) other known = grind (all_listed, all_listed_append rest other known)
+
+pub read_past : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → get_elem? xs i ≡ None
+read_past [] i past = grind (get_elem?)
+read_past (x ∷ rest) zero past = absurd (grind only past)
+read_past (x ∷ rest) (suc i) past = grind (get_elem?, read_past rest i (grind only past))

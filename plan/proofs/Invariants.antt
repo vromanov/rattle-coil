@@ -6,11 +6,15 @@ from Rattle.plan.crate.given use
   order-in_range-given, order-all_below-given, order-first_open-given, order-open_dependency-given, order-end_from-given,
   order-walk-given, order-place_of-given, order-order-given, check-same-given, check-listed-given,
   check-made_before-given, check-reads_known-given, check-writes_new-given, check-first_unsound-given,
-  check-first_astray-given, make-add-given, make-copy-given, make-join-given, make-deps-given, make-numbers-given,
+  check-first_astray-given, check-member-given, check-among-given, check-deps_among-given, check-closed-given,
+  check-has_files-given, check-has_made-given, check-ends_with_name-given, check-all_named-given, check-named-given,
+  check-has_theorem-given, check-has_contracts-given, check-has_reader-given, check-has_trial-given,
+  check-first_partial-given, check-tried-given, make-folder_of-given, make-folders-given, make-add-given, make-copy-given, make-join-given, make-deps-given, make-numbers-given,
   make-names-given, make-sources-given, make-append-given, make-append_in-given, make-holds-given, make-inside-given
 from Rattle.plan.specs use
   has, all_below, in_range, all_true, unmarked, all_placed, all_open, all_in, ordered, linked, circle, same, listed,
-  all_listed, fresh, made, sound, from_library, libraries_of, follows, deps, names, files_of, joined
+  all_listed, fresh, made, sound, from_library, libraries_of, follows, deps, names, files_of, joined,
+  all_closed, closed_from, made_each, all_named, whole_all, contracted, folder_of, folders
 from RattleGenerated.Prelude use Bool, List, Some, [], false, true, ◌≡◌, ◌++◌, ◌∷◌
 from native.List use drop, get_elem?, get_or, length, take
 
@@ -196,7 +200,7 @@ make-sources = record {
   loop-i = λ now.
     (now.i ≤ length now.libraries.now)
     × (now.all ≡ [ now.tools.now.rattle ] ++ now.tools.now.logic_files ++ now.tools.now.linux_files
-      ++ files_of (take now.i now.libraries.now));
+      ++ folders now.tools.now.logic ++ folders now.tools.now.linux_logic ++ files_of (take now.i now.libraries.now));
   loop-i-measure = λ now. length now.libraries - now.i;
 }
 
@@ -224,4 +228,137 @@ abbrev pub make-inside {𝓁} : make-inside-given {𝓁, _}
 make-inside = record {
   loop-i = λ now. (now.i ≤ length now.folder.now) × (length now.folder.now ≤ length now.file.now);
   loop-i-measure = λ now. length now.folder - now.i;
+}
+
+abbrev pub check-member {𝓁} : check-member-given {𝓁, _}
+check-member = record {
+  loop-i = λ now.
+    (now.i ≤ length now.list.now)
+    × (has (drop now.i now.list.now) now.x ≡ has now.list.now now.x);
+  loop-i-measure = λ now. length now.list - now.i;
+}
+
+abbrev pub check-among {𝓁} : check-among-given {𝓁, _}
+check-among = record {
+  loop-i = λ now.
+    (now.i ≤ length now.some.now)
+    × (all_in (drop now.i now.some.now) now.all.now ≡ all_in now.some.now now.all.now);
+  loop-i-measure = λ now. length now.some - now.i;
+}
+
+abbrev pub check-deps_among {𝓁} : check-deps_among-given {𝓁, _}
+check-deps_among = record {
+  loop-i = λ now.
+    (now.i ≤ length now.some.now)
+    × (all_closed now.deps.now (drop now.i now.some.now) now.all.now ≡ all_closed now.deps.now now.some.now now.all.now);
+  loop-i-measure = λ now. length now.some - now.i;
+}
+
+abbrev pub check-closed {𝓁} : check-closed-given {𝓁, _}
+check-closed = record {
+  loop-i = λ now.
+    (now.i ≤ length now.deps.now) × (length now.deps.now ≡ length now.below.now)
+    × (closed_from now.deps.now (drop now.i now.deps.now) (drop now.i now.below.now)
+      ≡ closed_from now.deps.now now.deps.now now.below.now);
+  loop-i-measure = λ now. length now.deps - now.i;
+}
+
+abbrev pub check-has_files {𝓁} : check-has_files-given {𝓁, _}
+check-has_files = record {
+  loop-i = λ now.
+    (now.i ≤ length now.files.now)
+    × (all_listed (joined now.folder.now (drop now.i now.files.now)) now.paths.now ≡ all_listed (joined now.folder.now now.files.now) now.paths.now);
+  loop-i-measure = λ now. length now.files - now.i;
+}
+
+abbrev pub check-has_made {𝓁} : check-has_made-given {𝓁, _}
+check-has_made = record {
+  loop-i = λ now.
+    (now.i ≤ length now.numbers.now)
+    × (all_listed (made_each now.libraries.now (drop now.i now.numbers.now) now.extension.now now.standard) now.paths.now ≡ all_listed (made_each now.libraries.now now.numbers.now now.extension.now now.standard) now.paths.now);
+  loop-i-measure = λ now. length now.numbers - now.i;
+}
+
+abbrev pub check-ends_with_name {𝓁} : check-ends_with_name-given {𝓁, _}
+check-ends_with_name = record {
+  loop-i = λ now.
+    (now.i ≤ length now.path.now) × (now.tail ≡ [ 61 ] ++ take now.i now.path.now);
+  loop-i-measure = λ now. length now.path - now.i;
+}
+
+abbrev pub check-all_named {𝓁} : check-all_named-given {𝓁, _}
+check-all_named = record {
+  loop-i = λ now.
+    (now.i ≤ length now.files.now)
+    × (all_named now.words.now (joined now.folder.now (drop now.i now.files.now)) ≡ all_named now.words.now (joined now.folder.now now.files.now));
+  loop-i-measure = λ now. length now.files - now.i;
+}
+
+abbrev pub check-named {𝓁} : check-named-given {𝓁, _}
+check-named = record {
+  loop-i = λ now.
+    now.i ≤ length now.words.now;
+  loop-i-measure = λ now. length now.words - now.i;
+}
+
+abbrev pub check-has_theorem {𝓁} : check-has_theorem-given {𝓁, _}
+check-has_theorem = record {
+  loop-i = λ now.
+    now.i ≤ length now.steps.now;
+  loop-i-measure = λ now. length now.steps - now.i;
+}
+
+abbrev pub check-has_contracts {𝓁} : check-has_contracts-given {𝓁, _}
+check-has_contracts = record {
+  loop-i = λ now.
+    now.i ≤ length now.steps.now;
+  loop-i-measure = λ now. length now.steps - now.i;
+}
+
+abbrev pub check-has_reader {𝓁} : check-has_reader-given {𝓁, _}
+check-has_reader = record {
+  loop-i = λ now.
+    now.i ≤ length now.steps.now;
+  loop-i-measure = λ now. length now.steps - now.i;
+}
+
+abbrev pub check-has_trial {𝓁} : check-has_trial-given {𝓁, _}
+check-has_trial = record {
+  loop-i = λ now.
+    now.i ≤ length now.steps.now;
+  loop-i-measure = λ now. length now.steps - now.i;
+}
+
+abbrev pub check-first_partial {𝓁} : check-first_partial-given {𝓁, _}
+check-first_partial = record {
+  loop-i = λ now.
+    (now.i ≤ length now.libraries.now) × (length now.below.now ≡ length now.libraries.now)
+    × (whole_all now.libraries.now (drop now.i now.libraries.now) now.i now.below.now now.steps.now ≡ whole_all now.libraries.now now.libraries.now 0 now.below.now now.steps.now);
+  loop-i-measure = λ now. length now.libraries - now.i;
+}
+
+abbrev pub check-tried {𝓁} : check-tried-given {𝓁, _}
+check-tried = record {
+  loop-i = λ now.
+    (now.i ≤ length now.under.now) × (now.target < length now.libraries.now)
+    × (length now.below.now ≡ length now.libraries.now)
+    × (contracted now.libraries.now now.below.now (drop now.i now.under.now) now.steps.now ≡ contracted now.libraries.now now.below.now now.under.now now.steps.now);
+  loop-i-measure = λ now. length now.under - now.i;
+}
+
+abbrev pub make-folder_of {𝓁} : make-folder_of-given {𝓁, _}
+make-folder_of = record {
+  loop-i = λ now.
+    (now.i ≤ length now.root.now) × (folder_of (drop now.i now.root.now) ≡ folder_of now.root.now);
+  loop-i-measure = λ now. length now.root - now.i;
+  loop-i-then-i-len = λ now.
+    (now.i ≤ length now.root.now) × (now.folder ++ drop now.i now.root.now ++ [ 47 ] ≡ folder_of now.root.now);
+  loop-i-then-i-len-measure = λ now. length now.root - now.i;
+}
+
+abbrev pub make-folders {𝓁} : make-folders-given {𝓁, _}
+make-folders = record {
+  loop-i = λ now.
+    (now.i ≤ length now.roots.now) × (now.all ≡ folders (take now.i now.roots.now));
+  loop-i-measure = λ now. length now.roots - now.i;
 }

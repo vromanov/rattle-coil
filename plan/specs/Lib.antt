@@ -2,7 +2,7 @@ from Prim.Native.Nat use suc, zero, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use
   Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
 from native.List use get_elem?, get_or
-from Rattle.plan.types use Library, Step, Tools
+from Rattle.plan.types use Kind, Library, Step, Tools
 
 -- The number is in the list.
 abbrev pub has : List ℕ → ℕ → Bool
@@ -87,9 +87,20 @@ abbrev pub files_of : List Library → List (List ℕ)
 files_of [] = []
 files_of (l ∷ rest) = joined l.folder l.sources ++ joined l.folder l.specs ++ joined l.folder l.proofs ++ files_of rest
 
--- Every file that no step makes.
+-- The folder of `name=folder`, with a `/` at its end, which says that an input is a folder.
+abbrev pub folder_of : List ℕ → List ℕ
+folder_of [] = []
+folder_of (b ∷ rest) = cond (eqb b 61) (rest ++ [ 47 ]) (folder_of rest)
+
+abbrev pub folders : List (List ℕ) → List (List ℕ)
+folders [] = []
+folders (root ∷ rest) = folder_of root ∷ folders rest
+
+-- Every file and folder that no step makes.
 abbrev pub sources : List Library → Tools → List (List ℕ)
-sources libraries tools = [ tools.rattle ] ++ tools.logic_files ++ tools.linux_files ++ files_of libraries
+sources libraries tools =
+  [ tools.rattle ] ++ tools.logic_files ++ tools.linux_files ++ folders tools.logic ++ folders tools.linux_logic
+    ++ files_of libraries
 
 -- The same bytes.
 abbrev pub same : List ℕ → List ℕ → Bool
@@ -140,3 +151,177 @@ abbrev pub follows : List (Option ℕ) → List ℕ → Bool
 follows [] order = true
 follows (None ∷ rest) order = follows rest order
 follows (Some x ∷ rest) order = not (empty (from_library x order)) && follows rest (from_library x order)
+
+-- `out/name.extension`
+abbrev pub made_file : Library → List ℕ → List ℕ
+made_file l extension = join l.out l.name ++ extension
+
+abbrev pub made_one : Option Library → List ℕ → Bool → List (List ℕ)
+made_one None extension standard = []
+made_one (Some l) extension standard = cond (standard && not l.standard) [] [ made_file l extension ]
+
+-- The file `name.extension` of each of these libraries, or of the standard ones among them.
+abbrev pub made_each : List Library → List ℕ → List ℕ → Bool → List (List ℕ)
+made_each libraries [] extension standard = []
+made_each libraries (x ∷ rest) extension standard =
+  made_one (get_elem? libraries x) extension standard ++ made_each libraries rest extension standard
+
+-- The crate itself where its own contracts are read.
+abbrev pub own_crate : ℕ → Bool → List ℕ
+own_crate x own = cond own [ x ] []
+
+-- The extensions of what a step writes: `.rti`, `.rtc`, `.theorem`, `.contracts`, `.contracts.below`,
+-- `.contracts.records`.
+abbrev pub ext_rti : List ℕ
+ext_rti = [ 46, 114, 116, 105 ]
+
+abbrev pub ext_rtc : List ℕ
+ext_rtc = [ 46, 114, 116, 99 ]
+
+abbrev pub ext_theorem : List ℕ
+ext_theorem = [ 46, 116, 104, 101, 111, 114, 101, 109 ]
+
+abbrev pub ext_contracts : List ℕ
+ext_contracts = [ 46, 99, 111, 110, 116, 114, 97, 99, 116, 115 ]
+
+abbrev pub ext_below : List ℕ
+ext_below = [ 46, 99, 111, 110, 116, 114, 97, 99, 116, 115, 46, 98, 101, 108, 111, 119 ]
+
+abbrev pub ext_records : List ℕ
+ext_records = [ 46, 99, 111, 110, 116, 114, 97, 99, 116, 115, 46, 114, 101, 99, 111, 114, 100, 115 ]
+
+-- What a step has to read is a list of groups of paths, one for each sort of file.
+abbrev pub all_groups : List (List (List ℕ)) → List (List ℕ) → Bool
+all_groups [] known = true
+all_groups (group ∷ rest) known = all_listed group known && all_groups rest known
+
+-- What a theorem step reads: the crate's files, the interfaces of its dependencies and, where the compiler runs them,
+-- their code, the contracts of those and of each standard library below it, and, with `own`, the crate's own
+-- contracts, which the theorem of a shared library reads.
+abbrev pub theorem_needs : List Library → Library → ℕ → List ℕ → Bool → List (List (List ℕ))
+theorem_needs libraries l x below own =
+  [ joined l.folder l.sources,
+    joined l.folder l.specs,
+    joined l.folder l.proofs,
+    made_each libraries l.deps ext_rti false,
+    made_each libraries (cond l.const_eval l.deps []) ext_rtc false,
+    made_each libraries l.deps ext_contracts false,
+    made_each libraries l.deps ext_below false,
+    made_each libraries below ext_contracts true,
+    made_each libraries below ext_below true,
+    made_each libraries (own_crate x own) ext_contracts false,
+    made_each libraries (own_crate x own) ext_below false,
+    made_each libraries (own_crate x own) ext_records false ]
+
+abbrev pub contracts_needs : List Library → Library → List ℕ → List (List (List ℕ))
+contracts_needs libraries l below =
+  [ joined l.folder l.sources,
+    joined l.folder l.specs,
+    made_each libraries l.deps ext_rti false,
+    made_each libraries (cond l.const_eval l.deps []) ext_rtc false,
+    made_each libraries l.deps ext_contracts false,
+    made_each libraries l.deps ext_below false,
+    made_each libraries below ext_contracts true,
+    made_each libraries below ext_below true ]
+
+-- A trial reads what a theorem that checks its own contracts reads, and the records of the contracts below.
+abbrev pub trial_needs : List Library → Library → ℕ → List ℕ → List (List (List ℕ))
+trial_needs libraries l x below =
+  made_each libraries below ext_records false ∷ theorem_needs libraries l x below false
+
+-- The files that a theorem step's words hand to AnTT: the proofs, and the specs where it checks them itself.
+abbrev pub theorem_named : Library → Bool → List (List (List ℕ))
+theorem_named l own = [ joined l.folder (cond own [] l.specs), joined l.folder l.proofs ]
+
+-- The word ends with the tail.
+abbrev pub ends : List ℕ → List ℕ → Bool
+ends [] tail = same [] tail
+ends (b ∷ rest) tail = same (b ∷ rest) tail || ends rest tail
+
+-- A word names the path: it ends with `=path`.
+abbrev pub named_in : List (List ℕ) → List ℕ → Bool
+named_in [] path = false
+named_in (word ∷ rest) path = ends word (61 ∷ path) || named_in rest path
+
+abbrev pub all_named : List (List ℕ) → List (List ℕ) → Bool
+all_named words [] = true
+all_named words (path ∷ rest) = named_in words path && all_named words rest
+
+-- The words name each path of each group.
+abbrev pub named_groups : List (List ℕ) → List (List (List ℕ)) → Bool
+named_groups words [] = true
+named_groups words (group ∷ rest) = all_named words group && named_groups words rest
+
+abbrev pub tag : Kind → ℕ
+tag Kind.Hashes = 0
+tag Kind.Logic = 1
+tag Kind.Interface = 2
+tag Kind.Bodies = 3
+tag Kind.Contracts = 4
+tag Kind.Theorem = 5
+tag Kind.Typing = 6
+tag Kind.Tests = 7
+tag Kind.Verdict = 8
+tag Kind.Trial = 9
+
+abbrev pub for_library : Option ℕ → ℕ → Bool
+for_library None x = false
+for_library (Some y) x = eqb y x
+
+abbrev pub is_of : ℕ → ℕ → Step → Bool
+is_of x kind s = for_library s.library x && eqb (tag s.kind) kind
+
+-- A step of the library and of this kind reads all that it needs and names all that it has to.
+abbrev pub holds_step : List Step → ℕ → ℕ → List (List (List ℕ)) → List (List (List ℕ)) → Bool
+holds_step [] x kind needs named = false
+holds_step (s ∷ rest) x kind needs named =
+  is_of x kind s && all_groups needs s.inputs && named_groups s.words named || holds_step rest x kind needs named
+
+-- A library has its steps. A program's theorem checks its own contracts, and it has a verdict in place of a typing.
+abbrev pub whole : List Library → Library → ℕ → List ℕ → List Step → Bool
+whole libraries l x below steps =
+  cond l.program
+    (holds_step steps x 5 (theorem_needs libraries l x below false) (theorem_named l false)
+      && holds_step steps x 8 [ made_each libraries [ x ] ext_theorem false ] [])
+    (holds_step steps x 4 (contracts_needs libraries l below) [ joined l.folder l.specs ]
+      && holds_step steps x 5 (theorem_needs libraries l x below true) (theorem_named l true)
+      && holds_step steps x 6 [ made_each libraries [ x ] ext_theorem false ] [])
+
+abbrev pub whole_all : List Library → List Library → ℕ → List (List ℕ) → List Step → Bool
+whole_all libraries [] x below steps = true
+whole_all libraries (l ∷ rest) x below steps =
+  whole libraries l x (get_or below x []) steps && whole_all libraries rest (x + 1) below steps
+
+abbrev pub all_closed : List (List ℕ) → List ℕ → List ℕ → Bool
+all_closed deps [] among = true
+all_closed deps (y ∷ rest) among = all_in (get_or deps y []) among && all_closed deps rest among
+
+abbrev pub closed_from : List (List ℕ) → List (List ℕ) → List (List ℕ) → Bool
+closed_from deps [] [] = true
+closed_from deps [] (b ∷ bs) = false
+closed_from deps (d ∷ ds) [] = false
+closed_from deps (d ∷ ds) (b ∷ bs) = all_in d b && all_closed deps b b && closed_from deps ds bs
+
+-- What is below each library has its dependencies, and theirs.
+abbrev pub closed : List (List ℕ) → List (List ℕ) → Bool
+closed deps below = closed_from deps deps below
+
+abbrev pub contracted_one : Option Library → List Library → List (List ℕ) → ℕ → List Step → Bool
+contracted_one None libraries below y steps = true
+contracted_one (Some l) libraries below y steps =
+  holds_step steps y 4 (contracts_needs libraries l (get_or below y [])) [ joined l.folder l.specs ]
+
+abbrev pub contracted : List Library → List (List ℕ) → List ℕ → List Step → Bool
+contracted libraries below [] steps = true
+contracted libraries below (y ∷ rest) steps =
+  contracted_one (get_elem? libraries y) libraries below y steps && contracted libraries below rest steps
+
+abbrev pub tried_one : Option Library → List Library → ℕ → List (List ℕ) → List Step → Bool
+tried_one None libraries x below steps = false
+tried_one (Some l) libraries x below steps =
+  contracted libraries below (get_or below x []) steps
+    && holds_step steps x 9 (trial_needs libraries l x (get_or below x [])) (theorem_named l false)
+
+-- Each library below the target has its contracts, and the target its trial.
+abbrev pub tried : List Library → ℕ → List (List ℕ) → List Step → Bool
+tried libraries x below steps = tried_one (get_elem? libraries x) libraries x below steps

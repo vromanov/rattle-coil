@@ -43,6 +43,14 @@ def is_logic(path: str) -> bool:
     return path.removeprefix(PREFIX).startswith(LOGIC)
 
 
+def specs_of(step: dict) -> set[str]:
+    """The specs that a shared library's theorem has as inputs. Bazel lets it read them only through its contracts."""
+    if step["kind"] != "theorem":
+        return set()
+    folder = step["o"][0].removeprefix(PREFIX).rsplit("/", 1)[0]
+    return {i for i in step["i"] if i.startswith((folder + "/specs/", folder + "/lemmas/"))}
+
+
 def first_difference(mine: list[str], theirs: list[str]) -> str:
     at = next((i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b), min(len(mine), len(theirs)))
     return f"{len(mine)} and {len(theirs)}, first at {at}: coil {mine[at:at + 3]} bazel {theirs[at:at + 3]}"
@@ -58,6 +66,7 @@ def main() -> int:
         return 2
     by_output = {action["outputs"][0]: action for action in actions}
     problems, same, matched = [], {}, set()
+    extra_specs = 0
     for step in steps:
         if step["kind"] == "hashes":
             continue
@@ -69,7 +78,9 @@ def main() -> int:
         matched.add(step["o"][0])
         theirs_words = words_of(action)
         theirs_inputs = sorted({i for i in action["inputs"] if not is_logic(i)})
-        mine_inputs = sorted({i for i in step["i"] if not is_logic(i)})
+        more = specs_of(step) - set(theirs_inputs)
+        extra_specs += len(more)
+        mine_inputs = sorted({i for i in step["i"] if not is_logic(i)} - more)
         wrong = []
         if step["w"] != theirs_words:
             wrong.append("words " + first_difference(step["w"], theirs_words))
@@ -102,6 +113,7 @@ def main() -> int:
     left = [a for a in left if a not in unread]
     print(f"(Bazel declares and never runs: {len(unread)} actions whose outputs no step reads)")
     print(f"same words, inputs and outputs: {sum(same.values())} of {sum(1 for s in steps if s['kind'] != 'hashes')} steps {same}")
+    print(f"(left out on purpose: {extra_specs} specs that coil declares for a theorem and Bazel doesn't)")
     print(f"different: {len(problems)}")
     for problem in problems[:shown]:
         print("  " + problem[:400])

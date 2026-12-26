@@ -4,6 +4,7 @@
 //! plan TOOLCHAIN PREFIX THREADS FOLDER...   prints the steps that check the libraries of these folders. PREFIX is put
 //!                                           before each path that a step writes. Every crate's tests are proved, as
 //!                                           Bazel does.
+//! plan-trial TOOLCHAIN PREFIX THREADS FOLDER   prints the steps of a trial of the library of this folder.
 
 #![dialect(Rust)]
 #![targets("x86_64-windows")]
@@ -15,7 +16,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil plan TOOLCHAIN PREFIX THREADS FOLDER...";
+const USAGE: &str = "usage: coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 #[unconfined]
 fn text(bytes: &[u8]) -> String {
@@ -34,6 +35,7 @@ fn kind_name(kind: &Kind) -> &'static str {
         Kind::Typing => "typing",
         Kind::Tests => "tests",
         Kind::Verdict => "verdict",
+        Kind::Trial => "trial",
     }
 }
 
@@ -56,22 +58,34 @@ fn shown(steps: &[Step], names: &[String]) -> String {
     out
 }
 
+/// Why there is no plan, in words.
 #[unconfined]
-fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String]) -> Result<(), String> {
-    let toolchain = project::toolchain(toolchain)?;
-    let libraries = project::libraries(folders, prefix, &toolchain, true)?;
-    let tools = project::tools(&toolchain, prefix, threads)?;
-    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
-    let made = match plan::plan(&libraries, &tools) {
-        Ok(made) => made,
-        Err(Error::Unknown(number)) => return Err(format!("{} depends on a library that isn't there", names[number])),
-        Err(Error::Circle(circle)) => {
+fn refusal(error: &Error, names: &[String]) -> String {
+    let name = |number: usize| names.get(number).map_or("?", |name| name.as_str());
+    match error {
+        Error::Unknown(number) => format!("{} depends on a library that isn't there", name(*number)),
+        Error::Circle(circle) => {
             let circle: Vec<String> = circle.iter().map(|name| text(name)).collect();
             let first = circle.first().cloned().unwrap_or_default();
-            return Err(format!("the libraries depend on each other in a circle: {} -> {first}", circle.join(" -> ")));
+            format!("the libraries depend on each other in a circle: {} -> {first}", circle.join(" -> "))
         }
-        Err(Error::Unsound(at)) => return Err(format!("the plan is wrong at step {at}: this is a bug of coil, or two libraries write one file")),
-    };
+        Error::Unsound(at) => format!("the plan is wrong at step {at}: this is a bug of coil, or two libraries write one file"),
+        Error::Incomplete(number) => {
+            format!("the plan of {} lacks a step, or a file that a step has to read: this is a bug of coil", name(*number))
+        }
+    }
+}
+
+/// `trial` gives the steps of a trial of the first folder's library, and not those of the whole project.
+#[unconfined]
+fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String], trial: bool) -> Result<(), String> {
+    let toolchain = project::toolchain(toolchain)?;
+    let libraries = project::libraries(folders, prefix, &toolchain, !trial)?;
+    let tools = project::tools(&toolchain, prefix, threads)?;
+    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
+    // The folders that were named come first among the libraries.
+    let planned = if trial { plan::trial(&libraries, &tools, 0) } else { plan::plan(&libraries, &tools) };
+    let made = planned.map_err(|error| refusal(&error, &names))?;
     let out = shown(&made.steps, &names);
     std::io::stdout().write_all(out.as_bytes()).map_err(|error| format!("the plan can't be printed: {error}"))
 }
@@ -81,7 +95,10 @@ fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let done = match words.as_slice() {
         [command, toolchain, prefix, threads, folders @ ..] if command == "plan" && !folders.is_empty() => {
-            show_plan(toolchain, prefix, threads, folders)
+            show_plan(toolchain, prefix, threads, folders, false)
+        }
+        [command, toolchain, prefix, threads, folder] if command == "plan-trial" => {
+            show_plan(toolchain, prefix, threads, std::slice::from_ref(folder), true)
         }
         _ => Err(String::from(USAGE)),
     };

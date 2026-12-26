@@ -69,6 +69,8 @@ pub enum Kind {
     Typing,
     Tests,
     Verdict,
+    /// The contracts and the theorem of one crate in one step, which gives no verdict.
+    Trial,
 }
 
 #[derive(Drop)]
@@ -85,6 +87,8 @@ pub struct Step {
 #[derive(Drop)]
 pub struct Plan {
     pub order: Vec<usize>,
+    /// For each library all that are below it, each after what it depends on.
+    pub below: Vec<Vec<usize>>,
     pub steps: Vec<Step>,
 }
 
@@ -97,6 +101,8 @@ pub enum Error {
     /// The step of this number reads a file that nothing made, or writes one that is there already,
     /// or the steps aren't in the order of the libraries, or they are more than libraries can have.
     Unsound(usize),
+    /// A step of the library of this number is missing, or lacks a file that it has to read.
+    Incomplete(usize),
 }
 
 /// The steps that check all the libraries, or why there are none.
@@ -113,6 +119,11 @@ pub fn plan(libraries: &[Library], tools: &Tools) -> Result<Plan, Error>
     }
     ensures grouped { (p : Plan) → result ≡ Ok p → specs.follows (specs.libraries_of p.steps) p.order ≡ true }
     ensures bounded { (p : Plan) → result ≡ Ok p → length p.steps ≤ 6 * length libraries.now + 4 }
+    ensures closed { (p : Plan) → result ≡ Ok p → specs.closed (specs.deps libraries.now) p.below ≡ true }
+    ensures complete {
+        (p : Plan) → result ≡ Ok p
+        → specs.whole_all libraries.now libraries.now 0 p.below p.steps ≡ true
+    }
     ensures circle {
         (names : List (List ℕ)) → result ≡ Err (types.Error.Circle names)
         → (c : List ℕ) × (specs.circle (specs.deps libraries.now) c ≡ true) × (names ≡ specs.names libraries.now c)
@@ -126,7 +137,11 @@ pub fn plan(libraries: &[Library], tools: &Tools) -> Result<Plan, Error>
         Ok(order) => order,
         Err(circle) => return Err(Error::Circle(make::names(libraries, &circle))),
     };
-    let steps = make::steps(libraries, tools, &order);
+    let below = make::closures(libraries, &order);
+    if !check::closed(&deps, &below) {
+        return Err(Error::Incomplete(0));
+    }
+    let steps = make::steps(libraries, tools, &order, &below);
     let sources = make::sources(libraries, tools);
     if let Some(at) = check::first_unsound(&sources, &steps) {
         return Err(Error::Unsound(at));
@@ -137,5 +152,56 @@ pub fn plan(libraries: &[Library], tools: &Tools) -> Result<Plan, Error>
     if steps.len() > 4 && (steps.len() - 4).div_ceil(6) > libraries.len() {
         return Err(Error::Unsound(steps.len() - 1));
     }
-    Ok(Plan { order, steps })
+    if let Some(at) = check::first_partial(libraries, &below, &steps) {
+        return Err(Error::Incomplete(at));
+    }
+    Ok(Plan { order, below, steps })
+}
+
+/// The steps of a trial of one library: the logic, what the steps below it make, and one step that checks its contracts
+/// and its theorem.
+/// Steps: see `order::order`, `make::trial_steps` and `check::first_unsound`.
+/// Memory: the plan.
+pub fn trial(libraries: &[Library], tools: &Tools, target: usize) -> Result<Plan, Error>
+    ensures sound {
+        (p : Plan) → result ≡ Ok p
+        → specs.sound (specs.sources libraries.now tools.now) p.steps ≡ true
+    }
+    ensures closed { (p : Plan) → result ≡ Ok p → specs.closed (specs.deps libraries.now) p.below ≡ true }
+    ensures complete {
+        (p : Plan) → result ≡ Ok p → specs.tried libraries.now target p.below p.steps ≡ true
+    }
+    ensures bounded { (p : Plan) → result ≡ Ok p → length p.steps ≤ 2 * length libraries.now + 3 }
+{
+    let deps = make::deps(libraries);
+    if !order::in_range(&deps) {
+        return Err(Error::Unknown(make::first_unknown(&deps)));
+    }
+    if target >= libraries.len() {
+        return Err(Error::Unknown(target));
+    }
+    let full = match order::order(&deps) {
+        Ok(order) => order,
+        Err(circle) => return Err(Error::Circle(make::names(libraries, &circle))),
+    };
+    let below = make::closures(libraries, &full);
+    if !check::closed(&deps, &below) {
+        return Err(Error::Incomplete(target));
+    }
+    let Some(under) = below.get(target) else {
+        return Err(Error::Incomplete(target));
+    };
+    let order = make::trial_order(&full, under, target);
+    let steps = make::trial_steps(libraries, tools, &order, &below, target);
+    let sources = make::sources(libraries, tools);
+    if let Some(at) = check::first_unsound(&sources, &steps) {
+        return Err(Error::Unsound(at));
+    }
+    if !check::tried(libraries, target, &below, &steps) {
+        return Err(Error::Incomplete(target));
+    }
+    if steps.len() > 3 && (steps.len() - 3).div_ceil(2) > libraries.len() {
+        return Err(Error::Unsound(steps.len() - 1));
+    }
+    Ok(Plan { order, below, steps })
 }
