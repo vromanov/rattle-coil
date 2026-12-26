@@ -10,6 +10,8 @@ The new words are in the [glossary](glossary.md).
 
 ```
 > coil new lines
+lines/BUILD.bazel
+lines/bugs.toml
 lines/proofs/Invariants.antt
 lines/proofs/Lib.antt
 lines/src/lib.rt
