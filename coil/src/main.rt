@@ -19,6 +19,7 @@
 mod bugs;
 mod build;
 mod clock;
+mod crates;
 mod all;
 mod exe;
 mod lay;
@@ -37,7 +38,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE.exe [--crate NAME=FOLDER]...\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE.exe\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 #[unconfined]
 fn text(bytes: &[u8]) -> String {
@@ -101,8 +102,8 @@ fn refusal(error: &Error, names: &[String]) -> String {
 #[unconfined]
 fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String], trial: bool) -> Result<(), String> {
     let toolchain = project::toolchain(toolchain)?;
-    let places = project::Places { project: String::new(), toolchain: String::new() };
-    let libraries = project::libraries(folders, prefix, &toolchain, &places, !trial)?;
+    let mut places = project::Places { project: String::new(), toolchain: String::new(), crates: crates::Known::new() };
+    let libraries = project::libraries(&win::Api::open()?, folders, prefix, &toolchain, &mut places, !trial)?;
     let tools = project::tools(&toolchain, prefix, threads, &places)?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
     // The folders that were named come first among the libraries.
@@ -151,7 +152,7 @@ fn main() -> ExitCode {
         [command, rest @ ..] if command == "prepare" && rest.iter().all(|word| word == "--full") => {
             return answered(build::prepare(!rest.is_empty()));
         }
-        [command, target, file, rest @ ..] if command == "exe" => return answered(exe::exe(target, file, rest)),
+        [command, target, file] if command == "exe" => return answered(exe::exe(target, file)),
         [command, lines, port, programs, folder] if command == "lay" => {
             return answered(lay::lay(lines, port, programs, folder));
         }

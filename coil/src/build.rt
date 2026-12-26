@@ -2,6 +2,7 @@
 //! the whole rests on, as `check build` does. A step is skipped only as `keep` allows it, and no cache of a trial is
 //! read. What the verdict takes as given comes from `judge`. Nothing here is promised.
 
+use crate::crates::Known;
 use crate::answers::{self, Answer, Question};
 use crate::pack::{self, Packed};
 use crate::project::{self, Places};
@@ -129,8 +130,8 @@ fn pack_shared(opened: &Opened, work: &str) -> Result<Option<Packed>, String> {
         return Ok(None);
     }
     let named = project::toolchain(&format!("{toolchain}/toolchain.txt"))?;
-    let places = Places { project: format!("{work}/crates"), toolchain };
-    let library = project::libraries(&[String::from("crates/packed")], "", &named, &places, false)?;
+    let mut places = Places { project: format!("{work}/crates"), toolchain, crates: Known::new() };
+    let library = project::libraries(&opened.run.store.api, &[String::from("crates/packed")], "", &named, &mut places, false)?;
     let mut inputs = BTreeSet::new();
     for libraries in [&opened.libraries, &library] {
         let trial = plan::trial(libraries, &opened.tools, 0).map_err(|_| String::from("the trial can't be planned"))?;

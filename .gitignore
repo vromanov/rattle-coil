@@ -1,2 +1,5 @@
 out/
 toolchain/
+
+# The judge lies elsewhere until it moves here.
+/crates.paths
