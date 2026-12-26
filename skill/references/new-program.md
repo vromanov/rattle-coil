@@ -23,7 +23,9 @@ Its library has no proof by hand. Every time below was measured on 2026-12-26 on
 
 `check new work/rattle/lines` makes a library that passes, with an example to replace, and `steps` beside it.
 One library has one task and at most about 1,000 lines: a build proves the whole of an edited library again.
-Look first whether a library for the task exists: `check look WORD`, and the folders that `crates.paths` names.
+Look first whether the work is done already. `check look WORD` searches Rattle's own library. Ours are in `rattle-base` (steps, words, buffer, tree, sort,
+search, measure) and `rattle-gui`: `rg -n 'pub fn|abbrev pub' ../rattle-base/rattle`. A library in another folder is found
+if `rattle/crates.paths` names that folder.
 
 ## The promise first
 
