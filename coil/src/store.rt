@@ -9,7 +9,7 @@ use crate::sandbox;
 use crate::sha::hex_digest;
 use crate::win::{
     Api, IS_FOLDER, IS_LINK, IS_READ_ONLY, case_sensitive, clear_attributes, copy_file, delete_file, delete_folder,
-    full_path, hard_link, list, stat,
+    full_path, hard_link, list, stat, taken,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -93,6 +93,8 @@ pub struct Store {
     pub files_read: usize,
     /// The bytes of the outputs of the project that this run kept.
     pub grown: u64,
+    /// Whether the run kept something in the shared part.
+    pub has_grown_shared: bool,
     /// A build believes no file of the state for its size and time: each is read, once in a run.
     pub is_fresh: bool,
     /// The names below `external` that the run's pack has.
@@ -207,6 +209,7 @@ impl Store {
             listed: BTreeMap::new(),
             files_read: 0,
             grown: 0,
+            has_grown_shared: false,
             is_fresh: false,
             packed: BTreeSet::new(),
             leaves_packed: false,
@@ -625,19 +628,21 @@ impl Store {
         tree_digest(&self.api, folder)
     }
 
-    /// The bytes of the file, or of the files in the folder.
+    /// What the disk has given the file, or the folder and all in it.
     fn bytes(&self, path: &str) -> Result<u64, String> {
+        let mut bytes = taken(&self.api, path);
         if !self.is_folder(path) {
-            return Ok(stat(&self.api, path).map_or(0, |(_, size, _)| size));
+            return Ok(bytes);
         }
-        let mut bytes = 0;
         let mut waiting = vec![String::from(path)];
         while let Some(folder) = waiting.pop() {
             for entry in list(&self.api, &folder)? {
                 if entry.attributes & IS_FOLDER != 0 {
-                    waiting.push(format!("{folder}/{}", entry.name));
+                    let below = format!("{folder}/{}", entry.name);
+                    bytes += taken(&self.api, &below);
+                    waiting.push(below);
                 } else {
-                    bytes += entry.size;
+                    bytes += entry.taken;
                 }
             }
         }
@@ -657,7 +662,9 @@ impl Store {
         let home = self.home(name);
         self.copy(&written, &home)?;
         // What the state grows by, for its limit: the shared part is weighed on its own.
-        if !name.starts_with("external/") {
+        if name.starts_with("external/") {
+            self.has_grown_shared = true;
+        } else {
             self.grown += self.bytes(&home)?;
         }
         self.remove(&written)

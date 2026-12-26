@@ -41,7 +41,8 @@ of opening thousands of them. A build reads the files themselves.
   does, runs no step.
 - A new compiler or prover empties the state.
 
-The states and the shared parts take at most 10 GB together, and one that no run used for 14 days is deleted. `coil`
+The states and the shared parts take at most 40 GB of the disk together, counted in the clusters that it gave each file
+and folder, and one that no run used for 14 days is deleted. `coil`
 deletes the states that were used longest ago first, and says each, with its project and size. The state of the
 current run stays. The shared part takes about 3 GB.
 
