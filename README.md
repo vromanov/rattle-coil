@@ -64,7 +64,7 @@ output and its record is not caught.
 
 ## The limit of the states
 
-The states take at most 10 GB in all, and one that no run used for 14 days is deleted. `coil` looks after each run
+The states take at most 10 GB in all, and one that no run used for 14 days is deleted. `coil` looks after each build
 that ran a step, and otherwise once a day. It deletes the states used longest ago first, and says each, with its project and size.
 
 - A file counts once, however many names it has. The toolchain's files don't count: a stage only names them.
