@@ -112,13 +112,13 @@ pub fn depended_on(source: &str) -> Vec<String> {
     text.match_indices("\"//crates/").map(|(at, start)| String::from(first_word(&text[at + start.len()..]))).collect()
 }
 
-/// Copies the crate into the workspace, and first the crates beside it that it depends on.
+/// Copies the crate into the workspace, and each crate below it once. `whole` names its 21 crates 123 times, and a file of
+/// Windows takes long to read from here.
 #[unconfined]
 pub fn place(workspace: &str, source: &str, package: &str) {
-    for other in named_beside(source) {
-        place(workspace, &format!("{}/{other}", folder_of(source)), &format!("crates/{other}"));
+    for (source, package) in closure(source, package) {
+        place_alone(workspace, &source, &package);
     }
-    place_alone(workspace, source, package);
 }
 
 /// The crate and each one below it: its folder here, and its package in the workspace. The crate comes first.

@@ -34,19 +34,14 @@ workers=6
 /// of Bazel there makes anew, and a kit that read through it would miss a file for a moment.
 /// The copies are read-only, as Bazel's own: AnTT writes into a cache that it can, and two provers would spoil it for
 /// each other.
+///
+/// The compiler's files are the same for every crate, nearly 1,800 of them, and a link for each takes 2 s to move. So
+/// they are a tree of their own in the shared folder, named by what it lists, and each kit links to it.
 const KIT: &str = r#"
-if [ "$stale" = 1 ] || [ ! -d "$S/kit/runfiles" ] || [ "$(find -L "$S/kit/runfiles" -type l -print -quit)" ]; then
-  chmod -R u+w "$S/kit" "$S/making" 2>/dev/null
-  rm -rf "$S/kit" "$S/making"
-  b run --script_path=/tmp/dev "//crates/$name:$rule.dev" || exit 1
-  mkdir "$S/making" || exit 1
-  cp -a "$(readlink -f bazel-bin)/crates/$name/$rule.dev.runfiles" "$S/making/runfiles" || exit 1
-  : >"$S/making/named"
-  store=/draft/states/shared-$(sed -n 3p "$S/now/shared" | cut -c1-16)
-  mkdir -p "$store" || exit 1
-  echo "$store" >"$S/making/store"
-  find "$S/making/runfiles" -type l -printf '%p\t%l\n' >/tmp/links
-  cut -f2 /tmp/links | tr '\n' '\0' | xargs -0 realpath >/tmp/real || exit 1
+# Moves each link below $1 off what another check writes: to a copy, or to the compiler's source where it lies.
+detach() {
+  find "$1" -type l -printf '%p\t%l\n' >/tmp/links
+  cut -f2 /tmp/links | tr '\n' '\0' | xargs -0 -r realpath >/tmp/real || return
   paste /tmp/links /tmp/real >/tmp/both
   while IFS=$'\t' read -r link target real; do
     case $target in
@@ -55,22 +50,47 @@ if [ "$stale" = 1 ] || [ ! -d "$S/kit/runfiles" ] || [ "$(find -L "$S/kit/runfil
       */bazel-out/*/bin/external/*)
         kept=$store/${target##*/bazel-out/}
         if [ ! -e "$kept" ]; then
-          mkdir -p "${kept%/*}" && cp -rL "$target" "$kept.$$" || exit 1
+          mkdir -p "${kept%/*}" && cp -rL "$target" "$kept.$$" || return
           if mv -T "$kept.$$" "$kept" 2>/dev/null; then chmod -R a-w "$kept"; else chmod -R u+w "$kept.$$"; rm -rf "$kept.$$"; fi
+          rm -f "$store/size"
         fi
-        ln -sfn "$kept" "$link" || exit 1
+        ln -sfn "$kept" "$link" || return
         continue ;;
       */external/*)
         case $real in
           /draft/bazel-root/*) ;;
-          *) ln -sfn "$real" "$link" || exit 1; continue ;;
+          *) ln -sfn "$real" "$link" || return; continue ;;
         esac ;;
       *) continue ;;
     esac
-    rm "$link" && cp -rL "$target" "$link" || exit 1
+    rm "$link" && cp -rL "$target" "$link" || return
   done </tmp/both
-  left=$(find "$S/making/runfiles" -type l -lname '/draft/bazel-root/*' -print -quit)
-  [ -z "$left" ] || { echo "error: $left is a link into a place of Bazel, where another check writes"; exit 1; }
+  left=$(find "$1" -type l -lname '/draft/bazel-root/*' -print -quit)
+  [ -z "$left" ] || { echo "error: $left is a link into a place of Bazel, where another check writes"; return 1; }
+}
+if [ "$stale" = 1 ] || [ ! -d "$S/kit/runfiles" ] || [ "$(find -L "$S/kit/runfiles" -type l -print -quit)" ]; then
+  chmod -R u+w "$S/kit" "$S/making" 2>/dev/null
+  rm -rf "$S/kit" "$S/making"
+  b run --script_path=/tmp/dev "//crates/$name:$rule.dev" || exit 1
+  built=$(readlink -f bazel-bin)/crates/$name/$rule.dev.runfiles
+  mkdir -p "$S/making/runfiles" || exit 1
+  : >"$S/making/named"
+  store=/draft/states/shared-$(sed -n 3p "$S/now/shared" | cut -c1-16)
+  mkdir -p "$store" && touch "$store/used" || exit 1
+  echo "$store" >"$S/making/store"
+  for entry in "$built"/*; do
+    [ "${entry##*/}" = rattle+ ] || cp -a "$entry" "$S/making/runfiles/" || exit 1
+  done
+  # What Bazel lists for the tree, without the path of the place that built it.
+  listed=$(sed -n 's| /draft/bazel-root/[^/]*/| |; /^rattle+\//p' "${built}_manifest" | sha256sum | cut -c1-16)
+  tree=$store/tree-$listed
+  if [ ! -d "$tree" ]; then
+    rm -rf "$tree.$$"
+    cp -a "$built/rattle+" "$tree.$$" && detach "$tree.$$" || exit 1
+    if mv -T "$tree.$$" "$tree" 2>/dev/null; then chmod -R a-w "$tree"; else rm -rf "$tree.$$"; fi
+    rm -f "$store/size"
+  fi
+  detach "$S/making/runfiles" && ln -s "$tree" "$S/making/runfiles/rattle+" || exit 1
   cp "$S/now/shared" "$S/now/below" "$S/making/" && cp "$S/now/own/unbroken" "$S/making/own" || exit 1
   mv "$S/making" "$S/kit"
 fi

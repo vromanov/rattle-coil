@@ -21,7 +21,7 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... examples PATTERN...` | how the authors' own tests and proofs write something, such as `is_parametric` | 5 s |
 | `... show FILE:FROM-TO` | lines of a file that the two before named | 1 s |
 | `... promises CRATE` | which functions lack a promise that all code keeps, and which loops have no counted bound on their steps | 1 s |
-| `... trial CRATE` | the open goals. The first trial of a crate folder takes 15 to 50 s | 5 s |
+| `... trial CRATE` | the open goals. The first trial of a crate folder, and one after a change below it, take 10 to 20 s, more under load | 5 s |
 | `... trial CRATE --full` | what is known at each open goal | 5 s |
 | `... build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
 | `... exe CRATE FILE.exe` | makes the Windows program of a `rattle_binary` from the proved MIR, and compares its functions with the proved Linux program. Not for one that calls foreign code | 40 s |
