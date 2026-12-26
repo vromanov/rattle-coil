@@ -6,6 +6,8 @@ use crate::crates::Known;
 use crate::answers::{self, Answer, Question};
 use crate::pack::{self, Packed};
 use crate::project::{self, Places};
+use crate::rules;
+use crate::sandbox;
 use crate::store;
 use crate::win::{Api, wait_lock};
 use crate::trial::{self, Opened, show, text, texts};
@@ -85,12 +87,6 @@ fn given(opened: &Opened) -> Result<Vec<String>, String> {
 
 /// Says what a build that passed has proved. The answer is whether anything is.
 fn judged(opened: &Opened, answer: &mut Answer) -> Result<bool, String> {
-    let rule = format!("{}/BUILD.bazel", opened.folder);
-    let own = std::fs::read_to_string(&rule).map_err(|error| format!("{rule} can't be read: {error}"))?;
-    if own.lines().any(|line| line.trim() == "proved = False,") {
-        answer.say("verdict: nothing is proved: the rule of the crate says `proved = False`");
-        return Ok(false);
-    }
     let given = given(opened)?;
     if given.is_empty() {
         answer.say("verdict: the whole crate is proved");
@@ -207,16 +203,63 @@ pub fn prepare(full: bool) -> Result<bool, String> {
     proved
 }
 
+/// The build of a program whose rule says `proved = False`: that it compiles is all that can be said. The answer is
+/// that nothing is proved, and it isn't kept: the compiler takes a second, and reads more than the question names.
+fn unproved(folder: &str, name: &str) -> Result<bool, String> {
+    let program = format!("{}/exe/built-{}-{name}.exe", trial::home(), std::process::id());
+    let made = crate::exe::compiled(folder, &program, &[]);
+    let _ = std::fs::remove_file(&program);
+    if made? {
+        println!("verdict: nothing is proved: the rule of the crate says `proved = False`");
+    }
+    Ok(false)
+}
+
+/// The build of a program that calls foreign code: it is made with its stand-in and run. That is no verdict, so the
+/// answer is that nothing is proved. It ended as wanted if it says `answers::ONLY_TRIED`.
+fn tried(api: &Api, folder: &str, name: &str) -> Result<bool, String> {
+    let scratch = format!("{}/exe/tried-{}-{name}", trial::home(), std::process::id());
+    std::fs::create_dir_all(&scratch).map_err(|error| format!("{scratch} can't be made: {error}"))?;
+    let program = format!("{scratch}/{name}.exe");
+    let ran = crate::exe::compiled(folder, &program, &[]).and_then(|made| {
+        if !made {
+            return Ok(false);
+        }
+        let log = format!("{scratch}/said.log");
+        store::write(&log, b"")?;
+        let code = sandbox::run_beside(api, &program, std::slice::from_ref(&program), &scratch, &log)?;
+        print!("{}", String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n"));
+        if code != 0 {
+            println!("the program ended with {code}: its answers are wrong, or a contract of its stand-in is broken");
+        }
+        Ok(code == 0)
+    });
+    store::remove(api, &scratch)?;
+    if ran? {
+        println!("{}", answers::ONLY_TRIED);
+    }
+    Ok(false)
+}
+
 /// The build of the library in this folder. With `again`, a kept answer isn't taken.
 pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     let started = Instant::now();
+    let api = Api::open()?;
+    let (project, name) = trial::library_folder(&api, folder)?;
+    let rule = format!("{project}/{name}/BUILD.bazel");
+    // A rule that can't be read is told by the run, as each other fault of the crate.
+    match rules::rule(&rule) {
+        Ok(rule) if !rule.proved => return unproved(folder, &name),
+        Ok(rule) if rule.program && !rule.foreign.is_empty() => return tried(&api, folder, &name),
+        _ => {}
+    }
     // A question that can't be asked has no kept answer: the run says what is wrong.
     let words = if full { "build --full" } else { "build" };
     let question = Question::ask(folder, String::from(words), true).ok();
     if !again {
         if let Some(known) = question.as_ref().and_then(|question| question.recall()) {
             print!("{known}");
-            return Ok(!answers::proves_nothing(&known));
+            return Ok(true);
         }
     }
     let mut opened = trial::open(folder, "build", true)?;
@@ -231,11 +274,7 @@ pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
         Err(problem) => Err(problem),
     };
     // Only an answer that is as wanted is kept: an error can come from the machine too.
-    let is_wanted = match &proved {
-        Ok(true) => true,
-        Ok(false) => answers::proves_nothing(&answer.text),
-        Err(_) => false,
-    };
+    let is_wanted = matches!(proved, Ok(true));
     answer.say("No cache of a trial is read.");
     if let Some(question) = &question {
         if is_wanted && question.is_unchanged(&opened.run.store.store) {

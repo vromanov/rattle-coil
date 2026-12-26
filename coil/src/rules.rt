@@ -15,6 +15,10 @@ pub struct Rule {
     pub const_eval: bool,
     pub sliced: bool,
     pub uses_core: bool,
+    /// Only a program says `proved = False`: it is compiled, and nothing of it is checked.
+    pub proved: bool,
+    /// The `cc_library` rules of the same file whose C code a program's `extern` blocks call.
+    pub foreign: Vec<String>,
 }
 
 /// A value of an attribute.
@@ -117,6 +121,30 @@ fn attributes(tokens: &[Token], at: usize) -> Result<BTreeMap<String, Value>, St
     }
 }
 
+/// The C sources, as paths from the file's folder, of the `cc_library` rules that `wanted` names as `:NAME`. Other
+/// calls of the file, such as `load`, aren't read.
+pub fn c_sources(build: &str, wanted: &[String]) -> Result<Vec<String>, String> {
+    let text = fs::read_to_string(build).map_err(|error| format!("{build} can't be read: {error}"))?;
+    let tokens = tokens(&text);
+    let mut libraries = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
+        if matches!(token, Token::Name(name) if name == "cc_library") && tokens.get(at + 1) == Some(&Token::Mark('(')) {
+            let mut found = attributes(&tokens, at + 2).map_err(|problem| format!("{build}: {problem}"))?;
+            if let (Some(Value::Text(name)), Some(Value::List(sources))) = (found.remove("name"), found.remove("srcs")) {
+                libraries.push((format!(":{name}"), sources));
+            }
+        }
+    }
+    let mut sources = Vec::new();
+    for label in wanted {
+        let Some((_, named)) = libraries.iter().find(|(name, _)| name == label) else {
+            return Err(format!("{build}: no cc_library with `srcs` is named {label}, and coil knows no other"));
+        };
+        sources.extend(named.iter().cloned());
+    }
+    Ok(sources)
+}
+
 /// Each call of the file, such as `windows_dlls(names = [...])`, with its attributes, in the order of the file.
 pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{file} can't be read: {error}"))?;
@@ -159,9 +187,13 @@ pub fn rule(build: &str) -> Result<Rule, String> {
     };
     let mut rule = Rule {
         program, name: String::new(), deps: Vec::new(), depth: String::new(), unproved: Vec::new(),
-        const_eval: false, sliced: false, uses_core: true,
+        const_eval: false, sliced: false, uses_core: true, proved: true, foreign: Vec::new(),
     };
     let found = attributes(&tokens, at).map_err(|problem| format!("{build}: {problem}"))?;
+    // How to compile a program that isn't proved. A proved one gets its code from its verdict, which these would change.
+    let is_unproved = program && matches!(found.get("proved"), Some(Value::Flag(false)));
+    // A program with foreign code has no verdict here, so what its verdict may take as given isn't read.
+    let is_foreign = program && found.contains_key("cc_deps");
     for (key, given) in found {
         match (key.as_str(), given) {
             ("name", Value::Text(name)) => rule.name = name,
@@ -173,9 +205,13 @@ pub fn rule(build: &str) -> Result<Rule, String> {
             ("uses_core", Value::Flag(flag)) => rule.uses_core = flag,
             // These change no step of a proof.
             ("visibility" | "large", _) => {}
+            ("proved", Value::Flag(flag)) if program => rule.proved = flag,
+            ("o3" | "whole_program", Value::Flag(_)) if is_unproved => {}
             // The foreign libraries that a library's `extern` blocks name. No step of its proof takes them.
-            // A program with them gets another verdict, which `coil` doesn't know.
+            // A program with them gets another verdict, which `coil` doesn't know: it only builds and runs it.
             ("cc_deps", Value::List(_)) if !program => {}
+            ("cc_deps", Value::List(libraries)) => rule.foreign = libraries,
+            ("axioms", Value::List(_)) if is_foreign => {}
             _ => return Err(format!("{build}: coil doesn't know the attribute `{key}` of this rule")),
         }
     }

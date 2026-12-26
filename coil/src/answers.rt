@@ -38,6 +38,9 @@ pub fn proves_nothing(answer: &str) -> bool {
     answer.starts_with("verdict: nothing is proved: the rule of the crate says")
 }
 
+/// What `build` says of a program with foreign code that it built and ran, and that ended as wanted.
+pub const ONLY_TRIED: &str = "verdict: none: built and tried, foreign code";
+
 /// What one run is asked, and the digest that its answer had when it began.
 pub struct Question {
     api: Api,

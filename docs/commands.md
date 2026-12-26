@@ -37,8 +37,12 @@ no verdict: only a build checks the rest.
 
 `coil build` runs each step that checks the library and all below it, with their tests. For a program the last step is
 the verdict. It says `verdict: the whole crate is proved`, or `verdict: proved, if these hold` with the list, in the
-words of `check build`. It ends with 0 if it says so, with 1 if a step refuses or the rule says `proved = False`, and
-with 2 if `coil` can't tell.
+words of `check build`. It ends with 0 if it says so, with 1 if a step refuses, and with 2 if `coil` can't tell.
+
+A program whose rule says `proved = False` is only compiled, for Windows: `coil build` says `verdict: nothing is
+proved` and ends with 1, and `coil all` counts it apart, not as a fault. `coil trial` refuses it.
+
+A program that calls foreign code is built with its C stand-in and run, with no verdict: see [exe.md](exe.md).
 
 `coil bugs` ends with 0 if each bug is refused. It checks the healthy library first, and stops if that doesn't pass.
 Each bug goes into a copy of the library in a stage of its own, with the healthy library's cache of AnTT, so only the

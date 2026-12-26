@@ -1,0 +1,99 @@
+//! The stand-in of a program that calls foreign code: the C sources that its `BUILD.bazel` names in `cc_library`, made
+//! into one DLL that has each function under the name that the program's `extern` blocks give. With it the program calls
+//! no function of Windows through those blocks. Nothing here is promised.
+//!
+//! GCC for Windows makes it. Where that lies is a setting: `COIL_GCC`, else the first line of `gcc.txt` in Coil's home,
+//! else a `gcc.exe` on `PATH`. `nm.exe` and `objcopy.exe` are taken from beside it.
+
+use crate::sandbox::{self, Start};
+use crate::store;
+use crate::trial;
+use crate::win::Api;
+use std::path::Path;
+
+/// The path of `gcc.exe`.
+fn gcc() -> Result<String, String> {
+    let setting = format!("{}/gcc.txt", trial::home());
+    let told = std::env::var("COIL_GCC").ok().filter(|value| !value.is_empty()).or_else(|| {
+        let text = std::fs::read_to_string(&setting).ok()?;
+        text.lines().next().map(|line| String::from(line.trim())).filter(|line| !line.is_empty())
+    });
+    let found = match told {
+        Some(path) => Some(path),
+        None => std::env::var("PATH").ok().and_then(|path| {
+            path.split(';').map(|folder| format!("{folder}/gcc.exe")).find(|file| Path::new(file).is_file())
+        }),
+    };
+    match found.map(|path| path.replace('\\', "/")) {
+        Some(path) if Path::new(&path).is_file() => Ok(path),
+        Some(path) => Err(format!("{path} isn't there: COIL_GCC or {setting} names it as GCC")),
+        None => Err(format!(
+            "no gcc.exe, which makes the stand-in of this program: put its path into {setting}, or into COIL_GCC"
+        )),
+    }
+}
+
+/// Runs one of GCC's programs, and gives what it printed. Its temporary files go to `folder`, not to the user's.
+fn ran(api: &Api, program: &str, words: &[&str], folder: &str) -> Result<String, String> {
+    let mut all = vec![String::from(program)];
+    all.extend(words.iter().map(|word| String::from(*word)));
+    let mut block: Vec<u16> = Vec::new();
+    let mut put = |name: &str, value: &str| {
+        block.extend(format!("{name}={value}").encode_utf16());
+        block.push(0);
+    };
+    for (name, value) in std::env::vars() {
+        if !["TMP", "TEMP"].contains(&name.to_uppercase().as_str()) {
+            put(&name, &value);
+        }
+    }
+    put("TMP", folder);
+    put("TEMP", folder);
+    block.push(0);
+    let log = format!("{folder}/said.log");
+    store::write(&log, b"")?;
+    let start = Start { program, words: &all, folder, log: &log, environment: Some(block), job: 0 };
+    let code = sandbox::run_with(api, &start)?;
+    let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
+    if code != 0 {
+        return Err(format!("{program} ended with {code}:\n{}", said.trim_end()));
+    }
+    Ok(said)
+}
+
+/// Makes `folder/NAME` from the sources, and gives its path. Each function that they define and others can call is
+/// renamed in the objects and exported under its own name, so that the C runtime of the DLL keeps Windows' own.
+pub fn dll(api: &Api, sources: &[String], folder: &str, name: &str) -> Result<String, String> {
+    let gcc = gcc()?;
+    let beside = trial::parent(&gcc);
+    let (nm, objcopy) = (format!("{beside}/nm.exe"), format!("{beside}/objcopy.exe"));
+    std::fs::create_dir_all(folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+    let mut objects = Vec::new();
+    let mut renames = String::new();
+    let mut exports = format!("LIBRARY {name}\nEXPORTS\n");
+    for (number, source) in sources.iter().enumerate() {
+        let object = format!("{folder}/{number}.o");
+        ran(api, &gcc, &["-c", "-O2", "-o", &object, source], folder)?;
+        for line in ran(api, &nm, &["-g", "--defined-only", &object], folder)?.lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let [_, "T", function] = words.as_slice() else { continue };
+            if !function.starts_with('_') && !function.starts_with('.') {
+                renames.push_str(&format!("{function} standin_{function}\n"));
+                exports.push_str(&format!("  {function} = standin_{function}\n"));
+            }
+        }
+        objects.push(object);
+    }
+    let (renamed, definitions, made) = (format!("{folder}/redefine.txt"), format!("{folder}/standin.def"), format!("{folder}/{name}"));
+    store::write(&renamed, renames.as_bytes())?;
+    store::write(&definitions, exports.as_bytes())?;
+    let redefine = format!("--redefine-syms={renamed}");
+    for object in &objects {
+        ran(api, &objcopy, &[&redefine, object], folder)?;
+    }
+    let mut words = vec!["-shared", "-o", &made];
+    words.extend(objects.iter().map(String::as_str));
+    words.push(&definitions);
+    ran(api, &gcc, &words, folder)?;
+    Ok(made)
+}

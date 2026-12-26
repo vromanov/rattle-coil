@@ -39,7 +39,7 @@ A computer without Coil needs a toolchain first: [docs/tools.md](docs/tools.md).
 
 | Repository | Holds | Uses |
 |---|---|---|
-| `coil` | this one: the checks, the builds, the skill for agents | |
+| `rattle-coil` | this one: the checks, the builds, the skill for agents | |
 | `rattle-base` | proved libraries for any program: lists of words, buffers, sorting, searching, counting steps | |
 | `rattle-gui` | the engine for windows: layout, drawing, animation, controls | `rattle-base` |
 | `gui-hands` | works a window without a person, compares pictures, measures | `rattle-base` |

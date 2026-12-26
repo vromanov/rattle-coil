@@ -353,8 +353,12 @@ pub fn own(api: &Api, folder: &str) -> Result<(), String> {
 /// Runs a program outside every container, with what it prints in the log, and gives its exit code. It ends if this one
 /// ends.
 pub fn run_beside(api: &Api, program: &str, words: &[String], folder: &str, log: &str) -> Result<u32, String> {
-    let start = Start { program, words, folder, log, environment: None, job: 0 };
-    let started = begin(api, &start, 0, &[])?;
+    run_with(api, &Start { program, words, folder, log, environment: None, job: 0 })
+}
+
+/// `run_beside` with all that a start can say.
+pub fn run_with(api: &Api, start: &Start) -> Result<u32, String> {
+    let started = begin(api, start, 0, &[])?;
     Ok(end(api, started)?.0)
 }
 

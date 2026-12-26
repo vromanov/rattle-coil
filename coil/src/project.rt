@@ -183,6 +183,12 @@ pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain,
     let mut next = 0;
     while next < known.len() {
         let rule = rules::rule(&format!("{}/BUILD.bazel", places.real(&known[next])))?;
+        if !rule.proved {
+            return Err(format!("{}: its rule says `proved = False`: there is nothing to prove", places.real(&known[next])));
+        }
+        if rule.program && !rule.foreign.is_empty() {
+            return Err(format!("{}: its program calls foreign code, and coil has no verdict for that yet", places.real(&known[next])));
+        }
         for folder in dependencies(&rule, tools)? {
             if let Some(other) = folder.strip_prefix("crates/") {
                 // The crate that names it looks from the folder that holds it, wherever it was found.
