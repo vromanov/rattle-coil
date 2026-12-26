@@ -1,0 +1,2 @@
+# What `coil exe` reads: Coil itself has no proofs of its own crate. `judge` is the skill's: --crate judge=FOLDER.
+rattle_binary(name = "coil", deps = ["//crates/plan", "//crates/keep", "//crates/link", "//crates/table", "//crates/judge", "@rattle//library/std", "@kit//windows"])
