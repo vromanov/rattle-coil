@@ -18,6 +18,7 @@
 
 mod bugs;
 mod build;
+mod chosen;
 mod clock;
 mod crates;
 mod all;
@@ -43,7 +44,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil authors PORT TOOLCHAIN\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -139,6 +140,16 @@ fn answered(answer: Result<bool, String>) -> ExitCode {
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
+    // The toolchain is settled once, before anything reads it. The commands that name their own don't take one.
+    if !matches!(words.first().map(String::as_str), Some("lay" | "plan" | "plan-trial")) {
+        let asked = match words.as_slice() {
+            [command, rest @ ..] if command == "prepare" => rest.iter().find(|word| !is_flag(word)).map(String::as_str),
+            _ => None,
+        };
+        if let Err(problem) = win::Api::open().and_then(|api| chosen::choose(&api, asked)) {
+            return answered(Err(problem));
+        }
+    }
     let done = match words.as_slice() {
         [command, folder, rest @ ..] if command == "trial" && rest.iter().all(|word| word == "--full") => {
             return answered(trial::trial(folder, !rest.is_empty()));
@@ -150,8 +161,8 @@ fn main() -> ExitCode {
             let folders: Vec<String> = rest.iter().filter(|word| !is_flag(word)).cloned().collect();
             return answered(all::all(&folders, has(rest, "--full"), has(rest, "--again")));
         }
-        [command, rest @ ..] if command == "prepare" && rest.iter().all(|word| word == "--full") => {
-            return answered(build::prepare(!rest.is_empty()));
+        [command, rest @ ..] if command == "prepare" && rest.iter().filter(|word| !is_flag(word)).count() <= 1 => {
+            return answered(build::prepare(has(rest, "--full")));
         }
         [command, target, file, rest @ ..] if command == "exe" => return answered(exe::exe(target, file, rest)),
         [command, folder, rest @ ..] if command == "needless" => {
@@ -186,8 +197,8 @@ fn main() -> ExitCode {
             tool::library::show(&borrowed(places));
             return ExitCode::SUCCESS;
         }
-        [command, lines, port, programs, folder] if command == "lay" => {
-            return answered(lay::lay(lines, port, programs, folder));
+        [command, lines, port, programs, rest @ ..] if command == "lay" && rest.len() <= 1 => {
+            return answered(lay::lay(lines, port, programs, rest.first().map(String::as_str)));
         }
         [command, port, folder] if command == "authors" => return answered(lay::authors(port, folder)),
         [command, folder, rest @ ..] if command == "bugs" => {

@@ -7,7 +7,8 @@
 ## Where it is
 
 The build for its users is `coil/coil.exe`. It works from any folder, with no environment variable: it takes the
-toolchain of `coil/toolchain`. `coil` with no words says where its home and its toolchain are.
+toolchain that `coil/current` names (see [a new toolchain](#a-new-toolchain)). `coil` with no words says where its
+home and its toolchain are.
 
 It is built by `coil exe coil NEW.exe` in the root of this repository. `coil/coil.exe` is replaced only as a whole, by a build that passed the tests.
 
@@ -27,7 +28,8 @@ coil extremes CRATE[:NAME]                      # its cases on 1,000 to 1,000,00
 coil lazy FOLDER [FUNCTION...] [--full]         # whether a contract lets a lazy answer pass
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
 coil build FOLDER [--full] [--again]            # the verdict of a library or a program, as `check build` says it
-coil prepare [--full]                           # proves what all projects share, after a toolchain was laid out
+coil lay LINES PORT PROGRAMS                    # a new toolchain, in a folder of its own
+coil prepare [TOOLCHAIN] [--full]               # proves what all projects share, then takes that toolchain into use
 coil authors PORT TOOLCHAIN                     # writes `authors.pack` alone into a toolchain
 coil bugs FOLDER [NAME...] [--full] [--again]   # which bugs of `bugs.toml` a trial refuses, as `check bugs` says
 coil all FOLDER... [--full] [--again]           # build and bugs of each library, one summary
@@ -70,7 +72,7 @@ tests and examples in one file. It lies outside `external`, so it changes the ke
 | `PREFIX` | put before each path that a step writes, such as `out/` |
 | `THREADS` | threads of a proving step |
 | `COIL_HOME` | the folder of all that `coil` writes. Without it: `coil` |
-| `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` in `COIL_HOME`. `coil lay` makes one, see `TOOLS.md` |
+| `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: the one that `current` in `COIL_HOME` names, else `toolchain` there. `coil lay` makes one, see [tools.md](tools.md) |
 | `COIL_STATE` | the folder that keeps outputs and AnTT's cache. Without it: `states/<hash of the project folder>` in `COIL_HOME` |
 | `COIL_SHARED` | the folder with what all projects share. Without it: `proved` in the toolchain's folder. It has to be on the toolchain's disk |
 | `COIL_LIMIT_GB` | what all states may take, in GB of 10⁹ bytes. Without it: 10 |
@@ -133,11 +135,10 @@ The check of the logic and the standard library's steps read the toolchain alone
 toolchain, in `proved/<key>` of the toolchain's folder, and every project and state takes them. The key is made from the
 name and digest of each file of the toolchain.
 
-- Run `coil prepare` after you lay out or replace a toolchain: it proves all of this from nothing, so that no first check
-  waits. Without it, the first run that needs a step does it. `coil exe` doesn't: it asks for `coil prepare`.
+- Run `coil prepare` after you lay out a toolchain: it proves all of this from nothing, so that no first check waits.
+  `coil exe` doesn't: it asks for `coil prepare`.
 - One prepare of a toolchain runs at a time, and `coil exe` waits for it. A second `coil prepare` of a prepared
   toolchain says so and does nothing.
-- A prepare changes the toolchain's folder in place. Don't run one while others use that toolchain.
 - The rules are those of every step: a record with the digests of its inputs, and each output read anew by a build.
 - Of two runs at once, one proves and the other waits for it. A run that is killed leaves no record of the step that it
   was at, so the step runs again.
@@ -145,6 +146,17 @@ name and digest of each file of the toolchain.
 - A new toolchain has another key. The old one's part stays until the limit deletes it by age.
 
 `tests/shared.py` tries two runs at once, a killed one and the rights.
+
+## A new toolchain
+
+A toolchain that others use is never changed. `coil lay LINES PORT PROGRAMS` puts a new one into
+`toolchains/<digest of its files>` of Coil's home, and `coil prepare FOLDER` proves what it shares. Only when that ended
+well, `current` in the home names it, replaced whole by a rename. So a failed or a half done prepare changes nothing for
+anyone.
+
+A run reads `current` once, at its start, and holds that folder until it ends: `coil all` and what it starts keep to
+one. After a prepare, the prepared toolchains that are older than the one in use and the one before it are deleted,
+unless a run holds them. `tests/chosen.py` lays and prepares one while trials run.
 
 ## The pack
 
@@ -163,7 +175,7 @@ of `coil/src/pack.rt`. Beside it, `external.pack.kept` has its digest, size, tim
 - Of each step of a library of the project, the outputs of its last 4 texts are kept. Going back to one of them, as
   `git switch` does, runs no step.
 - A new `rattle.exe` or `antt.dll` empties the state: every step of the project runs again, and no output, cache, stage
-  or grant of the old one stays. To replace the toolchain, put the new files in its folder.
+  or grant of the old one stays.
 
 ## What a build takes over
 

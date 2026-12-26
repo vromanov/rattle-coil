@@ -1,10 +1,11 @@
-//! `coil lay LINES PORT PROGRAMS FOLDER`: the toolchain folder, from a checkout of the port and the two programs.
+//! `coil lay LINES PORT PROGRAMS [FOLDER]`: the toolchain folder, from a checkout of the port and the two programs.
 //! LINES is `toolchain.txt`, PORT the checkout, PROGRAMS the folder with `rattle.exe` and `antt.dll`. It runs none of
 //! them. FOLDER gets the logic, the standard library, the call table that is made of the port's model of x86, the two
 //! programs, the port's `windows` crate, the authors' documents, tests and examples in `authors.pack`, and `toolchain.txt`. Then `coil prepare` proves what all projects share.
 //! No file of it says where it was laid out. The call table's two decisions about texts are in the proved library
 //! `table`. Nothing here is promised.
 
+use crate::chosen;
 use crate::sha::hex_digest;
 use crate::store;
 use crate::win::{Api, copy_file};
@@ -201,18 +202,46 @@ pub fn authors(port: &str, folder: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-pub fn lay(lines: &str, port: &str, programs: &str, folder: &str) -> Result<bool, String> {
+/// What names a toolchain's folder: a digest of its names and contents. `authors.pack` isn't in it: it can be added or
+/// made anew later, and no proof reads it.
+fn named_by(api: &Api, folder: &str) -> Result<String, String> {
+    let lines = store::read(&format!("{folder}/toolchain.txt"))?;
+    let mut listing = String::from_utf8_lossy(&lines).into_owned();
+    for part in ["external", "kit"] {
+        listing.push_str(&store::tree_digest(api, &format!("{folder}/{part}"))?);
+        listing.push('\n');
+    }
+    Ok(String::from(&hex_digest(api, listing.as_bytes())?[..16]))
+}
+
+/// Lays a toolchain out, in `folder` or else in a folder of `chosen::folders` that its files name. No run takes the
+/// latter until `coil prepare` of it ended well.
+pub fn lay(lines: &str, port: &str, programs: &str, folder: Option<&str>) -> Result<bool, String> {
     let api = Api::open()?;
-    let folder = folder.replace('\\', "/");
-    let folder = folder.trim_end_matches('/');
-    if Path::new(folder).exists() {
-        return Err(format!("{folder} is there already: name a new folder, or move this one away"));
+    let folder = folder.map(|folder| String::from(folder.replace('\\', "/").trim_end_matches('/')));
+    if let Some(folder) = &folder {
+        if Path::new(folder).exists() {
+            return Err(format!("{folder} is there already: name a new folder, or move this one away"));
+        }
     }
     // Beside its place, and moved there when it is whole.
-    let whole = format!("{folder}.partial");
+    let whole = match &folder {
+        Some(folder) => format!("{folder}.partial"),
+        None => format!("{}/laying-{}.partial", chosen::folders(), std::process::id()),
+    };
     store::remove(&api, &whole)?;
     fill(&api, lines, &port.replace('\\', "/"), &programs.replace('\\', "/"), &whole)?;
-    fs::rename(&whole, folder).map_err(|error| format!("{whole} can't be moved to {folder}: {error}"))?;
-    println!("laid out in {folder}. Now: set COIL_TOOLCHAIN to it and run `coil prepare`");
+    let is_named = folder.is_none();
+    let folder = match folder {
+        Some(folder) => folder,
+        None => format!("{}/{}", chosen::folders(), named_by(&api, &whole)?),
+    };
+    if is_named && Path::new(&folder).exists() {
+        store::remove(&api, &whole)?;
+        println!("laid out before, in {folder}. Now: coil prepare {folder}");
+        return Ok(true);
+    }
+    fs::rename(&whole, &folder).map_err(|error| format!("{whole} can't be moved to {folder}: {error}"))?;
+    println!("laid out in {folder}. Now: coil prepare {folder}");
     Ok(true)
 }

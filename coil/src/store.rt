@@ -107,6 +107,29 @@ struct Wanted {
     file: Option<u64>,
 }
 
+/// One digest of the names and the contents of all files of the folder, each read now.
+pub fn tree_digest(api: &Api, folder: &str) -> Result<String, String> {
+    let mut found = Vec::new();
+    let mut waiting = vec![String::new()];
+    while let Some(part) = waiting.pop() {
+        for entry in list(api, &format!("{folder}{part}"))? {
+            let name = format!("{part}/{}", entry.name);
+            if entry.attributes & IS_FOLDER != 0 {
+                waiting.push(name);
+            } else {
+                found.push(name);
+            }
+        }
+    }
+    found.sort();
+    let mut listing = String::new();
+    for name in found {
+        let digest = hex_digest(api, &read(&format!("{folder}{name}"))?)?;
+        listing.push_str(&format!("{name} {digest}\n"));
+    }
+    hex_digest(api, listing.as_bytes())
+}
+
 impl Store {
     pub fn new(api: Api, toolchain: &str, state: &str, logic: Vec<String>, library: &str) -> Result<Store, String> {
         let mut store = Store {
@@ -543,27 +566,9 @@ impl Store {
         Ok(())
     }
 
-    /// One digest of the names and the contents of all files of the folder, each read now.
+    /// `tree_digest` of the folder.
     pub fn digest_tree(&self, folder: &str) -> Result<String, String> {
-        let mut found = Vec::new();
-        let mut waiting = vec![String::new()];
-        while let Some(part) = waiting.pop() {
-            for entry in list(&self.api, &format!("{folder}{part}"))? {
-                let name = format!("{part}/{}", entry.name);
-                if entry.attributes & IS_FOLDER != 0 {
-                    waiting.push(name);
-                } else {
-                    found.push(name);
-                }
-            }
-        }
-        found.sort();
-        let mut listing = String::new();
-        for name in found {
-            let digest = hex_digest(&self.api, &read(&format!("{folder}{name}"))?)?;
-            listing.push_str(&format!("{name} {digest}\n"));
-        }
-        hex_digest(&self.api, listing.as_bytes())
+        tree_digest(&self.api, folder)
     }
 
     /// Takes a copy of the file or folder, where a step wrote it in the stage, to where it is kept, and deletes it in the
