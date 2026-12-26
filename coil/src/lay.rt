@@ -187,6 +187,25 @@ fn fill(api: &Api, lines: &str, port: &str, programs: &str, to: &str) -> Result<
     store::write(&format!("{to}/toolchain.txt"), written.as_bytes())
 }
 
+/// Writes `authors.pack` alone into a toolchain that is laid out already. The pack is no part of the toolchain's key, so
+/// no proof and no state changes.
+#[unconfined]
+pub fn authors(port: &str, folder: &str) -> Result<bool, String> {
+    let port = port.replace('\\', "/");
+    let folder = folder.replace('\\', "/");
+    let folder = folder.trim_end_matches('/');
+    if !Path::new(&format!("{folder}/toolchain.txt")).exists() {
+        return Err(format!("{folder} is no toolchain: it has no toolchain.txt"));
+    }
+    if !Path::new(&format!("{port}/rattle/docs")).is_dir() {
+        return Err(format!("{port} is no checkout of the port: it has no rattle/docs"));
+    }
+    let pack = format!("{folder}/authors.pack");
+    pack_authors(&port, &pack)?;
+    println!("written: {pack}");
+    Ok(true)
+}
+
 #[unconfined]
 pub fn lay(lines: &str, port: &str, programs: &str, folder: &str) -> Result<bool, String> {
     let api = Api::open()?;

@@ -3,7 +3,6 @@
 
 use crate::tool::audit::{head, split, without_comment};
 use crate::tool::crates::{place, place_alone, rule_name};
-use crate::tool::dev;
 use crate::tool::files::{cut, fail, first_word, has_word, in_word, is_dir, name_of, pad, read, remove, sorted, write};
 use crate::tool::outcome::{below_of, lines_of, show, PART, RESTS_ON};
 use judge::answers;
@@ -312,14 +311,14 @@ fn tries(functions: &[Function]) -> Vec<(&Function, &[u8])> {
 
 /// Makes a copy of the crate for each lazy answer, and prints the script for the sandbox.
 #[unconfined]
-pub fn plan(folder: &str, workspace: &str, asked: &[&str]) {
+pub fn plan(folder: &str, workspace: &str, asked: &[&str]) -> Vec<(String, String, String)> {
     let rule = rule_name(folder);
     let group = format!("lazy-{}", name_of(folder));
     remove(&format!("{workspace}/{group}"));
     let functions = chosen(folder, asked);
     let tries = tries(&functions);
     if tries.is_empty() {
-        return;
+        return Vec::new();
     }
     let name = name_of(folder);
     place(workspace, folder, &format!("crates/{name}"));
@@ -345,7 +344,7 @@ pub fn plan(folder: &str, workspace: &str, asked: &[&str]) {
         }
         copies.push((format!("{number}"), package, format!("--only {}", function.name)));
     }
-    dev::jobs(name, &rule, &below_of(folder), &copies);
+    copies
 }
 
 /// What a line says about one lazy answer, from the part of the output that is about it.

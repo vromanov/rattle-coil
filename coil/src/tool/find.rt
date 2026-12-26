@@ -7,7 +7,6 @@
 //! whole search with the results that the folder of notes has, and names the copies that are missing.
 
 use crate::tool::crates::{closure, place, rule_name};
-use crate::tool::dev;
 use crate::tool::files::{fail, is_file, make_dir, name_of, read, remove, write};
 use crate::tool::library::{lemma_uses, library_statements, statements_of, Statement};
 use crate::tool::needless as search;
@@ -274,7 +273,7 @@ fn crate_lemmas(folder: &str, name: &str, own: bool, out: &mut Vec<Lemma>) {
 
 /// Every lemma that could go into the default tactic. Of those that two places state alike, the nearest stays.
 #[unconfined]
-fn lemmas(workspace: &str, name: &str, lab: &str, counted: &str) -> Vec<Lemma> {
+fn lemmas(workspace: &str, name: &str, counted: &str) -> Vec<Lemma> {
     let own = format!("{workspace}/crates/{name}");
     let mut out = Vec::new();
     for (folder, _) in closure(&own, &format!("crates/{name}")) {
@@ -498,14 +497,13 @@ fn copy_with(of: &search::Crate, target: &str, lib: &str) {
 /// Puts the crate into the workspace and lists it, as for a trial. The words are the goals that are asked for.
 #[unconfined]
 pub fn plan(folder: &str, workspace: &str, words: &[&str]) {
-    let rule = rule_name(folder);
+    rule_name(folder);
     let name = name_of(folder);
     place(workspace, folder, &format!("crates/{name}"));
     let group = format!("{workspace}/find-{name}");
     remove(&group);
     make_dir(&group);
     write(&format!("{group}/words"), &words.join("\n"));
-    dev::jobs(name, &rule, &below_of(folder), &[]);
 }
 
 /// A lemma that closes a goal, as its place among the candidates, or the smallest set that does.
@@ -517,12 +515,11 @@ struct Closed {
 /// Prints the names of the copies to try, or nothing once the report is written to `report` of the notes. `seconds`: how
 /// long the tries have taken.
 #[unconfined]
-pub fn probe(workspace: &str, name: &str, notes: &str, lab: &str, seconds: &str) {
+pub fn probe(workspace: &str, name: &str, notes: &str, seconds: u64) {
     let of = search::crate_at(&format!("{workspace}/crates/{name}"), name);
     let group = format!("{workspace}/find-{name}");
     let words = read(&format!("{group}/words"));
     let words: Vec<&str> = words.lines().collect();
-    let seconds = seconds.parse::<u64>().unwrap_or(0);
     let Some(plain) = search::heard(notes, "plain") else {
         fail("the trial of the crate as it is gave no output")
     };
@@ -555,7 +552,7 @@ pub fn probe(workspace: &str, name: &str, notes: &str, lab: &str, seconds: &str)
     if !is_file(&counted) {
         write(&counted, &lemma_uses());
     }
-    let mut all = lemmas(workspace, name, lab, &read(&counted));
+    let mut all = lemmas(workspace, name, &read(&counted));
     let text = lib_text(&of);
     let own = search::entries_of(&of.items);
     let (likely, sharing) = ranked(&all, &goals);

@@ -1,0 +1,158 @@
+//! `coil needless` and `coil find`: the tool names the copies to try from what the rounds before gave, until it has its
+//! report. Each round's copies are tried side by side, and what a trial printed and how long it took go into the notes
+//! that the tool reads. The copies lie in the state, so the project never changes. Nothing here is promised.
+
+use crate::store;
+use crate::tool::files::{full, is_dir, make_dir, read, remove, walk, write};
+use crate::tool::{find, needless, outcome};
+use crate::trial::{self, show};
+use crate::variants::{self, Variant};
+use plan::Kind;
+use std::time::Instant;
+
+/// Which of the two commands is run, with its words.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Search {
+    Needless,
+    Find,
+}
+
+impl Search {
+    fn name(self) -> &'static str {
+        match self {
+            Search::Needless => "needless",
+            Search::Find => "find",
+        }
+    }
+}
+
+/// The files of the copy that differ from those of the healthy library, by their path in its folder.
+#[unconfined]
+fn changed(copy: &str, healthy: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut found = Vec::new();
+    walk(copy, &mut found);
+    let mut files = Vec::new();
+    for file in found {
+        let inside = String::from(&file[copy.len() + 1..]);
+        let text = store::read(&file)?;
+        if store::read(&format!("{healthy}/{inside}")).map_or(true, |before| before != text) {
+            files.push((inside, text));
+        }
+    }
+    Ok(files)
+}
+
+/// The names of the copies that the tool asks for next, each with the words for its trial.
+#[unconfined]
+fn asked(notes: &str) -> Vec<(String, Vec<String>)> {
+    let file = format!("{notes}/ids");
+    if std::fs::metadata(&file).is_err() {
+        return Vec::new();
+    }
+    let lines = read(&file);
+    // Gone before the copies run, so that a list is run once. The tool's `remove` takes folders only.
+    if let Err(error) = std::fs::remove_file(&file) {
+        crate::tool::files::fail(&format!("can't remove {file}: {error}"));
+    }
+    lines.lines().filter_map(|line| {
+        let mut words = line.split_whitespace().map(String::from);
+        let id = words.next()?;
+        Some((id, words.collect()))
+    }).collect()
+}
+
+/// A part of the output, as the tool's `judge` reads it.
+#[unconfined]
+fn part(output: &mut String, name: &str, text: &str) {
+    output.push_str(&format!("{}{name}\n{text}\n{}end {name}\n", outcome::PART, outcome::PART));
+}
+
+/// The command for the library in this folder. The answer is whether all is as wanted.
+#[unconfined]
+pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, String> {
+    let kind = which.name();
+    let folder = full(folder);
+    let words: Vec<&str> = words.iter().map(|word| word.as_str()).collect();
+    let mut opened = trial::open(&folder, kind, false)?;
+    let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
+    let Some(step) = step else {
+        return Err(String::from("the plan has no step of a trial"));
+    };
+    opened.run.needs_cache = true;
+    let (passes, printed) = match trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names) {
+        Ok(done) => done,
+        Err(problem) => {
+            opened.close()?;
+            return Err(problem);
+        }
+    };
+    if which == Search::Needless && !passes {
+        show(&printed, false);
+        opened.close()?;
+        return Err(String::from("no report. The crate has to pass its trial before its proofs can be judged"));
+    }
+    let name = opened.name.clone();
+    let work = format!("{}/tool/{kind}", opened.run.state);
+    let notes = format!("{work}/notes");
+    if is_dir(&work) {
+        remove(&work);
+    }
+    make_dir(&notes);
+    match which {
+        Search::Needless => needless::plan(&folder, &work, &words),
+        Search::Find => {
+            find::plan(&folder, &work, &words);
+            write(&format!("{notes}/plain.out"), &printed);
+        }
+    }
+    let began = Instant::now();
+    loop {
+        match which {
+            Search::Needless => needless::probe(&work, &name, &notes),
+            Search::Find => find::probe(&work, &name, &notes, began.elapsed().as_secs()),
+        }
+        let ids = asked(&notes);
+        if ids.is_empty() {
+            break;
+        }
+        let mut copies = Vec::new();
+        for (id, words) in &ids {
+            let files = changed(&format!("{work}/{kind}-{name}/{id}"), &format!("{work}/crates/{name}"))?;
+            copies.push(Variant { label: id.clone(), files, words: words.clone() });
+        }
+        let said = match variants::tried(&mut opened.run, &name, step, &copies, "copies") {
+            Ok(said) => said,
+            Err(problem) => {
+                opened.close()?;
+                return Err(problem);
+            }
+        };
+        for ((id, _), printed) in ids.iter().zip(said) {
+            if let Some(why) = printed.no_answer {
+                opened.close()?;
+                return Err(format!("no answer for a copy: {why}. Run it again"));
+            }
+            write(&format!("{notes}/{id}.out"), &printed.said);
+            write(&format!("{notes}/{id}.time"), &format!("{}\n", printed.millis));
+        }
+    }
+    let mut output = String::new();
+    let report = format!("{notes}/report");
+    if std::fs::metadata(&report).is_ok() {
+        part(&mut output, "report", &read(&report));
+    }
+    let mut kept = Vec::new();
+    walk(&notes, &mut kept);
+    kept.sort();
+    for file in kept.iter().filter(|file| file.ends_with(".new")) {
+        let inside = file[notes.len() + 1..].trim_end_matches(".new").replace('%', "/");
+        part(&mut output, &format!("file {inside}"), &read(file));
+    }
+    let all = format!("{notes}/output");
+    write(&all, &output);
+    opened.close()?;
+    Ok(match which {
+        Search::Needless => needless::judge(&folder, &all, &words),
+        Search::Find => find::judge(&all),
+    })
+}

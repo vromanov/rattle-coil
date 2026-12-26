@@ -12,7 +12,6 @@
 //! call.
 
 use crate::tool::crates::{depended_on, place, rule_name};
-use crate::tool::dev;
 use crate::tool::files::{copy, fail, folder_of, is_dir, is_file, make_dir, name_of, pad, pad_left, read, remove, sorted, write};
 use crate::tool::outcome::{below_of, lines_of, show, PART};
 use judge::needless as decide;
@@ -764,14 +763,13 @@ pub fn plan(folder: &str, workspace: &str, words: &[&str]) {
             word => fail(&format!("needless takes --lemmas and --write FOLDER, not `{word}`")),
         }
     }
-    let rule = rule_name(folder);
+    rule_name(folder);
     let name = name_of(folder);
     place(workspace, folder, &format!("crates/{name}"));
     let group = format!("{workspace}/needless-{name}");
     remove(&group);
     make_dir(&group);
     write(&format!("{group}/words"), &words.join("\n"));
-    dev::jobs(name, &rule, &below_of(folder), &[]);
 }
 
 /// Makes the copies to try next and prints their names, or nothing once the report is written to `report` of the notes.
@@ -837,9 +835,7 @@ pub fn round(notes: &str, ids: &[String]) {
     let counted = format!("{notes}/rounds");
     let before = if is_file(&counted) { read(&counted) } else { String::new() };
     write(&counted, &format!("{before}{}\n", ids.len()));
-    for id in ids {
-        println!("{id}");
-    }
+    write(&format!("{notes}/ids"), &ids.join("\n"));
 }
 
 #[unconfined]

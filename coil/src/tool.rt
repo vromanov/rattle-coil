@@ -3,7 +3,6 @@
 pub mod audit;
 pub mod calls;
 pub mod crates;
-pub mod dev;
 pub mod files;
 pub mod find;
 pub mod lazy;

@@ -1,7 +1,6 @@
 //! What the sandbox has to run for each command, and what its output means.
 
 use crate::tool::crates::{bugs, closure, place, place_alone, place_broken, rule_name, Bug};
-use crate::tool::dev;
 use crate::tool::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
 use judge::answers::{self, Found};
 use judge::growth::{self, Growth, Taken};
@@ -52,25 +51,6 @@ print_part() {
 }
 "#;
 
-/// Puts the crate into the workspace and prints the script for the sandbox.
-#[unconfined]
-pub fn plan(action: &str, folder: &str, workspace: &str) {
-    let rule = rule_name(folder);
-    let name = name_of(folder);
-    let package = format!("crates/{name}");
-    place(workspace, folder, &package);
-    match action {
-        "trial" => dev::jobs(name, &rule, &below_of(folder), &[]),
-        "build" => build_script(folder, &package),
-        "run" => println!("b run //{package}:{rule}\necho \"{PART}ended $?\""),
-        "extremes" => {
-            println!("b build //{package}:{rule} || exit 1\nbinary=bazel-bin/{package}/{rule}");
-            say(EXTREMES);
-        }
-        _ => fail(&format!("no plan for {action}")),
-    }
-}
-
 /// The bugs that were asked for by name, or all, and how many the crate has.
 #[unconfined]
 fn chosen(folder: &str, asked: &[&str]) -> (Vec<Bug>, usize) {
@@ -89,34 +69,6 @@ fn chosen(folder: &str, asked: &[&str]) -> (Vec<Bug>, usize) {
 #[unconfined]
 pub fn below_of(folder: &str) -> Vec<String> {
     closure(folder, &format!("crates/{}", name_of(folder))).into_iter().skip(1).map(|(_, package)| package).collect()
-}
-
-/// Puts the crate into the workspace, and a broken copy for each bug that was asked for, and lists them.
-#[unconfined]
-pub fn plan_bugs(folder: &str, workspace: &str, asked: &[&str]) {
-    let rule = rule_name(folder);
-    let name = name_of(folder);
-    let group = format!("bugs-{name}");
-    let (known, _) = chosen(folder, asked);
-    remove(&format!("{workspace}/{group}"));
-    place(workspace, folder, &format!("crates/{name}"));
-    // All that can't be put in are named at once, before any copy is made.
-    let found: Vec<Found> = known.iter().map(|bug| {
-        let file = read(&format!("{workspace}/crates/{name}/{}", bug.file));
-        let places = text::places(file.as_bytes(), bug.old.as_bytes());
-        Found { name: bug.name.as_bytes().to_vec(), file: bug.file.as_bytes().to_vec(), places }
-    }).collect();
-    let wrong = answers::misplaced(&found);
-    if !wrong.is_empty() {
-        fail(&format!("bugs.toml has bugs that can't be put in:\n{}", String::from_utf8_lossy(&wrong).trim_end()));
-    }
-    let mut copies = Vec::new();
-    for bug in &known {
-        let package = format!("{group}/{}", bug.name);
-        place_broken(workspace, folder, &package, bug);
-        copies.push((bug.name.clone(), package, String::new()));
-    }
-    dev::jobs(name, &rule, &below_of(folder), &copies);
 }
 
 /// Builds, and then marks what the verdict takes as given: the lines of the file of axioms that a program's verdict

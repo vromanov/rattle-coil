@@ -57,7 +57,7 @@ fn named(file: &str) -> String {
 fn authors() -> Vec<(String, String)> {
     let pack = format!("{}/authors.pack", toolchain());
     if !is_file(&pack) {
-        fail(&format!("there is no {pack}: the toolchain was laid out without the authors' tests and documents"))
+        fail(&format!("there is no {pack}: the toolchain was laid out without the authors' tests and documents. Run `coil authors PORT {}`, where PORT is the checkout of the port", toolchain()))
     }
     let text = read(&pack);
     let mut parts = text.split('\0');

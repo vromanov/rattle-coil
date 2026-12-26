@@ -1,0 +1,134 @@
+//! Trials of changed copies of one library, several at once: what `bugs`, `needless`, `find` and `lazy` share. A copy is
+//! the healthy library's files with some of them replaced. It goes into the stage of a worker, with the healthy
+//! library's cache of AnTT, so only its own trial runs, and neither the project nor what the state keeps of the healthy
+//! library changes. Nothing here is promised.
+
+use crate::sandbox::Running;
+use crate::store;
+use crate::trial::{self, Run, conclude, no_answer, said_in, texts};
+use plan::Step;
+use std::time::Instant;
+
+/// How many copies are checked at once. Each takes about 1.5 GB, and all together have this much.
+const WORKERS: usize = 4;
+const MEMORY_BYTES: u64 = 16 << 30;
+
+/// A copy of the library that is tried.
+pub struct Variant {
+    /// As the times name it.
+    pub label: String,
+    /// The files that differ, by their path in the library's folder, such as `src/lib.rt`.
+    pub files: Vec<(String, Vec<u8>)>,
+    /// What its trial gets behind the words of the healthy one, such as `--only` and a name.
+    pub words: Vec<String>,
+}
+
+/// What a copy's trial printed, and why that is no answer, if it isn't one.
+pub struct Printed {
+    pub said: String,
+    pub no_answer: Option<String>,
+    pub millis: u64,
+}
+
+/// A copy that runs: which, in which worker's stage, and since when.
+struct Trying {
+    running: Running,
+    variant: usize,
+    worker: usize,
+    since: Instant,
+}
+
+/// Runs each copy's trial. It gives what each printed, in the order of the copies. `step` is the step of the healthy
+/// library's trial, which has run. `what` names the copies on the line of progress.
+#[unconfined]
+pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what: &str)
+    -> Result<Vec<Printed>, String> {
+    let outputs = texts(&step.outputs);
+    let [theorem, cache] = outputs.as_slice() else {
+        return Err(String::from("a trial's step has no output and cache"));
+    };
+    run.open_stage(crate::kind_name(&step.kind))?;
+    let healthy = format!("{}/{cache}", run.store.stage);
+    // Each copy runs a trial.
+    run.give_pack(true)?;
+    // The copies' caches have second names of its files: what they hold has to be the same after all of them.
+    let before = run.store.digest_tree(&healthy)?;
+    let mut made = store::Twinned { linked: 0, copied: 0, bytes: 0 };
+    let Some(sandbox) = &run.sandbox else {
+        return Err(String::from("there is no sandbox"));
+    };
+    let job = sandbox.shared_job(MEMORY_BYTES)?;
+    let mut said: Vec<Printed> =
+        variants.iter().map(|_| Printed { said: String::new(), no_answer: None, millis: 0 }).collect();
+    let mut idle: Vec<usize> = (0..WORKERS).rev().collect();
+    let mut trying: Vec<Trying> = Vec::new();
+    let mut next = 0;
+    let mut done = 0;
+    while next < variants.len() || !trying.is_empty() {
+        while next < variants.len() {
+            let Some(worker) = idle.pop() else {
+                break;
+            };
+            let variant = &variants[next];
+            let since = Instant::now();
+            run.open_stage(&format!("bug{worker}"))?;
+            run.grant_toolchain(step)?;
+            run.store.stage_inputs(&texts(&step.inputs), Some(cache))?;
+            let stage = run.store.stage.clone();
+            // Each copy starts from the healthy library's cache, so that it says what it would say alone.
+            if run.store.exists(&healthy) {
+                run.store.twin_folder(&healthy, &format!("{stage}/{cache}"), &mut made)?;
+            }
+            // The copy in the stage is this run's own: the changed files go into it, and into nothing else.
+            for (file, text) in &variant.files {
+                store::write(&format!("{stage}/crates/{name}/{file}"), text)?;
+            }
+            let (program, mut words) = run.command(step, name)?;
+            words.extend(variant.words.iter().cloned());
+            let log = run.log(&format!("bug{worker}"));
+            let Some(sandbox) = &run.sandbox else {
+                return Err(String::from("there is no sandbox"));
+            };
+            let running = sandbox.begin(&program, &words, &stage, &format!("{stage}/tmp"), &log, job)?;
+            trying.push(Trying { running, variant: next, worker, since });
+            next += 1;
+        }
+        let Some(sandbox) = &run.sandbox else {
+            return Err(String::from("there is no sandbox"));
+        };
+        let waited: Vec<&Running> = trying.iter().map(|one| &one.running).collect();
+        let at = sandbox.wait_any(&waited)?;
+        let one = trying.remove(at);
+        let (code, busy) = sandbox.finish(one.running)?;
+        let mut printed = said_in(&run.log(&format!("bug{}", one.worker)))?;
+        let has_theorem = run.store.exists(&format!("{}/bug{}/{theorem}", trial::parent(&run.store.stage), one.worker));
+        let lost = no_answer(&printed, code);
+        conclude(&mut printed, code, has_theorem, name);
+        let took = one.since.elapsed();
+        run.clock.say(&format!(
+            "  the copy {}: {:.2} s, {busy:.2} s on a processor, ended with {code}",
+            variants[one.variant].label, took.as_secs_f64()
+        ));
+        said[one.variant] = Printed { said: printed, no_answer: lost, millis: took.as_millis() as u64 };
+        idle.push(one.worker);
+        done += 1;
+        eprint!("\rcoil: {done} of {} {what}", variants.len());
+    }
+    eprintln!();
+    let megabytes = made.bytes as f64 / 1e6;
+    run.clock.say(&format!(
+        "  the caches of the copies: {} second names, {} files copied, {megabytes:.0} MB", made.linked, made.copied
+    ));
+    if run.store.digest_tree(&healthy)? != before {
+        run.store.remove(&healthy)?;
+        return Err(String::from("a copy changed the healthy library's cache of AnTT: there is no answer. Run it again"));
+    }
+    // The copies of the cache are of no use to another run, and a large library's takes 100 MB.
+    for worker in 0..WORKERS {
+        run.store.remove(&format!("{}/bug{worker}/{cache}", trial::parent(&run.store.stage)))?;
+    }
+    if let Some(sandbox) = &run.sandbox {
+        run.clock.say(&format!("  the copies had {:.1} GB at most", sandbox.peak(job) as f64 / 1e9));
+    }
+    Ok(said)
+}

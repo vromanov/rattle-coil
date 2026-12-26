@@ -19,9 +19,12 @@ coil promises FOLDER                            # which functions lack a promise
 coil look WORD...                               # what a function promises, and lemmas with the word
 coil show FILE:FROM-TO...                       # lines of a file that `look` or a document named
 coil docs [NAME...]                             # the documents about the language
+coil needless FOLDER [--lemmas] [--write FOLDER] # hand proofs and lemmas that Rattle does not need
+coil find FOLDER [GOAL...]                      # a library lemma or a ready set that closes an open goal
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
 coil build FOLDER [--full] [--again]            # the verdict of a library or a program, as `check build` says it
 coil prepare [--full]                           # proves what all projects share, after a toolchain was laid out
+coil authors PORT TOOLCHAIN                     # writes `authors.pack` alone into a toolchain
 coil bugs FOLDER [NAME...] [--full] [--again]   # which bugs of `bugs.toml` a trial refuses, as `check bugs` says
 coil all FOLDER... [--full] [--again]           # build and bugs of each library, one summary
 coil plan TOOLCHAIN PREFIX THREADS FOLDER...    # the steps that `check build` needs, printed
@@ -47,7 +50,10 @@ healthy cache's digest is taken before and after all bugs: if it changed, the ca
 
 `coil look` also searches the libraries of the current folder, or those beside the crate that it is, and those that
 `crates.paths` there lists. `docs` and `show` read `authors.pack` of the toolchain, which `coil lay` writes: documents,
-tests and examples in one file. It lies outside `external`, so it changes the key of no proof.
+tests and examples in one file. It lies outside `external`, so it changes the key of no proof. `coil authors` adds or renews it in a toolchain that is laid out.
+
+`needless` and `find` try copies of the library, four at once, as `bugs` does. The project never changes.
+`needless --write FOLDER` writes the files without the needless proofs into that folder.
 
 | Name | Meaning |
 |---|---|
