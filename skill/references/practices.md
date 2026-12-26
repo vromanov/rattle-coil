@@ -150,8 +150,8 @@ Measured against the same program in Rust with `-O3` and AVX2 on one desktop com
 - **Run the worst inputs for real, with `coil extremes CRATE`.** Proofs say nothing about the stack or the seconds.
   The crate is a `rattle_binary`. Without arguments it prints one line for each case, with how its time and its
   memory may grow: `tile:zeros nlog 0`. Time is `1`, `log`, `n` or `nlog`, memory is `0`, `1` or `n`. With `CASE N` it builds that
-  input and calls `probe::measure`. Copy `probe.rt` from the example, `crates/extremes` of the disk map.
-  - A Windows program of ours has about 63 MiB of stack: its start takes 64 MiB, and the 1 MB in the `.exe` header isn't used.
+  input and calls `probe::measure` of `measure` in rattle-base. An example is `crates/extremes` of the disk map.
+  - A Windows program built by `coil` has about 63 MiB of stack: its start takes 64 MiB, and the 1 MB in the `.exe` header isn't used.
     `extremes` tries each case with 1 MB, in a copy of the program that it patches, and says so. With 63 MiB a recursion of 100,000
     levels with 256-byte frames passes, and it fails only later, on larger data or on a thread, which has 2 MiB. Each case is a
     process of its own.
