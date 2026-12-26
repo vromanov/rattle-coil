@@ -76,6 +76,9 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   promise there is: no clause and no proof. It works for a next step, for a count that the caller has to add, and for what Windows lends: a handle that is not given back, an early `return` and `mem::forget` then don't compile,
   also in a crate with `#![dialect(Rust)]`. The compiler checks this, so it needs no proof.
 - **`limited_to` can name the calls of Linux only**, such as `call_on "write" 2`. The Windows port has one call for all functions.
+- **Say "nothing changed" about the whole value.** A part that asks for no new picture promises `self.new ≡ self.old`, not only that it looks the same.
+  Then a program made of parts can promise the same about itself.
+- **Give a method of an `impl Trait` its own `spec ... no_effects`.** It may stand there though the trait has none. Without it a `view` that allocates passes.
 - **Prove how the program uses the system.** A trait with contracts, as `Folders` in `rattle/scan` of the disk map: the proof then holds for
   every answer of the disk. Or declare the system's function in an `unsafe extern "C"` block with a contract, as `rattle/listing` of the disk map
   does. The verdict takes it as an axiom and prints it. One false axiom makes the whole verdict worthless,
