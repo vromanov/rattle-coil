@@ -123,8 +123,10 @@ check("the state works after that", not said, said)
 elsewhere = scratch / "elsewhere"
 for name in ("steps", "buffer", "words"):
     shutil.copytree(project / name, elsewhere / name)
+# It takes what the toolchain itself has proved: from nothing, that would be the standard library's ten minutes.
 beside = subprocess.Popen(
-    [str(coil), "build", str(elsewhere / "words"), "--again"], env=environment, stdout=subprocess.PIPE,
+    [str(coil), "build", str(elsewhere / "words"), "--again"],
+    env={name: value for name, value in environment.items() if name != "COIL_SHARED"}, stdout=subprocess.PIPE,
     stderr=subprocess.STDOUT, text=True, errors="replace",
 )
 count = 0
