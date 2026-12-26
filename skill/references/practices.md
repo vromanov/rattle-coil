@@ -168,6 +168,8 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
 - **Keep the element of a long list small.** A second number for each node grew it from 32 to 40 bytes, and the peak of a scan from 111 to 142 MB, because
   a growing list holds the old and the new blocks at once. A list of its own beside the nodes gave 111 MB again.
   Fill the second list after the first, not in turns: it gets the blocks that the first one left, 3 MB less here.
+  In a Windows program a list that grew from nothing beside large ones left 9 MB of holes in the heap. Room for 1 MB or more at once removed them.
+- **Measure memory in 7 or more runs, in turns with the old program.** One run of the disk map swings by 10 MB, more than most changes.
 - **Let the caller own the buffers.** A function that takes `&mut [T]` and has `no_effects` cannot allocate.
   Allocate at the start, and reuse.
 - **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `check run`.
