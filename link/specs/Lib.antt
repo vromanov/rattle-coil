@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-  Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, not, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌
+  Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌
 from native.List use get_elem?
 from Rattle.link.types use Unit
 
@@ -103,15 +103,25 @@ abbrev pub dll_words : List (List ℕ) → List (List ℕ)
 dll_words [] = []
 dll_words (name ∷ rest) = dll ∷ name ∷ dll_words rest
 
-abbrev pub head : List ℕ → List ℕ → List ℕ → List ℕ → List (List ℕ)
-head compiler name output libraries =
-  [ compiler, build, unproved, o3, target, windows, crate_name, name, output_word, output, libraries_word, libraries ]
+abbrev pub head : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List (List ℕ)
+head compiler system name output libraries =
+  [ compiler, build, unproved, o3, target, system, crate_name, name, output_word, output, libraries_word, libraries ]
+
+-- A crate of the kit, or one that names a DLL.
+abbrev pub needs : Option Unit → Bool
+needs None = false
+needs (Some u) = u.kit || ltb 0 (length u.dlls)
+
+-- The first of the order that needs Windows.
+abbrev pub needy : List Unit → List ℕ → Option ℕ
+needy units [] = None
+needy units (n ∷ rest) = cond (needs (get_elem? units n)) (Some n) (needy units rest)
 
 abbrev pub name_of : Option Unit → List ℕ
 name_of None = []
 name_of (Some u) = u.name
 
-abbrev pub command : List Unit → ℕ → List ℕ → List ℕ → List ℕ → List (List ℕ)
-command units program compiler output o =
-  head compiler (name_of (get_elem? units program)) output (drop 1 (listed units program o))
+abbrev pub command : List Unit → ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List (List ℕ)
+command units program compiler output system o =
+  head compiler system (name_of (get_elem? units program)) output (drop 1 (listed units program o))
     ++ standard_words units o ++ dll_words (gathered units o []) ++ own_words units o

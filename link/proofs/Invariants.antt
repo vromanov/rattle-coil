@@ -4,9 +4,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.link.crate.given use
   add-given, same-given, deps_of-given, library_list-given, add_standard-given, holds-given, add_new-given,
-  dlls_of-given, add_dlls-given, own_word-given, add_own-given
+  dlls_of-given, add_dlls-given, own_word-given, add_own-given, needy-given
 from Rattle.link.specs use
-  equal, deps, listed, standard_words, among, added, gathered, dll_words, dep_names, named, own_words
+  equal, deps, listed, standard_words, among, added, gathered, dll_words, dep_names, named, own_words, needy as first_needy
 from RattleGenerated.Prelude use [], ◌≡◌, ◌++◌, ◌∷◌, ◌⊎◌
 from native.List use drop, length
 
@@ -77,4 +77,9 @@ add_own = record {
   loop-number = λ now.
     now.words.old ++ own_words now.units.now now.number-iterator
       ≡ now.args.words.old ++ own_words now.units.now now.order.now;
+}
+
+abbrev pub needy {𝓁} : needy-given {𝓁, _}
+needy = record {
+  loop-number = λ now. first_needy now.units.now now.number-iterator ≡ first_needy now.units.now now.order.now;
 }
