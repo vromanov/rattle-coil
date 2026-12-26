@@ -15,6 +15,8 @@ pub struct Rule {
     pub const_eval: bool,
     pub sliced: bool,
     pub uses_core: bool,
+    /// Only a program says `proved = False`: it is compiled, and nothing of it is checked.
+    pub proved: bool,
 }
 
 /// A value of an attribute.
@@ -164,9 +166,11 @@ pub fn rule(build: &str) -> Result<Rule, String> {
     };
     let mut rule = Rule {
         program, name: String::new(), deps: Vec::new(), depth: String::new(), unproved: Vec::new(),
-        const_eval: false, sliced: false, uses_core: true,
+        const_eval: false, sliced: false, uses_core: true, proved: true,
     };
     let found = attributes(&tokens, at).map_err(|problem| format!("{build}: {problem}"))?;
+    // How to compile a program that isn't proved. A proved one gets its code from its verdict, which these would change.
+    let is_unproved = program && matches!(found.get("proved"), Some(Value::Flag(false)));
     for (key, given) in found {
         match (key.as_str(), given) {
             ("name", Value::Text(name)) => rule.name = name,
@@ -178,6 +182,8 @@ pub fn rule(build: &str) -> Result<Rule, String> {
             ("uses_core", Value::Flag(flag)) => rule.uses_core = flag,
             // These change no step of a proof.
             ("visibility" | "large", _) => {}
+            ("proved", Value::Flag(flag)) if program => rule.proved = flag,
+            ("o3" | "whole_program", Value::Flag(_)) if is_unproved => {}
             // The foreign libraries that a library's `extern` blocks name. No step of its proof takes them.
             // A program with them gets another verdict, which `coil` doesn't know.
             ("cc_deps", Value::List(_)) if !program => {}

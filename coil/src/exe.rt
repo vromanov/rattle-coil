@@ -416,9 +416,19 @@ fn split(target: &str) -> (&str, Option<&str>) {
 /// Builds the program of the crate into `file`. The answer is whether the compiler made it.
 #[unconfined]
 pub fn exe(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
+    let started = Instant::now();
+    let made = compiled(target, file, words)?;
+    if made {
+        println!("{file}: built in {:.2} s", started.elapsed().as_secs_f64());
+    }
+    Ok(made)
+}
+
+/// `exe` without its last line.
+#[unconfined]
+pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
     let asked = asked(words)?;
     let system = asked.system;
-    let started = Instant::now();
     let api = Api::open()?;
     let (folder, program) = split(target);
     let (project_folder, name) = library_folder(&api, folder)?;
@@ -447,9 +457,6 @@ pub fn exe(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
         Ok(built.is_some())
     });
     close(&api, held);
-    if made == Ok(true) {
-        println!("{file}: built in {:.2} s", started.elapsed().as_secs_f64());
-    }
     made
 }
 
