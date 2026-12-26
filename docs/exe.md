@@ -25,6 +25,17 @@ A dependency is `//crates/NAME` (beside the crate that names it, or through `cra
 `@kit//windows`. Only DLL names
 are written: the compiler reads each DLL's functions from Windows' own file.
 
+## A program that calls foreign code
+
+A `rattle_binary` with `cc_deps` calls C code instead of Windows: its stand-in. `coil` compiles the `srcs` of those
+`cc_library` rules into `NAME.standin.dll`, puts it beside `FILE`, and makes it the program's only DLL, so an `extern`
+item that the stand-in lacks stops the build. It needs GCC for Windows: its path is in `COIL_GCC`, or in the first line
+of `gcc.txt` in Coil's home, or `gcc.exe` is on `PATH`.
+
+`coil build` of such a program builds it and runs it, and says `verdict: none: built and tried, foreign code` if it ends
+with 0. That is no verdict: `coil` has none for foreign code yet. `coil all` counts these apart. A Rattle program ends
+without telling its DLLs, so a stand-in's `atexit` never runs: the program has to call the stand-in's last check itself.
+
 ## The target
 
 A program is made for Windows unless `--target x86_64-linux` is given. A crate that needs Windows, one of the port's kit

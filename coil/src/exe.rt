@@ -17,6 +17,7 @@
 //! ```
 
 use crate::crates::Known;
+use crate::foreign;
 use crate::project;
 use crate::rules::{self, Value};
 use crate::sandbox::Sandbox;
@@ -87,6 +88,8 @@ struct Declared {
     deps: Vec<String>,
     core: bool,
     root: Option<String>,
+    /// The C sources of its stand-in, as paths.
+    sources: Vec<String>,
 }
 
 /// What a crate's `WINDOWS.bazel` says.
@@ -108,6 +111,9 @@ struct Crate {
     written: String,
     deps: Vec<Place>,
     dlls: Vec<String>,
+    /// The C sources of a program's stand-in, and the DLL once it is made.
+    sources: Vec<String>,
+    standin: Option<String>,
 }
 
 #[unconfined]
@@ -123,7 +129,9 @@ fn windows_rules(folder: &str) -> Result<Windows, String> {
         return Ok(found);
     }
     for (function, attributes) in rules::calls(&file)? {
-        let mut declared = Declared { program: function == "rattle_binary", name: String::new(), deps: Vec::new(), core: true, root: None };
+        let mut declared = Declared {
+            program: function == "rattle_binary", name: String::new(), deps: Vec::new(), core: true, root: None, sources: Vec::new(),
+        };
         let mut names = Vec::new();
         for (key, value) in attributes {
             match (function.as_str(), key.as_str(), value) {
@@ -152,7 +160,8 @@ fn build_rules(folder: &str) -> Result<Option<Declared>, String> {
         return Ok(None);
     }
     let rule = rules::rule(&file)?;
-    Ok(Some(Declared { program: rule.program, name: rule.name, deps: rule.deps, core: rule.uses_core, root: None }))
+    let sources = rules::c_sources(&file, &rule.foreign)?.iter().map(|source| format!("{folder}/{source}")).collect();
+    Ok(Some(Declared { program: rule.program, name: rule.name, deps: rule.deps, core: rule.uses_core, root: None, sources }))
 }
 
 #[unconfined]
@@ -230,7 +239,7 @@ fn read_crate(folders: &Folders, found: &Known, place: &Place, program: Option<O
         && root.ends_with(".rs")
         && unmarked(&store::read(&format!("{folder}/{root}"))?).is_some();
     let written = if is_marked { plain_name(&root) } else { root.clone() };
-    Ok(Crate { place: place.clone(), name: rule.name, folder, root, written, deps, dlls: windows.dlls })
+    Ok(Crate { place: place.clone(), name: rule.name, folder, root, written, deps, dlls: windows.dlls, sources: rule.sources, standin: None })
 }
 
 /// The program and every crate below it, the program first.
@@ -382,6 +391,10 @@ fn fill(api: &Api, stage: &str, project: &str, built: &str, crates: &[Crate], as
             return Err(format!("{}/{} is named as a root and isn't there", one.folder, one.root));
         }
     }
+    // With a stand-in the program calls no DLL of Windows through its `extern` blocks.
+    if let Some(standin) = crates.iter().find_map(|one| one.standin.as_deref()) {
+        return copy(standin, &format!("{stage}/dll/{}", file_name(standin)));
+    }
     let system = variable("SystemRoot").unwrap_or_else(|| String::from("C:/Windows"));
     for dll in crates.iter().flat_map(|one| &one.dlls) {
         if dll.contains(['/', '\\', ':']) {
@@ -392,14 +405,24 @@ fn fill(api: &Api, stage: &str, project: &str, built: &str, crates: &[Crate], as
     Ok(())
 }
 
-/// The crates as `link` takes them.
+/// The part of the path after its last `/`.
+fn file_name(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
+}
+
+/// The crates as `link` takes them. A program with a stand-in has it as its only DLL, so that an `extern` item that the
+/// stand-in lacks stops the build instead of reaching Windows.
 #[unconfined]
 fn units(crates: &[Crate], project: &str) -> Vec<Unit> {
+    let standin = crates.iter().find_map(|one| one.standin.as_deref()).map(file_name);
     crates.iter().map(|one| Unit {
         name: one.name.as_bytes().to_vec(),
         root: root_in_stage(one, project).into_bytes(),
         deps: one.deps.iter().filter_map(|dep| crates.iter().position(|other| other.place == *dep)).collect(),
-        dlls: one.dlls.iter().map(|dll| format!("dll/{dll}").into_bytes()).collect(),
+        dlls: match standin {
+            None => one.dlls.iter().map(|dll| format!("dll/{dll}").into_bytes()).collect(),
+            Some(name) => one.standin.iter().map(|_| format!("dll/{name}").into_bytes()).collect(),
+        },
         standard: matches!(one.place, Place::Standard(_)),
         kit: matches!(one.place, Place::Kit(_)),
     }).collect()
@@ -441,15 +464,24 @@ pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, Stri
         kit: variable("COIL_KIT").unwrap_or_else(|| format!("{toolchain_folder}/kit")),
         is_plain: asked.is_plain,
     };
-    let crates = read_all(&api, &folders, &name, program)?;
+    let mut crates = read_all(&api, &folders, &name, program)?;
     let ending = if system == SYSTEMS[0] { ".exe" } else { "" };
     let output = format!("out/{}{ending}", crates[0].name);
 
     let state = format!("{}/exe/{}", trial::home(), &hex_digest(&api, project_folder.as_bytes())?[..16]);
     std::fs::create_dir_all(&state).map_err(|error| format!("{state} can't be made: {error}"))?;
     let held = wait_lock(&api, &format!("{state}/lock"), "another run builds a program of this project: waiting for it")?;
-    let made = compile(&state, &toolchain_folder, &toolchain.rattle, project, &crates, &output, &asked).and_then(|built| {
+    let made = stand_in(&api, &state, system, &mut crates).and_then(|()| {
+        compile(&state, &toolchain_folder, &toolchain.rattle, project, &crates, &output, &asked)
+    }).and_then(|built| {
         if let Some(built) = &built {
+            // The program finds its stand-in beside itself.
+            if let Some(standin) = crates.iter().find_map(|one| one.standin.as_deref()) {
+                let beside = file.replace('\\', "/");
+                let beside = beside.rsplit_once('/').map_or(".", |(folder, _)| folder);
+                std::fs::copy(standin, format!("{beside}/{}", file_name(standin)))
+                    .map_err(|error| format!("{standin} can't be copied beside {file}: {error}"))?;
+            }
             std::fs::copy(built, file).map_err(|error| {
                 format!("{file} can't be written: {error}. If the program runs, close it, or name another file")
             })?;
@@ -458,6 +490,18 @@ pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, Stri
     });
     close(&api, held);
     made
+}
+
+/// Makes the stand-in of a program that calls foreign code, if it has one.
+#[unconfined]
+fn stand_in(api: &Api, state: &str, system: &str, crates: &mut [Crate]) -> Result<(), String> {
+    let Some(program) = crates.first_mut().filter(|one| !one.sources.is_empty()) else { return Ok(()) };
+    if system != SYSTEMS[0] {
+        return Err(format!("the program can't be built for {system}: its foreign code is made for Windows"));
+    }
+    let name = format!("{}.standin.dll", program.name);
+    program.standin = Some(foreign::dll(api, &program.sources, &format!("{state}/standin-{}", program.name), &name)?);
+    Ok(())
 }
 
 /// Runs the compiler in the stage of this program, and gives the program that it made, or `None` if it refused.

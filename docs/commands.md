@@ -34,6 +34,8 @@ words of `check build`. It ends with 0 if it says so, with 1 if a step refuses, 
 A program whose rule says `proved = False` is only compiled, for Windows: `coil build` says `verdict: nothing is
 proved` and ends with 1, and `coil all` counts it apart, not as a fault. `coil trial` refuses it.
 
+A program that calls foreign code is built with its C stand-in and run, with no verdict: see [exe.md](exe.md).
+
 `coil bugs` ends with 0 if each bug is refused. It checks the healthy library first, and stops if that doesn't pass.
 Each bug goes into a copy of the library in a stage of its own, with the healthy library's cache of AnTT, so only the
 library's trial runs again. Four run at once, on eight processors and with 16 GB together. Neither the project nor what

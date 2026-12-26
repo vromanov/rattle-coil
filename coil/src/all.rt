@@ -40,7 +40,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let libraries = named(&api, words)?;
     let program = program_path(&api)?.replace('\\', "/");
     let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
-    let (mut tallies, mut nothing, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new());
+    let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
     for (folder, name) in &libraries {
         let has_bugs = Path::new(&format!("{folder}/bugs.toml")).is_file();
         for (number, action) in ["build", "bugs"].into_iter().enumerate() {
@@ -67,6 +67,10 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
                 println!("{action} {name}: proves nothing, by its own rule{known}");
                 nothing.push(name.clone());
                 continue;
+            } else if said.lines().any(|line| line == answers::ONLY_TRIED) {
+                println!("{action} {name}: built and tried, no verdict: foreign code");
+                tried.push(name.clone());
+                continue;
             } else {
                 println!("{action} {name}: NOT as wanted");
                 failed.push((format!("{action}-{name}"), said.clone()));
@@ -83,6 +87,9 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     }
     if !nothing.is_empty() {
         println!("they compile, and prove nothing by their own rule: {}", nothing.join(" "));
+    }
+    if !tried.is_empty() {
+        println!("built and tried, no verdict, for their foreign code: {}", tried.join(" "));
     }
     for (name, said) in &failed {
         println!("\n== {name}\n{}", said.trim_end());

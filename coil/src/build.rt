@@ -7,6 +7,7 @@ use crate::answers::{self, Answer, Question};
 use crate::pack::{self, Packed};
 use crate::project::{self, Places};
 use crate::rules;
+use crate::sandbox;
 use crate::store;
 use crate::win::{Api, wait_lock};
 use crate::trial::{self, Opened, show, text, texts};
@@ -221,6 +222,33 @@ fn unproved(folder: &str, name: &str) -> Result<bool, String> {
     Ok(false)
 }
 
+/// The build of a program that calls foreign code: it is made with its stand-in and run. That is no verdict, so the
+/// answer is that nothing is proved. It ended as wanted if it says `answers::ONLY_TRIED`.
+#[unconfined]
+fn tried(api: &Api, folder: &str, name: &str) -> Result<bool, String> {
+    let scratch = format!("{}/exe/tried-{}-{name}", trial::home(), std::process::id());
+    std::fs::create_dir_all(&scratch).map_err(|error| format!("{scratch} can't be made: {error}"))?;
+    let program = format!("{scratch}/{name}.exe");
+    let ran = crate::exe::compiled(folder, &program, &[]).and_then(|made| {
+        if !made {
+            return Ok(false);
+        }
+        let log = format!("{scratch}/said.log");
+        store::write(&log, b"")?;
+        let code = sandbox::run_beside(api, &program, std::slice::from_ref(&program), &scratch, &log)?;
+        print!("{}", String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n"));
+        if code != 0 {
+            println!("the program ended with {code}: its answers are wrong, or a contract of its stand-in is broken");
+        }
+        Ok(code == 0)
+    });
+    store::remove(api, &scratch)?;
+    if ran? {
+        println!("{}", answers::ONLY_TRIED);
+    }
+    Ok(false)
+}
+
 /// The build of the library in this folder. With `again`, a kept answer isn't taken.
 #[unconfined]
 pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
@@ -229,8 +257,10 @@ pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     let (project, name) = trial::library_folder(&api, folder)?;
     let rule = format!("{project}/{name}/BUILD.bazel");
     // A rule that can't be read is told by the run, as each other fault of the crate.
-    if rules::rule(&rule).is_ok_and(|rule| !rule.proved) {
-        return unproved(folder, &name);
+    match rules::rule(&rule) {
+        Ok(rule) if !rule.proved => return unproved(folder, &name),
+        Ok(rule) if rule.program && !rule.foreign.is_empty() => return tried(&api, folder, &name),
+        _ => {}
     }
     // A question that can't be asked has no kept answer: the run says what is wrong.
     let words = if full { "build --full" } else { "build" };
