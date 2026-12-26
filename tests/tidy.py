@@ -8,6 +8,7 @@ PROJECT has `steps`. The big files are sparse: they have a size and take no disk
 """
 
 import os
+import shutil
 import pathlib
 import subprocess
 import sys
@@ -87,6 +88,14 @@ holding.close()
 said = run(COIL_DAYS="1")
 check("a trial doesn't look again within a day", recent.exists() and held.exists() and not said, said)
 
+# A file that another program has open, in a state that is due to go: tidying fails there, and the check doesn't.
+stuck = state("stuck", 20, 1000)
+(own / "tidied").unlink()
+with (stuck / "store/big").open("rb"):
+    run()
+    check("a state that can't be deleted whole stays a state", (stuck / "lock").exists())
+shutil.rmtree(stuck)
+
 (own / "tidied").unlink()
 other = state("other", 5, 4 * GB)
 linked = state("linked", 3, 2 * GB, names=5)
@@ -96,7 +105,9 @@ check("a file counts once, however many names it has", linked.exists(), said)
 check("the newer ones stay", recent.exists())
 
 (own / "tidied").unlink()
+lately = state("lately", 0, 1000)
 said = run(COIL_LIMIT_GB="0", COIL_DAYS="1000")
+check("one that was used in the last hour stays, whatever the limit", lately.exists(), said)
 check("with no room the others go", not linked.exists() and not recent.exists() and not held.exists(), said)
 check("the state of the run stays", (own / "store/crates/steps").is_dir())
 check("its spare parts go, and it is said", not (own / "earlier").exists() and "deleted" in said, said)
@@ -105,6 +116,29 @@ check("a folder that is no state still stays", (stranger / "file").exists())
 check("what the run shares stays", (shared / "store").is_dir())
 said = run()
 check("the state works after that", not said, said)
+
+# Last, since a build proves what is shared, which takes gigabytes: a check works in its state while another tidies with
+# no room at all. Its project is a folder of its own, so the two
+# states are two.
+elsewhere = scratch / "elsewhere"
+for name in ("steps", "buffer", "words"):
+    shutil.copytree(project / name, elsewhere / name)
+# It takes what the toolchain itself has proved: from nothing, that would be the standard library's ten minutes.
+beside = subprocess.Popen(
+    [str(coil), "build", str(elsewhere / "words"), "--again"],
+    env={name: value for name, value in environment.items() if name != "COIL_SHARED"}, stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT, text=True, errors="replace",
+)
+count = 0
+while beside.poll() is None:
+    (own / "tidied").unlink(missing_ok=True)
+    run(COIL_LIMIT_GB="0", COIL_DAYS="1000")
+    count += 1
+said_beside = beside.communicate()[0]
+check(
+    f"a build passes while {count} trials tidy beside it",
+    beside.returncode == 0 and "verdict: the whole crate is proved" in said_beside, said_beside[-900:],
+)
 
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)

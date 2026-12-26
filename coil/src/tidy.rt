@@ -2,6 +2,10 @@
 //! at most `COIL_LIMIT_GB` GB in all, and one that no run used for `COIL_DAYS` days goes. What the run uses stays, and so
 //! does what another run holds. A file counts once however many names it has, and a file of the toolchain not at all: a
 //! stage only names it. Each thing that is deleted is said. Nothing here is promised: `tests/tidy.py` tries it.
+//!
+//! A walk over all names of all states takes tens of seconds, so each state has a file `size`: what it took when it was
+//! walked last, and what runs kept in it since. The sum of these decides. A state is walked when it has no number, and all
+//! are walked before one is deleted for the limit: the numbers miss what a prover writes in a stage.
 
 use crate::store;
 use crate::win::{Api, IS_FOLDER, IS_LINK, close, delete_file, delete_folder, list, lock, stat};
@@ -11,6 +15,8 @@ pub const DEFAULT_GB: u64 = 10;
 pub const DEFAULT_DAYS: u64 = 14;
 /// A day, in the 100 ns by which Windows counts the time of a write.
 const DAY: u64 = 864_000_000_000;
+/// What a run used so shortly ago isn't deleted for the limit: the next command of the same work is likely to come.
+const LATELY: u64 = DAY / 24;
 
 pub struct Limits {
     pub bytes: u64,
@@ -28,17 +34,14 @@ pub struct Used<'a> {
 /// What may go: when a run used it last, its folder, what it takes, and what it is called.
 type Old = (u64, String, u64, String);
 
-/// Adds each folder of `root` that `coil` made and this run doesn't use: it has its lock, and `mark`, whose time says
-/// when it was used.
-fn found(
-    api: &Api,
-    root: &str,
-    mark: &str,
-    used: &str,
-    what: &str,
-    seen: &mut BTreeSet<u64>,
-    others: &mut Vec<Old>,
-) -> Result<(), String> {
+/// The file of a state, or of a shared part, that has its size in bytes.
+const SIZE: &str = "size";
+/// The file of the root that says up to which limit the last walk of all found nothing that could go.
+const FULL: &str = "full";
+
+/// Each folder of `root` that `coil` made and this run doesn't use: it has its lock, and `mark`, whose time says when it
+/// was used. Its size is not known yet.
+fn found(api: &Api, root: &str, mark: &str, used: &str, what: &str, others: &mut Vec<Old>) -> Result<(), String> {
     for entry in list(api, root)? {
         let folder = format!("{root}/{}", entry.name);
         let when = stat(api, &format!("{folder}/{mark}"));
@@ -48,10 +51,28 @@ fn found(
             continue;
         }
         let project = std::fs::read_to_string(format!("{folder}/project")).unwrap_or_else(|_| folder.clone());
-        let bytes = taken(api, &folder, seen)?;
-        others.push((when.map_or(0, |(_, _, written)| written), folder, bytes, format!("{what} {project}")));
+        others.push((when.map_or(0, |(_, _, written)| written), folder, 0, format!("{what} {project}")));
     }
     Ok(())
+}
+
+fn noted(folder: &str) -> Option<u64> {
+    std::fs::read_to_string(format!("{folder}/{SIZE}")).ok()?.trim().parse().ok()
+}
+
+fn note(folder: &str, bytes: u64) -> Result<(), String> {
+    store::write(&format!("{folder}/{SIZE}"), format!("{bytes}\n").as_bytes())
+}
+
+/// Walks the folder and notes what it takes, without the files of the toolchain and of the shared part, which it names.
+fn weighed(api: &Api, folder: &str, apart: &[&str]) -> Result<u64, String> {
+    let mut seen = BTreeSet::new();
+    for other in apart {
+        taken(api, other, &mut seen)?;
+    }
+    let bytes = taken(api, folder, &mut seen)?;
+    note(folder, bytes)?;
+    Ok(bytes)
 }
 
 fn gigabytes(bytes: u64) -> String {
@@ -77,25 +98,27 @@ fn taken(api: &Api, folder: &str, seen: &mut BTreeSet<u64>) -> Result<u64, Strin
     Ok(bytes)
 }
 
-/// Deletes a state that no run holds. The answer is whether it did.
+/// Deletes a state that no run holds. The answer is whether it did: a file that another program has open, or a run that
+/// takes the state again in this moment, leaves it for a later run.
 fn delete_state(api: &Api, folder: &str) -> Result<bool, String> {
     let named = format!("{folder}/lock");
     let Ok(held) = lock(api, &named) else {
         return Ok(false);
     };
+    let mut is_gone = true;
     for entry in list(api, folder)? {
         if entry.name != "lock" {
-            store::remove(api, &format!("{folder}/{}", entry.name))?;
+            is_gone &= store::remove(api, &format!("{folder}/{}", entry.name)).is_ok();
         }
     }
     close(api, held);
-    delete_file(api, &named)?;
-    delete_folder(api, folder)?;
-    Ok(true)
+    // The lock goes last, and only from a folder that is empty otherwise: with it the folder is still a state.
+    Ok(is_gone && delete_file(api, &named).is_ok() && delete_folder(api, folder).is_ok())
 }
 
 /// Keeps what is under `root`, the states, and under `parts`, the shared parts, within the limits. Without a root only
-/// the state of the run is looked at. `now` is the time of a write made now. The answer says what was deleted.
+/// the state of the run is looked at. `now` is the time of a write made now, and `grown` what this run kept in its
+/// state. The answer says what was deleted.
 pub fn tidy(
     api: &Api,
     root: Option<&str>,
@@ -103,19 +126,50 @@ pub fn tidy(
     used: &Used<'_>,
     toolchain: &str,
     now: u64,
+    grown: u64,
     limits: &Limits,
 ) -> Result<Vec<String>, String> {
-    let mut seen = BTreeSet::new();
-    taken(api, &format!("{toolchain}/external"), &mut seen)?;
+    let external = format!("{toolchain}/external");
+    let apart = [external.as_str(), used.shared];
     let mut others: Vec<Old> = Vec::new();
     if let Some(root) = root {
-        found(api, root, "logs/times.log", used.state, "the state of", &mut seen, &mut others)?;
+        found(api, root, "logs/times.log", used.state, "the state of", &mut others)?;
     }
-    found(api, parts, "used", used.shared, "what an older toolchain proved,", &mut seen, &mut others)?;
-    let mut total: u64 = others.iter().map(|old| old.2).sum();
-    total += taken(api, used.state, &mut seen)?;
-    total += taken(api, used.shared, &mut seen)?;
+    found(api, parts, "used", used.shared, "what an older toolchain proved,", &mut others)?;
+    for old in &mut others {
+        old.2 = match noted(&old.1) {
+            Some(bytes) => bytes,
+            None => weighed(api, &old.1, &apart)?,
+        };
+    }
     others.sort();
+    let shared = taken(api, used.shared, &mut BTreeSet::new())?;
+    let mut own = match noted(used.state) {
+        Some(bytes) => {
+            note(used.state, bytes + grown)?;
+            bytes + grown
+        }
+        None => weighed(api, used.state, &apart)?,
+    };
+    let sum = |others: &[Old]| others.iter().map(|old| old.2).sum::<u64>();
+    let mut total = shared + own + sum(&others);
+
+    // Over the limit by the numbers: all are walked before anything goes for it. While nothing of others may go, a walk
+    // that didn't get below the limit is not repeated within a day, under the same limit.
+    let has_spare = others.iter().any(|old| now.saturating_sub(old.0) >= LATELY);
+    let full = root.map(|root| format!("{root}/{FULL}"));
+    let is_known = full.as_ref().is_some_and(|file| {
+        let is_new = stat(api, file).is_some_and(|(_, _, written)| now.saturating_sub(written) < DAY);
+        is_new && std::fs::read_to_string(file).is_ok_and(|text| text.trim() == limits.bytes.to_string())
+    });
+    let is_walked = total > limits.bytes && (has_spare || !is_known);
+    if is_walked {
+        for old in &mut others {
+            old.2 = weighed(api, &old.1, &apart)?;
+        }
+        own = weighed(api, used.state, &apart)?;
+        total = shared + own + sum(&others);
+    }
 
     let mut said = Vec::new();
     // The one that was used longest ago comes first.
@@ -123,18 +177,18 @@ pub fn tidy(
         let days = now.saturating_sub(when) / DAY;
         let why = if days >= limits.days {
             format!("no run used it for {days} days")
-        } else if total > limits.bytes {
+        } else if is_walked && total > limits.bytes && now.saturating_sub(when) >= LATELY {
             format!("all that is kept took {}, more than {}", gigabytes(total), gigabytes(limits.bytes))
         } else {
             continue;
         };
         if delete_state(api, &folder)? {
-            total -= bytes;
+            total = total.saturating_sub(bytes);
             said.push(format!("coil: deleted {what} ({}): {why}", gigabytes(bytes)));
         }
     }
 
-    if total > limits.bytes {
+    if is_walked && total > limits.bytes {
         // What the state of this run can do without: the stages of other libraries, with their caches of AnTT, and the
         // outputs of earlier texts.
         let current = used.state;
@@ -150,14 +204,17 @@ pub fn tidy(
                 said.push(format!("coil: deleted {path}: the states took more than {}", gigabytes(limits.bytes)));
             }
         }
-        let mut seen = BTreeSet::new();
-        taken(api, &format!("{toolchain}/external"), &mut seen)?;
-        let left = taken(api, used.shared, &mut seen)? + taken(api, current, &mut seen)?;
+        let left = shared + weighed(api, current, &apart)?;
         if left > limits.bytes {
             said.push(format!(
                 "coil: the state of this project and what it shares take {}, more than {}: what a build rests on stays",
                 gigabytes(left), gigabytes(limits.bytes)
             ));
+        }
+        if let Some(file) = &full {
+            if shared + weighed(api, current, &apart)? > limits.bytes {
+                store::write(file, limits.bytes.to_string().as_bytes())?;
+            }
         }
     }
     Ok(said)

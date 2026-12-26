@@ -32,13 +32,25 @@ fn named(api: &Api, words: &[String]) -> Result<Vec<(String, String)>, String> {
     Ok(found)
 }
 
-/// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted.
+/// The line of a run's output that says best why it isn't as wanted.
+fn reason(said: &str) -> String {
+    let lines: Vec<&str> = said.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let starting = |start: &str| lines.iter().find(|line| line.starts_with(start)).copied();
+    let having = |word: &str| lines.iter().find(|line| line.contains(word)).copied();
+    let found = starting("coil: ").or_else(|| starting("error")).or_else(|| having("MISSED")).or_else(|| having("broken"));
+    let found = found.or_else(|| lines.iter().rev().find(|line| !line.starts_with("Elapsed") && !line.starts_with("No cache")).copied());
+    found.unwrap_or("it said nothing").chars().take(200).collect()
+}
+
+/// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted. A run that ends
+/// with neither yes nor no has failed, or the machine under it: it is run once more, and then told as that.
 pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let api = Api::open()?;
     let libraries = named(&api, words)?;
     let program = program_path(&api)?.replace('\\', "/");
     let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
     let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
+    let mut unanswered = Vec::new();
     for (folder, name) in &libraries {
         let has_bugs = Path::new(&format!("{folder}/bugs.toml")).is_file();
         for (number, action) in ["build", "bugs"].into_iter().enumerate() {
@@ -52,9 +64,16 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
                 }
             }
             let log = format!("{logs}/{action}-{name}");
-            store::write(&log, b"")?;
-            let code = sandbox::run_beside(&api, &program, &told, folder, &log)?;
-            let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
+            let run = || -> Result<(u32, String), String> {
+                store::write(&log, b"")?;
+                let code = sandbox::run_beside(&api, &program, &told, folder, &log)?;
+                Ok((code, String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n")))
+            };
+            let (mut code, mut said) = run()?;
+            if code > 1 {
+                println!("{action} {name}: no answer, run again: {}", reason(&said));
+                (code, said) = run()?;
+            }
             let is_known = said.lines().last().is_some_and(|line| line.starts_with("Known since"));
             let known = if is_known { ", known" } else { "" };
             if code == 0 {
@@ -69,9 +88,13 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
                 println!("{action} {name}: built and tried, no verdict: foreign code");
                 tried.push(name.clone());
                 continue;
-            } else {
-                println!("{action} {name}: NOT as wanted");
+            } else if code == 1 {
+                println!("{action} {name}: NOT as wanted: {}", reason(&said));
                 failed.push((format!("{action}-{name}"), said.clone()));
+            } else {
+                println!("{action} {name}: no answer twice: {}", reason(&said));
+                unanswered.push((format!("{action}-{name}"), said.clone()));
+                continue;
             }
             tallies[number][1] += 1;
             if full && code == 0 {
@@ -89,8 +112,15 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     if !tried.is_empty() {
         println!("built and tried, no verdict, for their foreign code: {}", tried.join(" "));
     }
-    for (name, said) in &failed {
+    for (name, said) in failed.iter().chain(&unanswered) {
         println!("\n== {name}\n{}", said.trim_end());
+    }
+    if failed.is_empty() && !unanswered.is_empty() {
+        let names: Vec<&str> = unanswered.iter().map(|(name, _)| name.as_str()).collect();
+        return Err(format!("no answer, by a failure of coil or of the machine: {}", names.join(" ")));
+    }
+    if !unanswered.is_empty() {
+        println!("and no answer for {} more, by a failure of coil or of the machine", unanswered.len());
     }
     Ok(failed.is_empty())
 }
