@@ -82,6 +82,8 @@ pub struct Store {
     listed: BTreeMap<String, BTreeMap<String, (u64, u64)>>,
     /// How many files were read for their digests.
     pub files_read: usize,
+    /// The bytes of the outputs of the project that this run kept.
+    pub grown: u64,
     /// A build believes no file of the state for its size and time: each is read, once in a run.
     pub is_fresh: bool,
     /// The names below `external` that the run's pack has.
@@ -145,6 +147,7 @@ impl Store {
             hashed: BTreeMap::new(),
             listed: BTreeMap::new(),
             files_read: 0,
+            grown: 0,
             is_fresh: false,
             packed: BTreeSet::new(),
             leaves_packed: false,
@@ -571,6 +574,25 @@ impl Store {
         tree_digest(&self.api, folder)
     }
 
+    /// The bytes of the file, or of the files in the folder.
+    fn bytes(&self, path: &str) -> Result<u64, String> {
+        if !self.is_folder(path) {
+            return Ok(stat(&self.api, path).map_or(0, |(_, size, _)| size));
+        }
+        let mut bytes = 0;
+        let mut waiting = vec![String::from(path)];
+        while let Some(folder) = waiting.pop() {
+            for entry in list(&self.api, &folder)? {
+                if entry.attributes & IS_FOLDER != 0 {
+                    waiting.push(format!("{folder}/{}", entry.name));
+                } else {
+                    bytes += entry.size;
+                }
+            }
+        }
+        Ok(bytes)
+    }
+
     /// Takes a copy of the file or folder, where a step wrote it in the stage, to where it is kept, and deletes it in the
     /// stage: the standard library's outputs are gigabytes. A copy takes its rights from where it is made, a file that is
     /// moved would keep the container's.
@@ -581,7 +603,12 @@ impl Store {
             self.remove(&format!("{}/{}.kept", self.shared, crate::pack::FILE))?;
         }
         let written = format!("{}/{name}", self.stage);
-        self.copy(&written, &self.home(name))?;
+        let home = self.home(name);
+        self.copy(&written, &home)?;
+        // What the state grows by, for its limit: the shared part is weighed on its own.
+        if !name.starts_with("external/") {
+            self.grown += self.bytes(&home)?;
+        }
         self.remove(&written)
     }
 }

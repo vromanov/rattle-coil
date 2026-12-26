@@ -96,27 +96,6 @@ with (stuck / "store/big").open("rb"):
     check("a state that can't be deleted whole stays a state", (stuck / "lock").exists())
 shutil.rmtree(stuck)
 
-# A check works in its state while another tidies with no room at all. Its project is a folder of its own, so the two
-# states are two.
-elsewhere = scratch / "elsewhere"
-for name in ("steps", "buffer", "words"):
-    shutil.copytree(project / name, elsewhere / name)
-beside = subprocess.Popen(
-    [str(coil), "build", str(elsewhere / "words"), "--again"], env=environment, stdout=subprocess.PIPE,
-    stderr=subprocess.STDOUT, text=True, errors="replace",
-)
-count = 0
-while beside.poll() is None:
-    (own / "tidied").unlink(missing_ok=True)
-    run(COIL_LIMIT_GB="0", COIL_DAYS="1000")
-    count += 1
-said_beside = beside.communicate()[0]
-check(
-    f"a build passes while {count} trials tidy beside it",
-    beside.returncode == 0 and "verdict: the whole crate is proved" in said_beside, said_beside[-900:],
-)
-
-
 (own / "tidied").unlink()
 other = state("other", 5, 4 * GB)
 linked = state("linked", 3, 2 * GB, names=5)
@@ -137,6 +116,27 @@ check("a folder that is no state still stays", (stranger / "file").exists())
 check("what the run shares stays", (shared / "store").is_dir())
 said = run()
 check("the state works after that", not said, said)
+
+# Last, since a build proves what is shared, which takes gigabytes: a check works in its state while another tidies with
+# no room at all. Its project is a folder of its own, so the two
+# states are two.
+elsewhere = scratch / "elsewhere"
+for name in ("steps", "buffer", "words"):
+    shutil.copytree(project / name, elsewhere / name)
+beside = subprocess.Popen(
+    [str(coil), "build", str(elsewhere / "words"), "--again"], env=environment, stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT, text=True, errors="replace",
+)
+count = 0
+while beside.poll() is None:
+    (own / "tidied").unlink(missing_ok=True)
+    run(COIL_LIMIT_GB="0", COIL_DAYS="1000")
+    count += 1
+said_beside = beside.communicate()[0]
+check(
+    f"a build passes while {count} trials tidy beside it",
+    beside.returncode == 0 and "verdict: the whole crate is proved" in said_beside, said_beside[-900:],
+)
 
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)
