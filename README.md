@@ -2,12 +2,13 @@
 
 `coil` checks Rattle libraries on Windows, without WSL and without Bazel.
 
-**State: `coil trial`, `coil bugs` and `coil plan` work.** `coil build` comes next.
+**State: `coil trial`, `coil build`, `coil bugs` and `coil plan` work.**
 
 ## Use
 
 ```
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
+coil build FOLDER [--full]                      # the verdict of a library or a program, as `check build` says it
 coil bugs FOLDER [NAME...] [--full]             # which bugs of `bugs.toml` a trial refuses, as `check bugs` says
 coil plan TOOLCHAIN PREFIX THREADS FOLDER...    # the steps that `check build` needs, printed
 coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER # the steps of a trial, printed
@@ -15,6 +16,11 @@ coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER # the steps of a trial, printed
 
 `coil trial` ends with 0 if the library passes, with 1 if it doesn't, and with 2 if `coil` can't tell. A passing trial is
 no verdict: only a build checks the rest.
+
+`coil build` runs each step that checks the library and all below it, with their tests. For a program the last step is
+the verdict. It says `verdict: the whole crate is proved`, or `verdict: proved, if these hold` with the list, in the
+words of `check build`. It ends with 0 if it says so, with 1 if a step refuses or the rule says `proved = False`, and
+with 2 if `coil` can't tell.
 
 `coil bugs` ends with 0 if each bug is refused. It checks the healthy library first, and stops if that doesn't pass.
 Each bug goes into a copy of the library in a stage of its own, with a copy of the healthy library's cache of AnTT, so
@@ -29,6 +35,8 @@ nor what the state keeps of the healthy library changes.
 | `THREADS` | threads of a proving step |
 | `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` beside the folder of `coil.exe`. `tests/toolchain.sh FOLDER` lays one out |
 | `COIL_STATE` | the folder that keeps outputs and AnTT's cache. Without it: `%LOCALAPPDATA%\coil\<hash of the project folder>` |
+| `COIL_LIMIT_GB` | what all states may take, in GB of 10⁹ bytes. Without it: 10 |
+| `COIL_DAYS` | a state that no run used for so many days is deleted. Without it: 14 |
 | `COIL_TIMES` | set it, and each phase and step prints its seconds. They are written to `logs/times.log` of the state either way |
 
 The first trial after a new compiler also proves the standard library. That takes a few minutes, once.
@@ -41,6 +49,52 @@ The first trial after a new compiler also proves the standard library. That take
   `git switch` does, runs no step.
 - A new `rattle.exe` or `antt.dll` empties the state: every step runs again, and no output, cache, stage or grant of the
   old one stays. To replace the toolchain, put the new files in its folder.
+
+## What a build takes over
+
+A step is skipped only if its record says that nothing changed. The record holds the digests of the compiler and of each
+input, all words, and the digest of each file that the step wrote. So a build takes an output of an earlier run, be it a
+trial, a build or bugs, only while it holds what its step wrote. A build reads each of these files anew. A trial trusts
+their size and time of last write. No build reads a trial's cache of AnTT.
+
+The records are trusted: only `coil` writes them, and the container can't. Someone with your rights who changes both an
+output and its record is not caught.
+
+`tests/planted.py` changes outputs, keeps their size and time, and checks that none is believed.
+
+## The limit of the states
+
+The states take at most 10 GB in all, and one that no run used for 14 days is deleted. `coil` looks after each build,
+and otherwise once a day. It deletes the states used longest ago first, and says each, with its project and size.
+
+- A file counts once, however many names it has. The toolchain's files don't count: a stage only names them.
+- The state of the run stays, and so does one that another run holds.
+- If the state of the run alone is over the limit, its stages of other libraries and its earlier outputs go. What a
+  build rests on stays, and `coil` says how much that is.
+- With `COIL_STATE`, only that state is looked at, and nothing beside it.
+
+`tests/tidy.py` tries this on made-up states in a scratch folder.
+
+## The object-code step is left out
+
+`check build` of a library also compiles it to object code, with `rattle object -O3`. `coil` doesn't: no proof rests on
+that code. A program is compiled whole by its verdict step, which `coil` runs.
+
+The step can still refuse a library. By the compiler's sources it does so for a type that is too large or nests too
+deeply, and for code that is too large. I found no library that the other steps take and it refuses. The lab built each
+of these, with the object step:
+
+| Library | `check build` | `coil build` |
+|---|---|---|
+| an array of 1 GiB or of 1 TiB on the stack, also of a generic type | proved | proved |
+| an array of 2⁷⁰ bytes behind a reference | proved | proved |
+| a generic function that calls itself with a type twice as large | proved | proved |
+| a static that holds a `dyn` or a generic function | proved | proved |
+| two functions with one `no_mangle` name | proved | proved |
+| `[u8; 1 << 40]` in a struct, `static` of `[u8; 1 << 33]` | refused by the theorem step | refused by it, in the same words |
+
+If there is such a library, `coil` says `proved` where `check build` fails. No program can use the part that fails: its
+verdict would compile it.
 
 ## A slow run
 
@@ -113,5 +167,5 @@ py -I tests/forgets.py C:/some/new/folder C:/some/work/folder/root             #
 - Bazel declares more actions that no step reads, so a build never runs them: a program's contracts and interface, and
   the contracts and linked theorem of each library's tests.
 - Each library's list of the logic's digests is one step here, and its other steps read the list, not the sources.
-- A library whose code doesn't compile fails `check build`, and these steps don't see that.
+- The object-code step of a library is left out, as said above.
 - A rule attribute that `coil` doesn't know stops it. A program with `cc_deps` gets another verdict, which it doesn't know.

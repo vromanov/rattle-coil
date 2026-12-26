@@ -163,12 +163,17 @@ impl Run {
         Ok(())
     }
 
-    /// The digest of each logic library's files, as the logic step reads it. The answer is whether it changed.
+    /// The digest of each logic library's files, as the logic step reads it: of the logic, or of the logic of a verdict,
+    /// which has more libraries, when the list that the step writes is that one. The answer is whether it changed.
     #[unconfined]
     fn write_hashes(&mut self, tools: &Tools, to: &str) -> Result<bool, String> {
-        let files = texts(&tools.logic_files);
+        let is_linux = to.as_bytes() == tools.linux_hashes.as_slice();
+        let mut files = texts(&tools.logic_files);
+        if is_linux {
+            files.extend(texts(&tools.linux_files));
+        }
         let mut listing = String::new();
-        for root in &tools.logic {
+        for root in if is_linux { &tools.linux_logic } else { &tools.logic } {
             let root = text(root);
             let Some((name, folder)) = root.split_once('=') else {
                 return Err(format!("a library of the logic is `name=folder`, and not `{root}`"));
@@ -477,7 +482,7 @@ pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) 
                 let Some(to) = outputs.first() else {
                     return Err(String::from("the step of the logic's digests has no output"));
                 };
-                logic_changed = run.write_hashes(tools, to)?;
+                logic_changed |= run.write_hashes(tools, to)?;
                 run.clock.phase("the logic's digests", hashing);
             }
             Kind::Trial => {
@@ -610,7 +615,9 @@ pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, Strin
     let named: Vec<String> = texts(&program);
     forget_old(&api, &state, &named.join("\n"))?;
     std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
-    let mut kept_files = Store::new(api, &toolchain_folder, &state, texts(&tools.logic_files), name)?;
+    let mut logic = texts(&tools.logic_files);
+    logic.extend(texts(&tools.linux_files));
+    let mut kept_files = Store::new(api, &toolchain_folder, &state, logic, name)?;
     kept_files.is_fresh = is_build;
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
