@@ -104,7 +104,11 @@ fn new_job(api: &Api, memory: u64) -> Result<usize, String> {
     limits[2] = 0x2000;
     if memory != 0 {
         limits[2] = 0x10 | 0x200 | 0x2000;
-        limits[6] = (1 << PROCESSORS) - 1;
+        // Where there are twice as many, every other one: two neighbours are one core, which runs two programs slower
+        // than two cores do.
+        // ALL_PROCESSOR_GROUPS
+        let all = call(api.kernel.get("GetActiveProcessorCount"), &[0xffff]) as u32 as u64;
+        limits[6] = if all >= 2 * PROCESSORS { 0x5555 } else { (1 << PROCESSORS) - 1 };
         limits[15] = memory;
     }
     if call(api.kernel.get("SetInformationJobObject"), &[job, 9, limits.as_ptr() as usize, 144]) as u32 == 0 {
@@ -164,40 +168,46 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
         close(api, own);
         return Err(problem);
     }
-    // STARTUPINFOEXW
+    // STARTUPINFOEXW. The list of what the program inherits has its log alone: else it would get every handle that
+    // can be inherited, such as the logs of the programs that run beside it, and the output of `coil`.
     let mut startup: [u64; 14] = [0; 14];
-    startup[0] = 104;
+    startup[0] = 112;
     startup[7] = 0x100 << 32; // STARTF_USESTDHANDLES
     startup[11] = log as u64;
     startup[12] = log as u64;
     let capabilities: [u64; 3] = [sid as u64, 0, 0];
-    let mut attributes: Vec<u64> = Vec::new();
-    // CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT. The priority is that of `coil`: below the normal one, a program
-    // that is held to eight processors can wait minutes for them while others compute there.
-    let mut flags: usize = 0x4 | 0x400;
+    let handles: [u64; 1] = [log as u64];
+    let count = if sid != 0 { 2 } else { 1 };
+    let mut size: [u64; 1] = [0];
+    call(kernel.get("InitializeProcThreadAttributeList"), &[0, count, 0, size.as_mut_ptr() as usize]);
+    let mut attributes: Vec<u64> = vec![0; size[0] as usize / 8 + 1];
+    let mut is_set = call(
+        kernel.get("InitializeProcThreadAttributeList"),
+        &[attributes.as_mut_ptr() as usize, count, 0, size.as_mut_ptr() as usize],
+    ) as u32 != 0;
+    // PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+    is_set = is_set && call(
+        kernel.get("UpdateProcThreadAttribute"),
+        &[attributes.as_mut_ptr() as usize, 0, 0x20002, handles.as_ptr() as usize, 8, 0, 0],
+    ) as u32 != 0;
+    // PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES
     if sid != 0 {
-        let mut size: [u64; 1] = [0];
-        call(kernel.get("InitializeProcThreadAttributeList"), &[0, 1, 0, size.as_mut_ptr() as usize]);
-        attributes = vec![0; size[0] as usize / 8 + 1];
-        let made = call(
-            kernel.get("InitializeProcThreadAttributeList"),
-            &[attributes.as_mut_ptr() as usize, 1, 0, size.as_mut_ptr() as usize],
-        );
-        // PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES
-        let set = call(
+        is_set = is_set && call(
             kernel.get("UpdateProcThreadAttribute"),
             &[attributes.as_mut_ptr() as usize, 0, 0x20009, capabilities.as_ptr() as usize, 24, 0, 0],
-        );
-        if made as u32 == 0 || set as u32 == 0 {
-            let problem = failed("setting up the container of a process");
-            close(api, log);
-            close(api, own);
-            return Err(problem);
-        }
-        startup[0] = 112;
-        startup[13] = attributes.as_mut_ptr() as usize as u64;
-        flags |= 0x8_0000; // EXTENDED_STARTUPINFO_PRESENT
+        ) as u32 != 0;
     }
+    if !is_set {
+        let problem = failed("setting up a process");
+        close(api, log);
+        close(api, own);
+        return Err(problem);
+    }
+    startup[13] = attributes.as_mut_ptr() as usize as u64;
+    // CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT. The priority is that of `coil`:
+    // below the normal one, a program that is held to eight processors can wait minutes for them while others compute
+    // there.
+    let flags: usize = 0x4 | 0x400 | 0x8_0000;
     let program = path_units(start.program);
     let mut line = wide(&command_line(start.words));
     let folder = path_units(start.folder);
@@ -219,6 +229,9 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
         close(api, own);
         return Err(problem);
     }
+    // The program has it. Those that are started while it runs must not get it: the list above holds only what can be
+    // inherited, and this handle must not be in a later one.
+    call(api.kernel.get("SetHandleInformation"), &[log, 1, 0]);
     let running = Running { job: own, log, process: process[0] as usize, thread: process[1] as usize };
     if call(kernel.get("AssignProcessToJobObject"), &[job, running.process]) as u32 == 0 {
         let problem = failed("AssignProcessToJobObject");
