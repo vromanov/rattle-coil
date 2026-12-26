@@ -11,6 +11,7 @@
 //! end, where each lemma, left out alone, has to leave a goal open. The first set is the lemmas that the needless proofs
 //! call.
 
+use crate::answers::Answer;
 use crate::tool::crates::{depended_on, place, rule_name};
 use crate::tool::files::{copy, fail, folder_of, is_dir, is_file, make_dir, name_of, pad, pad_left, read, remove, sorted, write};
 use crate::tool::outcome::{below_of, lines_of, show, PART};
@@ -1045,7 +1046,7 @@ fn sorted_folders(folder: &str) -> Vec<String> {
 }
 
 /// Prints the report. The answer is whether no hand proof is needless and no lemma unused.
-pub fn judge(folder: &str, output_file: &str, words: &[&str]) -> bool {
+pub fn judge(folder: &str, output_file: &str, words: &[&str], answer: &mut Answer) -> bool {
     let output = read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();
     let part_of = |name: &str| parts.iter().rev().find(|(known, _)| *known == name).map(|(_, part)| *part);
@@ -1064,16 +1065,16 @@ pub fn judge(folder: &str, output_file: &str, words: &[&str]) -> bool {
     let mut unseen = Vec::new();
     for line in report.lines().skip(1) {
         if let Some(shown) = line.strip_prefix("T ") {
-            println!("{shown}");
+            answer.say(shown);
         } else if let Some((name, shown)) = line.strip_prefix("U ").and_then(|rest| rest.split_once('\t')) {
             let beside = beside.get_or_insert_with(|| crates_beside(folder));
             if used_beside(folder, name, beside).is_empty() {
                 if !said_unused {
-                    println!("lemmas that nothing uses, here or in a crate beside this one");
+                    answer.say("lemmas that nothing uses, here or in a crate beside this one");
                     said_unused = true;
                 }
                 unused += 1;
-                println!("  {shown}");
+                answer.say(&format!("  {shown}"));
             }
         } else if let Some((name, shown)) = line.strip_prefix("P ").and_then(|rest| rest.split_once('\t')) {
             let beside = beside.get_or_insert_with(|| crates_beside(folder));
@@ -1085,9 +1086,9 @@ pub fn judge(folder: &str, output_file: &str, words: &[&str]) -> bool {
         }
     }
     if !unseen.is_empty() {
-        println!("public lemmas of specs/Lemmas.antt that nothing in sight uses. Users in other repositories can't be seen");
+        answer.say("public lemmas of specs/Lemmas.antt that nothing in sight uses. Users in other repositories can't be seen");
         for shown in &unseen {
-            println!("  {shown}");
+            answer.say(&format!("  {shown}"));
         }
     }
     if let Some(at) = words.iter().position(|&word| word == "--write") {
@@ -1099,11 +1100,11 @@ pub fn judge(folder: &str, output_file: &str, words: &[&str]) -> bool {
                     // The line break before the line that ends the part is not the file's.
                     let text = part.split_once('\n').map_or("", |(_, text)| text);
                     write(&path, text.strip_suffix('\n').unwrap_or(text));
-                    println!("written: {path}");
+                    answer.say(&format!("written: {path}"));
                 }
             }
         }
     }
-    println!("{}", crate::tool::outcome::RESTS_ON);
+    answer.say(crate::tool::outcome::RESTS_ON);
     is_clean && unused == 0
 }

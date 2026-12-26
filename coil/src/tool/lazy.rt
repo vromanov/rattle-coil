@@ -4,7 +4,8 @@
 use crate::tool::audit::{head, split, without_comment};
 use crate::tool::crates::{place, place_alone, rule_name};
 use crate::tool::files::{cut, fail, first_word, has_word, in_word, is_dir, name_of, pad, read, remove, sorted, write};
-use crate::tool::outcome::{below_of, lines_of, show, PART, RESTS_ON};
+use crate::answers::Answer;
+use crate::tool::outcome::{below_of, lines_of, show, shown_lines, PART, RESTS_ON};
 use judge::answers;
 use judge::report::{self, Lazy};
 use judge::source::{self, Returns};
@@ -382,7 +383,7 @@ fn told(verdict: Lazy, part: &str) -> String {
 }
 
 /// Prints a line for each lazy answer and for each function without one. The answer is whether there is no hole.
-pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> bool {
+pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool, answer: &mut Answer) -> bool {
     let output = &read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();
     let part_of = |name: &str| parts.iter().rev().find(|(known, _)| *known == name).map(|(_, part)| *part);
@@ -418,7 +419,7 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> boo
             if function.is_past_lazy {
                 past_lazy.push(function.name.as_str());
             }
-            println!("{}{}not tried: {}", pad(&function.name, width), pad("-", code_width), function.why);
+            answer.say(&format!("{}{}not tried: {}", pad(&function.name, width), pad("-", code_width), function.why));
             continue;
         }
         for body in &function.answers {
@@ -433,30 +434,30 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool) -> boo
             if !answered {
                 left.push(function.name.as_bytes().to_vec());
             }
-            println!("{}{}{}", pad(&function.name, width), pad(code, code_width), said);
+            answer.say(&format!("{}{}{}", pad(&function.name, width), pad(code, code_width), said));
             if full {
-                show(part, false);
+                answer.say(&shown_lines(part, false));
             }
             verdicts.push(verdict);
         }
     }
     let tally = report::lazy_tally(&verdicts);
-    println!("{RESTS_ON}");
+    answer.say(RESTS_ON);
     left.dedup();
     if !left.is_empty() {
-        println!("{}", String::from_utf8_lossy(&answers::unanswered(&seconds, &left)));
+        answer.say(&String::from_utf8_lossy(&answers::unanswered(&seconds, &left)));
     }
-    println!("holes: {}. Of {} lazy answers {} are refused and {} not tried. Functions without one: {without}",
-        tally.holes, verdicts.len(), tally.refused, tally.not_tried);
+    answer.say(&format!("holes: {}. Of {} lazy answers {} are refused and {} not tried. Functions without one: {without}",
+        tally.holes, verdicts.len(), tally.refused, tally.not_tried));
     // Last, so that they are read: the contracts that no lazy answer was tried against.
     let functions_of = |count: usize| if count == 1 { "function" } else { "functions" };
     if !past_lazy.is_empty() {
         let count = past_lazy.len();
-        println!("not tried: {count} {}, their types have no lazy answer: {}. Break them in bugs.toml",
-            functions_of(count), past_lazy.join(", "));
+        answer.say(&format!("not tried: {count} {}, their types have no lazy answer: {}. Break them in bugs.toml",
+            functions_of(count), past_lazy.join(", ")));
     }
     if gaps > 0 {
-        println!("not tried: {gaps} {} with a contract. That is no pass", functions_of(gaps));
+        answer.say(&format!("not tried: {gaps} {} with a contract. That is no pass", functions_of(gaps)));
     }
     tally.holes == 0 && left.is_empty() && gaps == 0
 }

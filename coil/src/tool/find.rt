@@ -6,6 +6,7 @@
 //! `plan` copies the crate. Inside the sandbox, `probe` is called again and again, as for `needless`: it goes through the
 //! whole search with the results that the folder of notes has, and names the copies that are missing.
 
+use crate::answers::Answer;
 use crate::tool::crates::{closure, place, rule_name};
 use crate::tool::files::{fail, is_file, make_dir, name_of, read, remove, write};
 use crate::tool::library::{lemma_uses, library_statements, statements_of, Statement};
@@ -724,7 +725,7 @@ fn plainly(of: &search::Crate, text: &str, lemma: &Lemma, found: &[usize], place
 }
 
 /// Prints the report. The answer is whether no goal is open that no lemma was found for.
-pub fn judge(output_file: &str) -> bool {
+pub fn judge(output_file: &str, answer: &mut Answer) -> bool {
     let output = read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();
     let part_of = |name: &str| parts.iter().rev().find(|(known, _)| *known == name).map(|(_, part)| *part);
@@ -735,11 +736,11 @@ pub fn judge(output_file: &str) -> bool {
     let mut is_found = false;
     for line in report.lines().skip(1) {
         if let Some(shown) = line.strip_prefix("T ") {
-            println!("{shown}");
+            answer.say(shown);
         } else if line == "OK" {
             is_found = true;
         }
     }
-    println!("{}", crate::tool::outcome::RESTS_ON);
+    answer.say(crate::tool::outcome::RESTS_ON);
     is_found
 }

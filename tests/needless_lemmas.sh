@@ -1,14 +1,15 @@
 #!/bin/sh
 # Tests what `needless --lemmas` says of the rule set that a crate has: a lemma goes only if every goal stays closed
-# without it, also when several close a goal only together. Run it after a change of the search in tool/check/src/needless.rt:
-# sh tool/tests/needless_lemmas.sh FOLDER. FOLDER is made for the test and removed. It needs a few minutes.
+# without it, also when several close a goal only together. Run it after a change of the search in coil/src/tool/needless.rt:
+# sh tests/needless_lemmas.sh COIL FOLDER. COIL is the coil.exe to test, FOLDER is made for the test and removed. It needs
+# a few minutes, and a toolchain that `coil prepare` has proved.
 set -u
-skill=$(cd "$(dirname "$0")/../.." && pwd)
-[ $# = 1 ] && [ ! -e "$1" ] || { echo "error: name one folder that doesn't exist yet" >&2; exit 2; }
-root=$1
+tests=$(cd "$(dirname "$0")" && pwd)
+[ $# = 2 ] && [ -x "$1" ] && [ ! -e "$2" ] || { echo "error: name the coil.exe, and a folder that doesn't exist yet" >&2; exit 2; }
+coil=$1
+root=$2
 mkdir "$root" && trap 'rm -rf "$root"' EXIT
-check() { sh "$skill/scripts/check" "$@" 2>&1; }
-check new "$root/first" >"$root/out" || { cat "$root/out"; exit 2; }
+"$coil" new "$root/first" >"$root/out" 2>&1 || { cat "$root/out"; exit 2; }
 failed=0
 # says WHAT PATTERN: the last report has a line of this pattern.
 says() {
@@ -16,12 +17,12 @@ says() {
 }
 # ran WHAT CRATE: runs `needless --lemmas` and shows the end of an answer that isn't a report.
 ran() {
-  check needless "$2" --lemmas >"$root/out"
+  "$coil" needless "$2" --lemmas --again >"$root/out" 2>&1
   grep -q "hand proofs of goals" "$root/out" || { echo "WRONG $1: no report"; tail -5 "$root/out"; failed=1; }
 }
 
 # `loop-byte-preserved` closes only with all three lemmas of the rule set together.
-cp -r "$skill/tool/tests/together" "$root/longest"
+cp -r "$tests/together" "$root/longest"
 ran "three lemmas together" "$root/longest"
 says "three lemmas that close a goal only together stay" "lemmas: 3 of 3 close goals, and none of those can be left out"
 says "and the rule set names them" "default_tactic = (auto, grows, placed, stays_first)$"

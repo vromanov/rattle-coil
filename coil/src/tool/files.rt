@@ -112,10 +112,17 @@ pub fn plain(path: &str) -> String {
     String::from(path.strip_prefix("//?/").unwrap_or(&path))
 }
 
-/// The full path of a folder that was named on the command line, with `/` and without one at its end.
+/// The full path of a folder that was named on the command line, as Windows writes it, with `/` and without one at its
+/// end.
 pub fn full(folder: &str) -> String {
-    let path = std::path::absolute(folder).map_or_else(|_| String::from(folder), |path| plain(&path.to_string_lossy()));
-    String::from(path.trim_end_matches('/'))
+    let named = plain(folder);
+    // The library's `absolute` knows paths from `/` only, and takes `C:/x` for a name below the current folder.
+    let path = if named.as_bytes().get(1) == Some(&b':') {
+        named
+    } else {
+        std::path::absolute(&named).map_or_else(|_| named.clone(), |path| plain(&path.to_string_lossy()))
+    };
+    String::from(crate::trial::as_windows(&path).trim_end_matches('/'))
 }
 
 pub fn folder_of(path: &str) -> &str {

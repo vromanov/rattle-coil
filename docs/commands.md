@@ -79,8 +79,10 @@ tests and examples in one file. It lies outside `external`, so it changes the ke
 
 ## Kept answers
 
-A `build` or `bugs` that came out as wanted is kept, and the next run with the same question gives it at once, in about
-0.1 s. Its last line says `Known since DATE`. `--again` checks anew. A trial's answer is never kept.
+A `build`, `bugs`, `lazy`, `needless` or `find` that came out as wanted is kept, and the next run with the same question gives it at once, in about
+0.1 s. Its last line says `Known since DATE`. `--again` checks anew. A trial's answer is never kept, nor that of
+`needless --write`. For `needless` the question also has the `specs` and `proofs` of the crates beside, and for `find`
+the authors' pack.
 
 The question is the command and its words, `coil.exe`, the toolchain (name, size, time and number of each file), and
 each file of the library and of all below it: `src`, `specs`, `lemmas`, `proofs`, `BUILD.bazel`, and for `bugs` also

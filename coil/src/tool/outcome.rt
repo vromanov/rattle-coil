@@ -25,10 +25,15 @@ pub fn lines_of(text: &str) -> Vec<Vec<u8>> {
 
 /// The errors, and each open goal without what is known there. `judge` chooses the lines.
 pub fn show(output: &str, full: bool) {
+    say(&format!("{}\n", shown_lines(output, full)));
+}
+
+/// The lines that `show` prints.
+pub fn shown_lines(output: &str, full: bool) -> String {
     let chosen = report::choose(&lines_of(output), full);
     let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
         .map(|(line, _)| if full { line } else { cut(line, 400) }).collect();
-    say(&format!("{}\n", shown.join("\n")));
+    shown.join("\n")
 }
 
 /// A number with a comma before each three digits.
