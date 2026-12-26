@@ -130,6 +130,8 @@ You need these only to build a toolchain from its sources, see [toolchain.md](to
 | `coil lay LINES PORT PROGRAMS [FOLDER]` | makes a new toolchain, in a folder of its own |
 | `coil prepare [TOOLCHAIN] [--full]` | proves what all projects share, about 9 minutes and 14 GB of memory, then takes the toolchain into use |
 | `coil authors PORT TOOLCHAIN` | writes `authors.pack` into a toolchain |
+| `coil dll PORT SOURCES FOLDER` | builds `antt.dll` of the port's sources and the patches, about 25 minutes and 10 GB of memory |
+| `coil rattle PORT SOURCES FOLDER` | builds `rattle.exe` and the names of its functions, about 15 minutes and 17 GB of memory |
 | `coil plan TOOLCHAIN PREFIX THREADS FOLDER...` | prints the steps that a build needs. For work on `coil` |
 | `coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER` | prints the steps of a trial |
 

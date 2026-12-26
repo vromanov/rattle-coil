@@ -29,6 +29,7 @@ mod answers;
 mod pack;
 mod program;
 mod project;
+mod rattle;
 mod rules;
 mod sandbox;
 mod search;
@@ -44,7 +45,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil dll PORT SOURCES FOLDER\n       coil rattle PORT SOURCES FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -201,6 +202,10 @@ fn main() -> ExitCode {
             return answered(lay::lay(lines, port, programs, rest.first().map(String::as_str)));
         }
         [command, port, folder] if command == "authors" => return answered(lay::authors(port, folder)),
+        [command, port, sources, folder] if command == "dll" => return answered(rattle::dll(port, sources, folder)),
+        [command, port, sources, folder] if command == "rattle" => {
+            return answered(rattle::rattle(port, sources, folder));
+        }
         [command, folder, rest @ ..] if command == "bugs" => {
             let asked: Vec<String> = rest.iter().filter(|word| !is_flag(word)).cloned().collect();
             return answered(bugs::bugs(folder, &asked, has(rest, "--full"), has(rest, "--again")));

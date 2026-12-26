@@ -93,6 +93,8 @@ pub struct Start<'a> {
     pub environment: Option<Vec<u16>>,
     /// The job that it runs in with others, or 0 for one of its own.
     pub job: usize,
+    /// Whether it gets a console of its own that isn't shown, in place of this one.
+    pub hidden: bool,
 }
 
 /// A program that was started: its own job or 0, the file that takes its output, its process and its first thread.
@@ -232,7 +234,7 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
     // CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT. The priority is that of `coil`:
     // below the normal one, a program that is held to eight processors can wait minutes for them while others compute
     // there.
-    let flags: usize = 0x4 | 0x400 | 0x8_0000;
+    let flags: usize = 0x4 | 0x400 | 0x8_0000 | if start.hidden { 0x0800_0000 } else { 0 }; // CREATE_NO_WINDOW
     let program = path_units(start.program);
     let mut line = wide(&command_line(start.words));
     let folder = path_units(start.folder);
@@ -277,7 +279,7 @@ fn icacls(api: &Api, changes: &[(String, [String; 2])], log: &str) -> Result<(),
     for (number, (folder, rest)) in changes.iter().enumerate() {
         let words = [String::from("icacls.exe"), folder.replace('/', "\\"), rest[0].clone(), rest[1].clone()];
         let said = format!("{log}.{number}");
-        let start = Start { program: &program, words: &words, folder: &system, log: &said, environment: None, job: 0 };
+        let start = Start { program: &program, words: &words, folder: &system, log: &said, environment: None, job: 0, hidden: false };
         match begin(api, &start, 0, &[]) {
             Ok(started) => running.push((folder.clone(), said, started)),
             Err(problem) => first = first.and(Err(problem)),
@@ -369,7 +371,7 @@ pub fn own(api: &Api, folder: &str) -> Result<(), String> {
 /// Runs a program outside every container, with what it prints in the log, and gives its exit code. It ends if this one
 /// ends.
 pub fn run_beside(api: &Api, program: &str, words: &[String], folder: &str, log: &str) -> Result<u32, String> {
-    run_with(api, &Start { program, words, folder, log, environment: None, job: 0 })
+    run_with(api, &Start { program, words, folder, log, environment: None, job: 0, hidden: false })
 }
 
 /// `run_with` with a limit of time: `None` if the program ran longer, and was ended. The job has to be the program's own.
@@ -387,6 +389,13 @@ pub fn run_within(api: &Api, start: &Start, millis: u32) -> Result<Option<u32>, 
 /// `run_beside` with all that a start can say.
 pub fn run_with(api: &Api, start: &Start) -> Result<u32, String> {
     let started = begin(api, start, 0, &[])?;
+    Ok(end(api, started)?.0)
+}
+
+/// The same for a program that writes into its console: it gets one of its own, which isn't shown.
+pub fn run_apart(api: &Api, program: &str, words: &[String], folder: &str, log: &str) -> Result<u32, String> {
+    let start = Start { program, words, folder, log, environment: None, job: 0, hidden: true };
+    let started = begin(api, &start, 0, &[])?;
     Ok(end(api, started)?.0)
 }
 
@@ -511,7 +520,7 @@ impl Sandbox {
             block.extend_from_slice(&wide(variable));
         }
         block.push(0);
-        let start = Start { program, words, folder, log, environment: Some(block), job };
+        let start = Start { program, words, folder, log, environment: Some(block), job, hidden: false };
         begin(&self.api, &start, self.sid, &[self.shared, self.state])
     }
 

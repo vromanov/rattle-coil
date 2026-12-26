@@ -52,7 +52,7 @@ fn ran(api: &Api, program: &str, words: &[&str], folder: &str) -> Result<String,
     block.push(0);
     let log = format!("{folder}/said.log");
     store::write(&log, b"")?;
-    let start = Start { program, words: &all, folder, log: &log, environment: Some(block), job: 0 };
+    let start = Start { program, words: &all, folder, log: &log, environment: Some(block), job: 0, hidden: false };
     let code = sandbox::run_with(api, &start)?;
     let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
     if code != 0 {

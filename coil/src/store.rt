@@ -7,7 +7,10 @@
 
 use crate::sandbox;
 use crate::sha::hex_digest;
-use crate::win::{Api, IS_FOLDER, IS_LINK, case_sensitive, copy_file, delete_file, delete_folder, hard_link, list, stat};
+use crate::win::{
+    Api, IS_FOLDER, IS_LINK, IS_READ_ONLY, case_sensitive, clear_attributes, copy_file, delete_file, delete_folder,
+    full_path, hard_link, list, stat,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -34,8 +37,10 @@ pub fn write(path: &str, data: &[u8]) -> Result<(), String> {
 
 /// Deletes the file or the folder with all in it, if it is there. Of a junction only the junction goes.
 pub fn remove(api: &Api, path: &str) -> Result<(), String> {
+    // Written below `\\?\`, Windows takes each name as it is, such as one that ends in a dot.
+    let root = format!("\\\\?\\{}", full_path(api, path)?);
     // The paths that are still to go, each folder again after what is in it.
-    let mut waiting: Vec<(String, bool)> = vec![(String::from(path), false)];
+    let mut waiting: Vec<(String, bool)> = vec![(root, false)];
     while let Some((path, emptied)) = waiting.pop() {
         if emptied {
             delete_folder(api, &path)?;
@@ -44,15 +49,18 @@ pub fn remove(api: &Api, path: &str) -> Result<(), String> {
         let Some((attributes, _, _)) = stat(api, &path) else {
             continue;
         };
-        if attributes & IS_LINK != 0 {
-            delete_folder(api, &path)?;
-        } else if attributes & IS_FOLDER == 0 {
+        // What is marked read-only can't be deleted before the mark is off.
+        if attributes & IS_READ_ONLY != 0 {
+            clear_attributes(api, &path)?;
+        }
+        if attributes & IS_FOLDER == 0 {
             delete_file(api, &path)?;
+        } else if attributes & IS_LINK != 0 {
+            delete_folder(api, &path)?;
         } else {
             waiting.push((path.clone(), true));
-            for entry in fs::read_dir(&path).map_err(|error| format!("{path} can't be listed: {error}"))? {
-                let entry = entry.map_err(|error| format!("{path} can't be listed: {error}"))?;
-                waiting.push((format!("{path}/{}", entry.file_name().to_string_lossy()), false));
+            for entry in list(api, &path)? {
+                waiting.push((format!("{path}\\{}", entry.name), false));
             }
         }
     }

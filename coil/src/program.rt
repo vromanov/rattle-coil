@@ -64,7 +64,7 @@ fn ran(api: &Api, folder: &str, program: &str, words: &[String], millis: u32) ->
     // The first word of a command line is the program's own name.
     let line: Vec<String> = std::iter::once(String::from(program)).chain(words.iter().cloned()).collect();
     let job = sandbox::capped_job(api, MEMORY_BYTES)?;
-    let start = Start { program, words: &line, folder: &here, log: &log, environment: None, job };
+    let start = Start { program, words: &line, folder: &here, log: &log, environment: None, job, hidden: false };
     let code = sandbox::run_within(api, &start, millis);
     close(api, job);
     Ok((code?, store::read(&log)?))
