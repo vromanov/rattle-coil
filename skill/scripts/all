@@ -1,0 +1,42 @@
+# `check all FOLDER...`: `build` and `bugs` of many crates. scripts/check reads this file in its place, with its functions and variables.
+[ $# -ge 1 ] || fail "all needs a folder with crates, or the folders of the crates"
+prepare
+notes=$(mktemp -d)
+trap 'rm -rf "$notes"' EXIT
+trap 'trap - TERM; kill 0' HUP INT TERM
+for word do
+  word=$(folder "$word")
+  if [ -f "$word/BUILD.bazel" ]; then echo "$word"; else find "$word" -mindepth 2 -maxdepth 2 -name BUILD.bazel -printf '%h\n' | sort; fi
+done >"$notes/crates"
+[ -s "$notes/crates" ] || fail "no crate in $*"
+# One command for one crate. What isn't as wanted is printed whole at the end.
+cat >"$notes/one" <<'END'
+set -- "${1%% *}" "${1#* }"
+out=$notes/$1-${2##*/}
+sh "$script" "$1" "$2" $again >"$out" 2>"$out.err"; status=$?
+known=; tail -1 "$out" | grep -q '^Known since' && known=', known'
+if [ $status = 0 ]; then echo "$1 ${2##*/}: as wanted$known"
+elif head -1 "$out" | grep -q '^verdict: nothing is proved: the rule'; then echo "$1 ${2##*/}: proves nothing, by its own rule$known"; else echo "$1 ${2##*/}: NOT as wanted"; echo "$out" >>"$notes/failed"; fi
+END
+work=$lab/work/main
+same_compiler=$notes/same_compiler
+compiler >"$same_compiler"
+script=$0
+export notes script again same_compiler
+# Two at a time, so that one of the three places is left for a trial.
+while read -r one; do
+  echo "build $one"
+  [ ! -f "$one/bugs.toml" ] || echo "bugs $one"
+done <"$notes/crates" | xargs -d '\n' -P 2 -I{} sh "$notes/one" {} >"$notes/told" &
+wait $!
+grep '^build ' "$notes/told" >"$notes/builds"
+grep '^bugs ' "$notes/told" >"$notes/bugs"
+if [ "$full" ]; then cat "$notes/builds" "$notes/bugs"; fi
+for what in builds bugs; do
+  echo "$what: $(grep -c ': as wanted' "$notes/$what") of $(grep -vc ': proves nothing' "$notes/$what") as wanted, $(grep -c ': as wanted, known$' "$notes/$what") of them known before"
+done
+nothing=$(sed -n 's/^build \(.*\): proves nothing.*/\1/p' "$notes/builds" | sort | tr '\n' ' ')
+[ ! "$nothing" ] || echo "they compile, and prove nothing by their own rule: $nothing"
+[ -f "$notes/failed" ] || exit 0
+while read -r out; do echo; echo "== ${out##*/}"; cat "$out.err" "$out"; done <"$notes/failed"
+exit 1

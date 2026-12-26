@@ -198,6 +198,11 @@ name_answer() {
   ) >>"$notes/question-$2" && sha256sum <"$notes/question-$2" | cut -c1-32
 }
 
+# Whether a build passed whose rule says `proved = False`. This is no verdict, so its exit code is 1, and the answer is kept all the same.
+proves_nothing() {
+  head -1 "$1" | grep -q '^verdict: nothing is proved: the rule of the crate says'
+}
+
 # Gives the kept answer, if the question was answered before, without a wait for a free place.
 # Only an answer that is as wanted is kept: an error can come from the machine too, such as from too little memory.
 recall() {
@@ -209,7 +214,8 @@ recall() {
   [ ! "$again" ] && [ -s "$lab/answers/$key" ] || return 0
   touch "$lab/answers/$key"
   cat "$lab/answers/$key"
-  exit 0
+  ! proves_nothing "$lab/answers/$key"
+  exit
 }
 
 # Keeps the answer in the notes. The files are read again behind the check: if they changed since it began, nothing is kept.
@@ -267,46 +273,8 @@ if [ "$action" = exe ]; then
   fi
   exit $status
 fi
-if [ "$action" = all ]; then
-  [ $# -ge 1 ] || fail "all needs a folder with crates, or the folders of the crates"
-  prepare
-  notes=$(mktemp -d)
-  trap 'rm -rf "$notes"' EXIT
-  trap 'trap - TERM; kill 0' HUP INT TERM
-  for word do
-    word=$(folder "$word")
-    if [ -f "$word/BUILD.bazel" ]; then echo "$word"; else find "$word" -mindepth 2 -maxdepth 2 -name BUILD.bazel -printf '%h\n' | sort; fi
-  done >"$notes/crates"
-  [ -s "$notes/crates" ] || fail "no crate in $*"
-  # One command for one crate. What isn't as wanted is printed whole at the end.
-  cat >"$notes/one" <<'END'
-set -- "${1%% *}" "${1#* }"
-out=$notes/$1-${2##*/}
-sh "$script" "$1" "$2" $again >"$out" 2>"$out.err"; status=$?
-known=; tail -1 "$out" | grep -q '^Known since' && known=', known'
-if [ $status = 0 ]; then echo "$1 ${2##*/}: as wanted$known"; else echo "$1 ${2##*/}: NOT as wanted"; echo "$out" >>"$notes/failed"; fi
-END
-  work=$lab/work/main
-  same_compiler=$notes/same_compiler
-  compiler >"$same_compiler"
-  script=$0
-  export notes script again same_compiler
-  # Two at a time, so that one of the three places is left for a trial.
-  while read -r one; do
-    echo "build $one"
-    [ ! -f "$one/bugs.toml" ] || echo "bugs $one"
-  done <"$notes/crates" | xargs -d '\n' -P 2 -I{} sh "$notes/one" {} >"$notes/told" &
-  wait $!
-  grep '^build ' "$notes/told" >"$notes/builds"
-  grep '^bugs ' "$notes/told" >"$notes/bugs"
-  if [ "$full" ]; then cat "$notes/builds" "$notes/bugs"; fi
-  for what in builds bugs; do
-    echo "$what: $(grep -c ': as wanted' "$notes/$what") of $(grep -c . "$notes/$what") as wanted, $(grep -c ', known$' "$notes/$what") of them known before"
-  done
-  [ -f "$notes/failed" ] || exit 0
-  while read -r out; do echo; echo "== ${out##*/}"; cat "$out.err" "$out"; done <"$notes/failed"
-  exit 1
-fi
+# `all` has a file of its own, so that a change of it doesn't make the kept answers count for nothing.
+[ "$action" != all ] || . "$skill/scripts/all"
 case $action in new | promises | trial | build | run | extremes | bugs | lazy | needless)
   if [ "$action" = needless ]; then
     [ $# -ge 1 ] || fail "needless needs the folder of a crate, and then --lemmas or --write FOLDER, if wanted"
@@ -415,7 +383,7 @@ trial | build | run | extremes | bugs | lazy | needless)
     "$program" judge "$action" "$crate" "$notes/output" $full "$@" >"$notes/answer"
     status=$?
     cat "$notes/answer"
-    [ $status != 0 ] || keep_answer
+    if [ $status = 0 ] || proves_nothing "$notes/answer"; then keep_answer; fi
   else
     "$program" judge "$action" "$crate" "$notes/output" $full "$@"
     status=$?
