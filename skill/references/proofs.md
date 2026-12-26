@@ -59,6 +59,10 @@ lemmas that cite no goal, and keep guesses out of the proof by a check of their 
 its general part out as a lemma about your notions, put that into the rule set, and look whether the goal and its neighbours now close by themselves.
 Keep in the rule set only lemmas without which a goal comes back.
 A new lemma can also break a goal that was closed, as `append_assoc` did in `draw_header` of the disk map: after each one run the whole trial.
+**State once in the body what two goals need.** `prove! { cluster ≡ specs.cluster_bytes bytes.now };` adds the goal `prove`, and every goal behind it has the fact
+`known.prove`, also those that Rattle proves itself. A second one is `known.prove-2`. It never runs, and it is no part of the promise. Tried on `boot_sector` of `ntfs`:
+four answers each derived the same two facts. With two `prove!` they are derived once, the proofs went from 37 lines to 22, and one of the answers wasn't needed any more.
+The claim is AnTT text, so a variable called `record` or `open` can't stand in it. Look for it when two answers of one function begin with the same `let`.
 **A crate hands its lemmas on in one set.** `pub ruleset shared = (in_front, below)` at the end of `specs/Lemmas.antt`, where `below` is the set of the crate
 under it (`from Rattle.steps.specs.Lemmas use shared as below`). The next one writes `from Rattle.buffer.specs.Lemmas use shared` and
 `default_tactic = (auto, shared, ...)`. Tried over two crates. Only lemmas about the crate's own words belong there: 100 lemmas `a ≤ b → ... ≤ b` that nobody

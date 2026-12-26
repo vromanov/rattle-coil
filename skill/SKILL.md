@@ -55,6 +55,8 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 
 ## The order of work
 
+[new-program.md](references/new-program.md) goes this way once, on a small program, with every file and what each command said.
+
 1. Split the program into `update(state, event) -> state`, `view(state) -> picture` and a thin `main` with the IO.
 2. Write the promises before the proofs. [practices.md](references/practices.md) says how to state them.
    Run `promises` until it finds no gap.
