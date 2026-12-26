@@ -112,8 +112,3 @@ pub past_end : (libraries : List Library) (i : ℕ) → length libraries ≤ i �
 past_end [] i past = grind (get_elem?)
 past_end (l ∷ rest) zero past = absurd (grind only past)
 past_end (l ∷ rest) (suc i) past = past_end rest i (grind only past)
-
--- A path that is among some of the known is among all.
-pub fresh_step : (known : List (List ℕ)) (path : List ℕ) (rest : List (List ℕ))
-  → fresh known (path ∷ rest) ≡ (not (listed known path) && fresh (known ++ [ path ]) rest)
-fresh_step known path rest = grind (fresh)

@@ -7,7 +7,7 @@ pub mod Steps
 
 from Prim.Native.Nat use suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use cond, Bool, List, None, Some, [], false, inl, inr, true, length, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
-from native.List use drop, elements, get_elem?, get_or, length-replicate, lengths, replicate, set, take
+from native.List use drop, elements, get_elem?, get_or, length-replicate, replicate, set, take
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -20,34 +20,29 @@ from Rattle.plan.specs use
   has, all_below, in_range, all_true, unmarked, all_placed, all_open, all_in, ordered, linked, circle, same, listed,
   all_listed, fresh, made, sound, from_library, libraries_of, follows, deps, names, files_of, joined, join, empty, sources
 from Rattle.plan.crate.proofs.Lists use
-  has_at, below_at, range_at, below_has, open_at, open_read, read_of, circle_from, linked_snoc, unmarked_set, none_marked,
-  marked_at, walk_init, walk_step, order_step, read_at, read_true, drop_all
+  has_at, below_at, range_at, open_at, open_read, read_of, circle_from, linked_snoc, unmarked_set, marked_at, order_step,
+  read_at, read_true
 from Rattle.plan.crate.needs use
-  check-has_one-returns-then-number-len-goal,
-  check-has_theorem-returns-then-theorem_reads-goal, check-has_contracts-returns-then-contracts_reads-goal, check-has_reader-returns-then-has_made-goal, check-first_partial-loop-i-preserved-goal, check-tried-loop-i-preserved-goal, check-tried-returns-goal, check-has_trial-returns-then-has_made-goal, make-folder_of-returns-goal, make-folders-returns-goal,
-  order-in_range-returns-then-not-all_below-goal, order-in_range-loop-i-preserved-goal,
-  order-all_below-returns-then-list-limit-goal, order-all_below-loop-i-preserved-goal,
-  order-first_open-loop-i-preserved-goal,
-  order-open_dependency-in_bounds-placed-goal, order-open_dependency-returns-then-not-placed-clause-some-goal,
-  order-open_dependency-loop-i-preserved-goal,
-  order-end_from-loop-i-preserved-goal, order-end_from-returns-goal,
-  order-place_of-loop-list-preserved-goal,
-  order-walk-in_bounds-value-goal, order-walk-way-init-goal, order-walk-in_bounds-deps-goal,
-  order-walk-open_dependency-next-requires-goal, order-walk-returns-else-open_dependency-clause-ready-goal,
-  order-walk-in_bounds-value-3-goal, order-walk-place_of-at-requires-goal,
-  order-walk-returns-then-deref-clause-circle-goal, order-walk-in_bounds-value-4-goal, order-walk-way-preserved-goal,
-  order-walk-way-smaller-goal, order-order-placing-init-goal, order-order-returns-else-first_open-clause-all-goal,
-  order-order-in_bounds-value-goal, order-order-placing-preserved-goal, order-order-placing-smaller-goal,
-  check-same-returns-then-len-len-goal, check-same-loop-i-init-goal, check-same-returns-then-one-other-goal, check-same-loop-i-preserved-goal, check-listed-returns-then-same-goal, check-listed-loop-i-preserved-goal, check-made_before-returns-then-listed-goal, check-made_before-loop-i-preserved-goal, check-reads_known-returns-then-not-made_before-goal, check-reads_known-loop-i-preserved-goal, check-writes_new-returns-then-made_before-goal, check-writes_new-returns-then-same-goal, check-first_unsound-loop-i-init-goal, check-first_unsound-loop-i-preserved-goal, check-first_astray-loop-place-preserved-goal, check-first_astray-loop-i-preserved-goal,
-  check-writes_new-loop-i-init-goal, check-writes_new-loop-j-preserved-goal, check-writes_new-loop-i-preserved-goal, plan-returns-clause-every-goal, make-add-loop-byte-preserved-goal, make-add-returns-goal, make-copy-loop-i-preserved-goal, make-copy-returns-goal, make-join-loop-i-init-goal, make-join-loop-i-preserved-goal, make-join-returns-goal, make-deps-loop-i-preserved-goal, make-deps-returns-goal, make-numbers-loop-i-preserved-goal, make-numbers-returns-goal, make-names-loop-i-preserved-goal, make-names-returns-goal, make-sources-loop-i-init-goal, make-sources-loop-i-preserved-goal, make-sources-returns-goal, make-append-loop-i-init-goal, make-append-loop-i-preserved-goal, make-append-returns-goal, make-append_in-loop-i-init-goal, make-append_in-loop-i-preserved-goal, make-append_in-returns-goal, make-holds-returns-then-list-x-goal, make-holds-loop-i-preserved-goal
+  check-first_partial-loop-i-preserved-goal, check-tried-loop-i-preserved-goal, check-tried-returns-goal,
+  order-in_range-loop-i-preserved-goal, order-all_below-loop-i-preserved-goal, order-first_open-loop-i-preserved-goal,
+  order-open_dependency-loop-i-preserved-goal, order-end_from-loop-i-preserved-goal,
+  order-place_of-loop-list-preserved-goal, check-same-loop-i-preserved-goal, check-listed-returns-then-same-goal,
+  check-listed-loop-i-preserved-goal, check-made_before-returns-then-listed-goal,
+  check-made_before-loop-i-preserved-goal, check-reads_known-loop-i-preserved-goal,
+  check-writes_new-returns-then-made_before-goal, check-writes_new-returns-then-same-goal,
+  check-first_unsound-loop-i-preserved-goal, check-first_astray-loop-place-preserved-goal,
+  check-first_astray-loop-i-preserved-goal, check-writes_new-loop-j-preserved-goal,
+  check-writes_new-loop-i-preserved-goal, make-copy-loop-i-preserved-goal, make-join-loop-i-preserved-goal,
+  make-deps-loop-i-preserved-goal, make-numbers-loop-i-preserved-goal, make-names-loop-i-preserved-goal,
+  make-sources-loop-i-preserved-goal, make-append-loop-i-preserved-goal, make-append_in-loop-i-preserved-goal,
+  make-holds-loop-i-preserved-goal
 
 from Rattle.plan.crate.needs use
-  make-folder_of-loop-i-preserved-goal, make-folder_of-loop-i-then-i-len-init-goal, make-folder_of-loop-i-then-i-len-preserved-goal,
-  make-folders-loop-i-preserved-goal, check-member-returns-then-list-x-goal, check-member-loop-i-preserved-goal,
-  check-among-loop-i-preserved-goal, check-deps_among-loop-i-preserved-goal, check-closed-loop-i-preserved-goal,
-  check-has_files-loop-i-preserved-goal, check-has_made-loop-i-preserved-goal, check-ends_with_name-loop-i-preserved-goal,
-  check-ends_with_name-returns-goal, check-all_named-loop-i-preserved-goal, check-named-returns-then-ends_with_name-goal,
-  check-theorem_reads-returns-goal, check-contracts_reads-returns-goal
+  make-folder_of-loop-i-preserved-goal, make-folder_of-loop-i-then-i-len-init-goal,
+  make-folder_of-loop-i-then-i-len-preserved-goal, make-folders-loop-i-preserved-goal,
+  check-member-loop-i-preserved-goal, check-among-loop-i-preserved-goal, check-deps_among-loop-i-preserved-goal,
+  check-closed-loop-i-preserved-goal, check-has_files-loop-i-preserved-goal, check-has_made-loop-i-preserved-goal,
+  check-ends_with_name-loop-i-preserved-goal, check-all_named-loop-i-preserved-goal
 from Rattle.plan.specs use
   folder_of, folders, all_named, made_each, made_file, holds_step, named_in, ends, whole, tried, contracted, is_of,
   all_closed, closed_from, whole_all, theorem_needs, contracts_needs, trial_needs, theorem_named, all_groups, named_groups
@@ -55,23 +50,27 @@ from Rattle.plan.crate.proofs.Steps use
   ends_at, named_at, step_at, all_listed_append, read_past, get_or_some, get_or_past, folders_snoc
 from Rattle.plan.specs use all_in, all_listed, all_closed, made_each, joined, has, ends, same, made_one, is_of, whole, whole_all, contracted, contracted_one, tried, tried_one, own_crate, ext_rti, ext_rtc, ext_contracts, ext_below, ext_records, ext_theorem
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.List use append-nil, append_assoc
+use Rattle.plan.crate.proofs.Lists as Lists_lemmas
+use Rattle.plan.crate.proofs.Paths as Paths_lemmas
+use Rattle.plan.crate.proofs.Steps as Steps_lemmas
 
-pub order-in_range-returns-then-not-all_below {𝓁} : order-in_range-returns-then-not-all_below-goal {𝓁}
-order-in_range-returns-then-not-all_below known =
-  grind (in_range, drop_next known.args.deps.now known.loop-i.i known.element-deps.is, known.all_below.ensures.value,
-    known.if-not-all_below.is, known.loop-i.invariant)
+pub ruleset default_tactic = (
+  auto, append-nil, append_assoc, elements, Lists_lemmas.has_at, Lists_lemmas.below_at, Lists_lemmas.range_at,
+  Lists_lemmas.has_snoc, Lists_lemmas.below_snoc, Lists_lemmas.open_snoc, Lists_lemmas.open_at,
+  Lists_lemmas.linked_snoc, Lists_lemmas.circle_from, Lists_lemmas.unmarked_set, Lists_lemmas.marked_at,
+  Lists_lemmas.open_read, Lists_lemmas.read_of, Lists_lemmas.order_step, Lists_lemmas.read_at, Paths_lemmas.take_all,
+  Paths_lemmas.length_deps, Paths_lemmas.listed_append, Paths_lemmas.same_length, Paths_lemmas.same_differ,
+  Paths_lemmas.unlisted, Steps_lemmas.ends_at, Steps_lemmas.named_at, Steps_lemmas.step_at)
+
 
 pub order-in_range-loop-i-preserved {𝓁} : order-in_range-loop-i-preserved-goal {𝓁}
 order-in_range-loop-i-preserved known =
   grind (in_range, drop_next known.args.deps.now known.loop-i.i known.element-deps.is,
     at_bound known.args.deps.now known.loop-i.i known.element-deps.is, known.all_below.ensures.value,
     known.if-not-all_below.is, known.i.is, known.loop-i.invariant)
-
-pub order-all_below-returns-then-list-limit {𝓁} : order-all_below-returns-then-list-limit-goal {𝓁}
-order-all_below-returns-then-list-limit known =
-  grind (all_below, drop_next known.args.list.now known.loop-i.i known.element-list.is, known.if-list-limit.is,
-    known.loop-i.invariant)
 
 pub order-all_below-loop-i-preserved {𝓁} : order-all_below-loop-i-preserved-goal {𝓁}
 order-all_below-loop-i-preserved known =
@@ -84,20 +83,6 @@ order-first_open-loop-i-preserved known =
   grind (all_true, drop_next known.args.placed.now known.loop-i.i known.element-placed.is,
     at_bound known.args.placed.now known.loop-i.i known.element-placed.is, known.if-not-placed.is, known.i.is,
     known.loop-i.invariant)
-
-pub order-open_dependency-in_bounds-placed {𝓁} : order-open_dependency-in_bounds-placed-goal {𝓁}
-order-open_dependency-in_bounds-placed known =
-  below_at (length known.args.placed.now) known.args.list.now known.loop-i.i known.element-list.value known.requires
-    known.element-list.is
-
-pub order-open_dependency-returns-then-not-placed-clause-some {𝓁} : order-open_dependency-returns-then-not-placed-clause-some-goal {𝓁}
-order-open_dependency-returns-then-not-placed-clause-some known d found =
-  let same : known.element-list.value ≡ d = grind only found in
-  let among : has known.args.list.now known.element-list.value ≡ true =
-    has_at known.args.list.now known.loop-i.i known.element-list.value known.element-list.is in
-  let free : get_elem? known.args.placed.now known.element-list.value ≡ Some false =
-    grind (known.element-placed.is, known.if-not-placed.is) in
-  (subst (λ x. has known.args.list.now x ≡ true) same among, subst (λ x. get_elem? known.args.placed.now x ≡ Some false) same free)
 
 pub order-open_dependency-loop-i-preserved {𝓁} : order-open_dependency-loop-i-preserved-goal {𝓁}
 order-open_dependency-loop-i-preserved known =
@@ -112,228 +97,11 @@ order-end_from-loop-i-preserved known =
     at_bound known.args.list.now known.loop-i.i known.element-list.is, known.push.ensures.value, known.i.is,
     known.loop-i.invariant)
 
-pub order-end_from-returns {𝓁} : order-end_from-returns-goal {𝓁}
-order-end_from-returns known =
-  let done : drop known.loop-i.i known.args.list.now ≡ [] =
-    drop_all known.args.list.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (append-nil known.loop-i.end, done, known.loop-i.invariant)
-
 pub order-place_of-loop-list-preserved {𝓁} : order-place_of-loop-list-preserved-goal {𝓁}
 order-place_of-loop-list-preserved known =
   grind (has, drop_next known.args.list.now known.loop-list.i known.element-list.is,
     at_bound known.args.list.now known.loop-list.i known.element-list.is, known.i.is, known.loop-list.invariant,
     known.loop-list-test.is)
-
-pub order-walk-in_bounds-value {𝓁} : order-walk-in_bounds-value-goal {𝓁}
-order-walk-in_bounds-value known =
-  grind (auto, at_bound known.args.placed.now known.args.start known.requires.free, known.requires.lengths,
-    known.vec!len.ensures.value, known.vec!from_zero-visited.ensures.len, known.deref_mut.ensures.before)
-
-pub order-walk-way-init {𝓁} : order-walk-way-init-goal {𝓁}
-order-walk-way-init known =
-  let marks : known.borrow-deref_mut.new ≡ set (replicate (length known.args.deps.now) false) known.args.start true =
-    grind (auto, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value,
-      known.vec!from_zero-visited.ensures.elements, known.vec!len.ensures.value) in
-  let way : known.borrow-push.new ≡ [ known.args.start ] = grind (known.new-path.ensures.value, known.push.ensures.value) in
-  let inside : known.args.start < length known.args.deps.now =
-    grind (at_bound known.args.placed.now known.args.start known.requires.free, known.requires.lengths) in
-  walk_init known.args.deps.now known.args.placed.now known.args.start known.borrow-deref_mut.new known.borrow-push.new
-    marks way inside (read_of known.args.placed.now known.args.start known.requires.free)
-
-pub order-walk-in_bounds-deps {𝓁} : order-walk-in_bounds-deps-goal {𝓁}
-order-walk-in_bounds-deps known =
-  let last : get_elem? known.way.path (length known.way.path - 1) ≡ Some known.element-value-2.value =
-    grind (auto, known.deref-top.ensures.value, known.len.ensures.value, known.element-value-2.is) in
-  below_at (length known.args.deps.now) known.way.path (length known.way.path - 1) known.element-value-2.value
-    (grind only (known.way.invariant)) last
-
-pub order-walk-open_dependency-next-requires {𝓁} : order-walk-open_dependency-next-requires-goal {𝓁}
-order-walk-open_dependency-next-requires known =
-  let below : all_below (length known.args.deps.now) known.element-deps.value ≡ true =
-    range_at (length known.args.deps.now) known.args.deps.now known.element-value-2.value known.element-deps.value
-      known.requires.ranges known.element-deps.is in
-  grind (auto, below, known.deref.ensures.value, known.requires.lengths)
-
-pub order-walk-returns-else-open_dependency-clause-ready {𝓁} : order-walk-returns-else-open_dependency-clause-ready-goal {𝓁}
-order-walk-returns-else-open_dependency-clause-ready known l found =
-  let same : known.element-value-2.value ≡ l = grind only found in
-  let last : get_elem? known.way.path (length known.way.path - 1) ≡ Some known.element-value-2.value =
-    grind (auto, known.deref-top.ensures.value, known.len.ensures.value, known.element-value-2.is) in
-  let free : get_or known.args.placed.now known.element-value-2.value false ≡ false =
-    open_at known.way.path known.args.placed.now (length known.way.path - 1) known.element-value-2.value
-      (grind only (known.way.invariant)) last in
-  let inside : known.element-value-2.value < length known.args.placed.now =
-    grind (at_bound known.args.deps.now known.element-value-2.value known.element-deps.is, known.requires.lengths) in
-  let open_top : get_elem? known.args.placed.now known.element-value-2.value ≡ Some false =
-    open_read known.args.placed.now known.element-value-2.value inside free in
-  let row : get_or known.args.deps.now known.element-value-2.value [] ≡ known.element-deps.value =
-    read_at known.args.deps.now known.element-value-2.value known.element-deps.value known.element-deps.is in
-  let placed_all : all_placed (get_or known.args.deps.now known.element-value-2.value []) known.args.placed.now ≡ true =
-    grind (auto, row, known.deref.ensures.value, known.open_dependency-next.ensures.none known.in-None.is) in
-  (subst (λ x. get_elem? known.args.placed.now x ≡ Some false) same open_top,
-    subst (λ x. all_placed (get_or known.args.deps.now x []) known.args.placed.now ≡ true) same placed_all)
-
-pub order-walk-in_bounds-value-3 {𝓁} : order-walk-in_bounds-value-3-goal {𝓁}
-order-walk-in_bounds-value-3 known =
-  let below : all_below (length known.args.deps.now) known.element-deps.value ≡ true =
-    range_at (length known.args.deps.now) known.args.deps.now known.element-value-2.value known.element-deps.value
-      known.requires.ranges known.element-deps.is in
-  let among : has known.element-deps.value known.in-Some.field-0 ≡ true =
-    grind (auto, (known.open_dependency-next.ensures.some known.in-Some.field-0 known.in-Some.is).0,
-      known.deref.ensures.value) in
-  let inside : known.in-Some.field-0 < length known.args.deps.now =
-    below_has (length known.args.deps.now) known.element-deps.value known.in-Some.field-0 below among in
-  grind (auto, inside, known.way.invariant, known.deref-2.ensures.value)
-
-pub order-walk-place_of-at-requires {𝓁} : order-walk-place_of-at-requires-goal {𝓁}
-order-walk-place_of-at-requires known =
-  let seen : get_elem? known.way.visited known.in-Some.field-0 ≡ Some true =
-    grind (auto, known.deref-2.ensures.value, known.element-value-3.is, known.if-deref.is) in
-  let marked : get_or known.way.visited known.in-Some.field-0 false ≡ true =
-    read_true known.way.visited known.in-Some.field-0 seen in
-  let on_way : has known.way.path known.in-Some.field-0 ≡ true = known.way.invariant.5 known.in-Some.field-0 marked in
-  grind (auto, on_way, known.deref-then-deref.ensures.value)
-
-pub order-walk-returns-then-deref-clause-circle {𝓁} : order-walk-returns-then-deref-clause-circle-goal {𝓁}
-order-walk-returns-then-deref-clause-circle known c found =
-  let same : known.end_from.result ≡ c = grind only found in
-  let last : get_elem? known.way.path (length known.way.path - 1) ≡ Some known.element-value-2.value =
-    grind (auto, known.deref-top.ensures.value, known.len.ensures.value, known.element-value-2.is) in
-  let among : has (get_or known.args.deps.now known.element-value-2.value []) known.in-Some.field-0 ≡ true =
-    grind (auto, (known.open_dependency-next.ensures.some known.in-Some.field-0 known.in-Some.is).0,
-      known.deref.ensures.value,
-      read_at known.args.deps.now known.element-value-2.value known.element-deps.value known.element-deps.is) in
-  let longer : linked known.args.deps.now (known.way.path ++ [ known.in-Some.field-0 ]) ≡ true =
-    linked_snoc known.args.deps.now known.way.path known.element-value-2.value known.in-Some.field-0
-      (grind only (known.way.invariant)) last among in
-  let there : get_elem? known.way.path known.place_of-at.result ≡ Some known.in-Some.field-0 =
-    grind (auto, known.place_of-at.ensures.found, known.deref-then-deref.ensures.value) in
-  let ring : circle known.args.deps.now (drop known.place_of-at.result known.way.path) ≡ true =
-    circle_from known.args.deps.now known.way.path known.place_of-at.result known.in-Some.field-0 there longer in
-  let what : known.end_from.result ≡ drop known.place_of-at.result known.way.path =
-    grind (auto, known.end_from.ensures.value, known.deref-then-deref-2.ensures.value) in
-  subst (λ x. circle known.args.deps.now x ≡ true) (sym what ∙ same) ring
-
-pub order-walk-in_bounds-value-4 {𝓁} : order-walk-in_bounds-value-4-goal {𝓁}
-order-walk-in_bounds-value-4 known =
-  let below : all_below (length known.args.deps.now) known.element-deps.value ≡ true =
-    range_at (length known.args.deps.now) known.args.deps.now known.element-value-2.value known.element-deps.value
-      known.requires.ranges known.element-deps.is in
-  let among : has known.element-deps.value known.in-Some.field-0 ≡ true =
-    grind (auto, (known.open_dependency-next.ensures.some known.in-Some.field-0 known.in-Some.is).0,
-      known.deref.ensures.value) in
-  let inside : known.in-Some.field-0 < length known.args.deps.now =
-    below_has (length known.args.deps.now) known.element-deps.value known.in-Some.field-0 below among in
-  grind (auto, inside, known.way.invariant, known.deref_mut-2.ensures.before)
-
-pub order-walk-way-preserved {𝓁} : order-walk-way-preserved-goal {𝓁}
-order-walk-way-preserved known =
-  let below : all_below (length known.args.deps.now) known.element-deps.value ≡ true =
-    range_at (length known.args.deps.now) known.args.deps.now known.element-value-2.value known.element-deps.value
-      known.requires.ranges known.element-deps.is in
-  let among : has known.element-deps.value known.in-Some.field-0 ≡ true =
-    grind (auto, (known.open_dependency-next.ensures.some known.in-Some.field-0 known.in-Some.is).0,
-      known.deref.ensures.value) in
-  let inside : known.in-Some.field-0 < length known.args.deps.now =
-    below_has (length known.args.deps.now) known.element-deps.value known.in-Some.field-0 below among in
-  let dependency : has (get_or known.args.deps.now known.element-value-2.value []) known.in-Some.field-0 ≡ true =
-    grind (auto, among,
-      read_at known.args.deps.now known.element-value-2.value known.element-deps.value known.element-deps.is) in
-  let free : get_or known.args.placed.now known.in-Some.field-0 false ≡ false =
-    read_of known.args.placed.now known.in-Some.field-0
-      (known.open_dependency-next.ensures.some known.in-Some.field-0 known.in-Some.is).1 in
-  let last : get_elem? known.way.path (length known.way.path - 1) ≡ Some known.element-value-2.value =
-    grind (auto, known.deref-top.ensures.value, known.len.ensures.value, known.element-value-2.is) in
-  let marks : known.borrow-deref_mut-2.new ≡ set known.way.visited known.in-Some.field-0 true =
-    grind (auto, known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value-2) in
-  walk_step known.args.deps.now known.args.placed.now known.way.visited known.way.path known.element-value-2.value
-    known.in-Some.field-0 known.borrow-deref_mut-2.new known.borrow-push-2.new marks known.push-2.ensures.value
-    known.way.invariant.0 known.way.invariant.1 known.way.invariant.3 known.way.invariant.4 known.way.invariant.5
-    last dependency inside free
-
-pub order-walk-way-smaller {𝓁} : order-walk-way-smaller-goal {𝓁}
-order-walk-way-smaller known =
-  let marks : known.borrow-deref_mut-2.new ≡ set known.way.visited known.in-Some.field-0 true =
-    grind (auto, known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value-2) in
-  let unseen : get_elem? known.way.visited known.in-Some.field-0 ≡ Some false =
-    grind (auto, known.deref-2.ensures.value, known.element-value-3.is, known.if-deref.is) in
-  let fewer : suc (unmarked (set known.way.visited known.in-Some.field-0 true)) ≡ unmarked known.way.visited =
-    unmarked_set known.way.visited known.in-Some.field-0 unseen in
-  grind (marks, fewer)
-
-pub order-order-placing-init {𝓁} : order-order-placing-init-goal {𝓁}
-order-order-placing-init known =
-  let marks : known.vec!from_zero-placed.result ≡ replicate (length known.args.deps.now) false =
-    grind (auto, known.vec!from_zero-placed.ensures.elements, known.vec!len.ensures.value) in
-  let empty : known.new-order.result ≡ [] = grind (known.new-order.ensures.value) in
-  let size : length known.vec!from_zero-placed.result ≡ length known.args.deps.now =
-    grind (marks, length-replicate) in
-  let sorted : ordered known.args.deps.now [] known.new-order.result ≡ true = grind (ordered, empty) in
-  let into : (x : ℕ) → get_or known.vec!from_zero-placed.result x false ≡ true → has known.new-order.result x ≡ true =
-    λ x found. absurd (grind (marks, found, none_marked (length known.args.deps.now) x)) in
-  let from : (x : ℕ) → has known.new-order.result x ≡ true → get_or known.vec!from_zero-placed.result x false ≡ true =
-    λ x found. absurd (grind (has, empty, found)) in
-  (size, sorted, into, from)
-
-pub order-order-returns-else-first_open-clause-all {𝓁} : order-order-returns-else-first_open-clause-all-goal {𝓁}
-order-order-returns-else-first_open-clause-all known o found x inside =
-  let same : known.placing.order ≡ o = grind only found in
-  let full : all_true known.placing.placed ≡ true =
-    grind (auto, known.deref.ensures.value, known.first_open-start.ensures.none known.in-None.is) in
-  let marked : get_or known.placing.placed x false ≡ true =
-    marked_at known.placing.placed x full (grind (known.placing.invariant.0, inside)) in
-  subst (λ now. has now x ≡ true) same (known.placing.invariant.2 x marked)
-
-pub order-order-in_bounds-value {𝓁} : order-order-in_bounds-value-goal {𝓁}
-order-order-in_bounds-value known =
-  let free : get_elem? known.deref-2.result.now known.in-Ok.field-0 ≡ Some false =
-    (known.walk.ensures.ready known.in-Ok.field-0 known.in-Ok.is).0 in
-  grind (auto, at_bound known.deref-2.result.now known.in-Ok.field-0 free, known.deref-2.ensures.value,
-    known.deref_mut.ensures.before)
-
-pub order-order-placing-preserved {𝓁} : order-order-placing-preserved-goal {𝓁}
-order-order-placing-preserved known =
-  let ready = known.walk.ensures.ready known.in-Ok.field-0 known.in-Ok.is in
-  let free : get_elem? known.placing.placed known.in-Ok.field-0 ≡ Some false =
-    grind (auto, ready.0, known.deref-2.ensures.value) in
-  let all : all_placed (get_or known.args.deps.now known.in-Ok.field-0 []) known.placing.placed ≡ true =
-    grind (auto, ready.1, known.deref-2.ensures.value) in
-  let marks : known.borrow-deref_mut.new ≡ set known.placing.placed known.in-Ok.field-0 true =
-    grind (auto, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  order_step known.args.deps.now known.placing.placed known.placing.order known.in-Ok.field-0 known.borrow-deref_mut.new
-    known.borrow-push.new marks known.push.ensures.value known.placing.invariant.0 known.placing.invariant.1
-    known.placing.invariant.2 known.placing.invariant.3 free all
-
-pub order-order-placing-smaller {𝓁} : order-order-placing-smaller-goal {𝓁}
-order-order-placing-smaller known =
-  let free : get_elem? known.placing.placed known.in-Ok.field-0 ≡ Some false =
-    grind (auto, (known.walk.ensures.ready known.in-Ok.field-0 known.in-Ok.is).0, known.deref-2.ensures.value) in
-  let marks : known.borrow-deref_mut.new ≡ set known.placing.placed known.in-Ok.field-0 true =
-    grind (auto, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  let fewer : suc (unmarked (set known.placing.placed known.in-Ok.field-0 true)) ≡ unmarked known.placing.placed =
-    unmarked_set known.placing.placed known.in-Ok.field-0 free in
-  grind (marks, fewer)
-
-pub check-same-returns-then-len-len {𝓁} : check-same-returns-then-len-len-goal {𝓁}
-check-same-returns-then-len-len known =
-  let differ : length known.args.one.now ≢ length known.args.other.now =
-    λ equal. known.if-len-len.is (grind (known.len.ensures.value, known.len-2.ensures.value, equal)) in
-  grind (same_length known.args.one.now known.args.other.now differ)
-
-pub check-same-loop-i-init {𝓁} : check-same-loop-i-init-goal {𝓁}
-check-same-loop-i-init known =
-  let equal : length known.args.one.now ≡ length known.args.other.now =
-    grind (known.len.ensures.value, known.len-2.ensures.value, known.if-len-len.is) in
-  let all_one : take known.len-i.result known.args.one.now ≡ known.args.one.now =
-    take_all known.args.one.now known.len-i.result (grind (known.len-i.ensures.value)) in
-  let all_other : take known.len-i.result known.args.other.now ≡ known.args.other.now =
-    take_all known.args.other.now known.len-i.result (grind (known.len-i.ensures.value, equal)) in
-  (grind (known.len-i.ensures.value), equal, grind (all_one, all_other))
-
-pub check-same-returns-then-one-other {𝓁} : check-same-returns-then-one-other-goal {𝓁}
-check-same-returns-then-one-other known =
-  grind (same_differ known.args.one.now known.args.other.now known.i.result known.element-one.value
-    known.element-other.value known.element-one.is known.element-other.is known.if-one-other.is)
 
 pub check-same-loop-i-preserved {𝓁} : check-same-loop-i-preserved-goal {𝓁}
 check-same-loop-i-preserved known =
@@ -391,29 +159,6 @@ check-made_before-loop-i-preserved known =
     known.listed.ensures.value, known.deref.ensures.value, known.if-listed.is, known.i.is, known.loop-i-test.is,
     known.loop-i.invariant)
 
-pub check-reads_known-returns-then-not-made_before {𝓁} : check-reads_known-returns-then-not-made_before-goal {𝓁}
-check-reads_known-returns-then-not-made_before known step found =
-  let step_is : known.element-steps.value ≡ step = grind only (known.element-steps.is, found) in
-  let all_of : List (List ℕ) = known.args.sources.now ++ made (take known.args.at known.args.steps.now) in
-  let at_i : get_elem? known.element-steps.value.inputs known.loop-i.i ≡ Some known.deref-2.result.now =
-    grind (auto, known.element-value.is, known.deref.ensures.value, known.deref-2.ensures.value) in
-  let not_source : listed known.args.sources.now known.deref-2.result.now ≡ false =
-    grind (known.listed.ensures.value, known.if-not-listed.is) in
-  let same_path : known.deref-then-not-listed-2.result.now ≡ known.deref-2.result.now =
-    grind (auto, known.element-value.is, known.element-value-2.is, known.deref.ensures.value,
-      known.deref-then-not-listed.ensures.value, known.deref-2.ensures.value, known.deref-then-not-listed-2.ensures.value) in
-  let not_made : listed (made (take known.args.at known.args.steps.now)) known.deref-2.result.now ≡ false =
-    grind (known.made_before.ensures.value, known.if-not-made_before.is, same_path) in
-  let absent : listed all_of known.deref-2.result.now ≡ false =
-    grind (listed_append known.args.sources.now (made (take known.args.at known.args.steps.now)) known.deref-2.result.now,
-      not_source, not_made) in
-  let none : all_listed known.element-steps.value.inputs all_of ≡ false =
-    unlisted known.element-steps.value.inputs all_of known.loop-i.i known.deref-2.result.now at_i absent in
-  grind (none, step_is)
-
-pub check-first_unsound-loop-i-init {𝓁} : check-first_unsound-loop-i-init-goal {𝓁}
-check-first_unsound-loop-i-init known = grind (append-nil known.args.sources.now, take, drop, made)
-
 pub check-reads_known-loop-i-preserved {𝓁} : check-reads_known-loop-i-preserved-goal {𝓁}
 check-reads_known-loop-i-preserved known =
   let all_of : List (List ℕ) = known.args.sources.now ++ made (take known.args.at known.args.steps.now) in
@@ -439,10 +184,6 @@ check-reads_known-loop-i-preserved known =
   let inside : known.loop-i.i < length known.element-steps.value.inputs =
     at_bound known.element-steps.value.inputs known.loop-i.i at_i in
   grind (all_listed, split, there, inside, known.i.is, known.loop-i.invariant)
-
-pub check-writes_new-loop-i-init {𝓁} : check-writes_new-loop-i-init-goal {𝓁}
-check-writes_new-loop-i-init known =
-  grind (take, drop, append-nil (known.args.sources.now ++ made (take known.args.at known.args.steps.now)))
 
 pub check-writes_new-returns-then-made_before {𝓁} : check-writes_new-returns-then-made_before-goal {𝓁}
 check-writes_new-returns-then-made_before known step found =
@@ -619,51 +360,17 @@ check-first_astray-loop-i-preserved known =
       ] in
   (inside, placed, now)
 
-pub plan-returns-clause-every {𝓁} : plan-returns-clause-every-goal {𝓁}
-plan-returns-clause-every known p found x inside =
-  let same : known.in-Ok.field-0 ≡ p.order = grind only found in
-  let size : length known.deps-deps.result ≡ length known.args.libraries.now =
-    grind (known.deps-deps.ensures.value, length_deps known.args.libraries.now) in
-  let there : has known.in-Ok.field-0 x ≡ true =
-    known.order.ensures.all known.in-Ok.field-0 known.in-Ok.is x (grind (size, inside, known.deref.ensures.value)) in
-  subst (λ o. has o x ≡ true) same there
-
-pub make-add-loop-byte-preserved {𝓁} : make-add-loop-byte-preserved-goal {𝓁}
-make-add-loop-byte-preserved known =
-  grind (auto, append_assoc, known.next.ensures.value, known.in-Some.is, known.push.ensures.value,
-    known.loop-byte.invariant)
-
-pub make-add-returns {𝓁} : make-add-returns-goal {𝓁}
-make-add-returns known =
-  grind (auto, append-nil, known.next.ensures.value, known.in-None.is, known.end-to, known.loop-byte.invariant)
-
 pub make-copy-loop-i-preserved {𝓁} : make-copy-loop-i-preserved-goal {𝓁}
 make-copy-loop-i-preserved known =
   grind (take_next known.args.text.now known.loop-i.i known.element-text.is,
     at_bound known.args.text.now known.loop-i.i known.element-text.is, known.push.ensures.value, known.i.is,
     known.loop-i.invariant)
 
-pub make-copy-returns {𝓁} : make-copy-returns-goal {𝓁}
-make-copy-returns known =
-  let all : take known.loop-i.i known.args.text.now ≡ known.args.text.now =
-    take_all known.args.text.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (all, known.loop-i.invariant)
-
-pub make-join-loop-i-init {𝓁} : make-join-loop-i-init-goal {𝓁}
-make-join-loop-i-init known =
-  grind (take, append-nil, known.copy-path.ensures.value, known.push.ensures.value)
-
 pub make-join-loop-i-preserved {𝓁} : make-join-loop-i-preserved-goal {𝓁}
 make-join-loop-i-preserved known =
   grind (append_assoc, take_next known.args.file.now known.loop-i.i known.element-file.is,
     at_bound known.args.file.now known.loop-i.i known.element-file.is, known.push-2.ensures.value, known.i.is,
     known.loop-i.invariant)
-
-pub make-join-returns {𝓁} : make-join-returns-goal {𝓁}
-make-join-returns known =
-  let all : take known.loop-i.i known.args.file.now ≡ known.args.file.now =
-    take_all known.args.file.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (join, append_assoc, all, known.loop-i.invariant)
 
 pub make-deps-loop-i-preserved {𝓁} : make-deps-loop-i-preserved-goal {𝓁}
 make-deps-loop-i-preserved known =
@@ -672,23 +379,11 @@ make-deps-loop-i-preserved known =
     at_bound known.args.libraries.now known.loop-i.i known.element-libraries.is, known.numbers.ensures.value,
     known.deref.ensures.value, known.push.ensures.value, known.i.is, known.loop-i.invariant)
 
-pub make-deps-returns {𝓁} : make-deps-returns-goal {𝓁}
-make-deps-returns known =
-  let all : take known.loop-i.i known.args.libraries.now ≡ known.args.libraries.now =
-    take_all known.args.libraries.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (all, known.loop-i.invariant)
-
 pub make-numbers-loop-i-preserved {𝓁} : make-numbers-loop-i-preserved-goal {𝓁}
 make-numbers-loop-i-preserved known =
   grind (take_next known.args.list.now known.loop-i.i known.element-list.is,
     at_bound known.args.list.now known.loop-i.i known.element-list.is, known.push.ensures.value, known.i.is,
     known.loop-i.invariant)
-
-pub make-numbers-returns {𝓁} : make-numbers-returns-goal {𝓁}
-make-numbers-returns known =
-  let all : take known.loop-i.i known.args.list.now ≡ known.args.list.now =
-    take_all known.args.list.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (all, known.loop-i.invariant)
 
 pub make-names-loop-i-preserved {𝓁} : make-names-loop-i-preserved-goal {𝓁}
 make-names-loop-i-preserved known =
@@ -716,19 +411,6 @@ make-names-loop-i-preserved known =
       ] in
   (inside, now)
 
-pub make-names-returns {𝓁} : make-names-returns-goal {𝓁}
-make-names-returns known =
-  let all : take known.loop-i.i known.args.numbers.now ≡ known.args.numbers.now =
-    take_all known.args.numbers.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (all, known.loop-i.invariant)
-
-pub make-sources-loop-i-init {𝓁} : make-sources-loop-i-init-goal {𝓁}
-make-sources-loop-i-init known =
-  grind (append-nil, append_assoc, take, files_of, known.new-all.ensures.value, known.copy.ensures.value,
-    known.deref.ensures.value, known.push.ensures.value, known.deref-2.ensures.value, known.append.ensures.value,
-    known.deref-3.ensures.value, known.append-2.ensures.value, known.folders-logic.ensures.value,
-    known.folders-linux.ensures.value, known.append-3.ensures.value, known.append-4.ensures.value)
-
 pub make-sources-loop-i-preserved {𝓁} : make-sources-loop-i-preserved-goal {𝓁}
 make-sources-loop-i-preserved known =
   let libraries = known.args.libraries.now in
@@ -746,29 +428,11 @@ make-sources-loop-i-preserved known =
   let inside : known.i.result ≤ length libraries = grind (at_bound libraries i known.element-libraries.is, known.i.is) in
   (inside, grind (own, step, append_assoc, known.loop-i.invariant.1))
 
-pub make-sources-returns {𝓁} : make-sources-returns-goal {𝓁}
-make-sources-returns known =
-  let all : take known.loop-i.i known.args.libraries.now ≡ known.args.libraries.now =
-    take_all known.args.libraries.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (sources, all, known.loop-i.invariant)
-
-pub make-append-loop-i-init {𝓁} : make-append-loop-i-init-goal {𝓁}
-make-append-loop-i-init known = grind (take, append-nil known.args.to.old)
-
 pub make-append-loop-i-preserved {𝓁} : make-append-loop-i-preserved-goal {𝓁}
 make-append-loop-i-preserved known =
   grind (append_assoc, take_next known.args.paths.now known.loop-i.i known.element-paths.is,
     at_bound known.args.paths.now known.loop-i.i known.element-paths.is, known.copy.ensures.value,
     known.deref.ensures.value, known.push.ensures.value, known.i.is, known.loop-i.invariant)
-
-pub make-append-returns {𝓁} : make-append-returns-goal {𝓁}
-make-append-returns known =
-  let all : take known.loop-i.i known.args.paths.now ≡ known.args.paths.now =
-    take_all known.args.paths.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (all, known.end-to, known.loop-i.invariant)
-
-pub make-append_in-loop-i-init {𝓁} : make-append_in-loop-i-init-goal {𝓁}
-make-append_in-loop-i-init known = grind (take, joined, append-nil known.args.to.old)
 
 pub make-append_in-loop-i-preserved {𝓁} : make-append_in-loop-i-preserved-goal {𝓁}
 make-append_in-loop-i-preserved known =
@@ -776,17 +440,6 @@ make-append_in-loop-i-preserved known =
     take_next known.args.files.now known.loop-i.i known.element-files.is,
     at_bound known.args.files.now known.loop-i.i known.element-files.is, known.join.ensures.value,
     known.deref.ensures.value, known.push.ensures.value, known.i.is, known.loop-i.invariant)
-
-pub make-append_in-returns {𝓁} : make-append_in-returns-goal {𝓁}
-make-append_in-returns known =
-  let all : take known.loop-i.i known.args.files.now ≡ known.args.files.now =
-    take_all known.args.files.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (all, known.end-to, known.loop-i.invariant)
-
-pub make-holds-returns-then-list-x {𝓁} : make-holds-returns-then-list-x-goal {𝓁}
-make-holds-returns-then-list-x known =
-  grind (has, drop_next known.args.list.now known.loop-i.i known.element-list.is, known.if-list-x.is,
-    known.loop-i.invariant)
 
 pub make-holds-loop-i-preserved {𝓁} : make-holds-loop-i-preserved-goal {𝓁}
 make-holds-loop-i-preserved known =
@@ -835,11 +488,6 @@ make-folders-loop-i-preserved known =
   let inside : known.i.result ≤ length roots = grind (at_bound roots i known.element-roots.is, known.i.is) in
   (inside, grind (auto, step, known.folder_of.ensures.value, known.deref.ensures.value, known.push.ensures.value,
     known.loop-i.invariant.1))
-
-pub check-member-returns-then-list-x {𝓁} : check-member-returns-then-list-x-goal {𝓁}
-check-member-returns-then-list-x known =
-  let split = drop_next known.args.list.now known.loop-i.i known.element-list.is in
-  grind (has, split, known.if-list-x.is, known.loop-i.invariant.1)
 
 pub check-member-loop-i-preserved {𝓁} : check-member-loop-i-preserved-goal {𝓁}
 check-member-loop-i-preserved known =
@@ -924,23 +572,6 @@ check-ends_with_name-loop-i-preserved known =
     ap (λ n. take n path) known.i.is ∙ take_next path i known.element-path.is in
   (inside, grind (next, append_assoc, known.push-2.ensures.value, known.i.is, known.loop-i.invariant.1))
 
-pub check-ends_with_name-returns {𝓁} : check-ends_with_name-returns-goal {𝓁}
-check-ends_with_name-returns known =
-  λ yes.
-  elim known.after-if-len-len.branch [
-    | inl way ↦
-        let word = known.args.word.now in
-        let path = known.args.path.now in
-        let tail : known.loop-i.tail ≡ 61 ∷ path =
-          grind (known.loop-i.invariant.1,
-            take_all path known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is))) in
-        let k : ℕ = way.len-then-len-len.result - way.len-then-len-len-2.result in
-        let found : same (drop k word) (61 ∷ path) ≡ true =
-          grind (auto, way.index.ensures.value, way.deref.ensures.value, way.same.ensures.value, way.if-same.is, tail) in
-        ends_at word k (61 ∷ path) found
-    | inr way ↦ absurd (grind (way.value-is, yes))
-  ]
-
 pub check-all_named-loop-i-preserved {𝓁} : check-all_named-loop-i-preserved-goal {𝓁}
 check-all_named-loop-i-preserved known =
   let files = known.args.files.now in
@@ -950,114 +581,6 @@ check-all_named-loop-i-preserved known =
   (inside, grind (auto, joined, all_named, split, known.join-path.ensures.value, known.named.ensures.value,
     known.if-not-named.is, known.deref.ensures.value, known.deref-2.ensures.value, known.i.is,
     known.loop-i.invariant.1))
-
-pub check-named-returns-then-ends_with_name {𝓁} : check-named-returns-then-ends_with_name-goal {𝓁}
-check-named-returns-then-ends_with_name known = λ yes.
-  let word = known.element-words.value in
-  let ended : ends word (61 ∷ known.args.path.now) ≡ true =
-    grind (auto, known.ends_with_name.ensures.value known.if-ends_with_name.is, known.deref.ensures.value) in
-  grind (named_at known.args.words.now known.loop-i.i word known.args.path.now, auto, known.element-words.is, ended)
-
-pub check-theorem_reads-returns {𝓁} : check-theorem_reads-returns-goal {𝓁}
-check-theorem_reads-returns known = λ yes library found.
-  elim known.after-if-sources.branch [
-    | inl way ↦
-        let lib_is : known.element-libraries.value ≡ library = grind only (known.element-libraries.is, found) in
-        let sources : all_listed (joined library.folder library.sources) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_files-sources.ensures.value way.if-sources.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let specs : all_listed (joined library.folder library.specs) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_files-specs.ensures.value way.if-specs.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let proofs : all_listed (joined library.folder library.proofs) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_files-proofs.ensures.value way.if-proofs.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let interfaces : all_listed (made_each known.args.libraries.now library.deps ext_rti false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-interfaces.ensures.value way.if-interfaces.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let contracts : all_listed (made_each known.args.libraries.now library.deps ext_contracts false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-contracts.ensures.value way.if-contracts.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let listed_below : all_listed (made_each known.args.libraries.now library.deps ext_below false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-listed_below.ensures.value way.if-listed_below.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let standard : all_listed (made_each known.args.libraries.now known.args.below.now ext_contracts true) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-standard.ensures.value way.if-standard.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let standard_below : all_listed (made_each known.args.libraries.now known.args.below.now ext_below true) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-standard_below.ensures.value way.if-standard_below.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let code : all_listed (made_each known.args.libraries.now (cond library.const_eval library.deps []) ext_rtc false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-code.ensures.value way.if-code.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let mine : all_listed (made_each known.args.libraries.now (own_crate known.args.number known.args.own) ext_contracts false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-mine.ensures.value way.if-mine.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let mine_below : all_listed (made_each known.args.libraries.now (own_crate known.args.number known.args.own) ext_below false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-mine_below.ensures.value way.if-mine_below.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let mine_records : all_listed (made_each known.args.libraries.now (own_crate known.args.number known.args.own) ext_records false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-mine_records.ensures.value way.if-mine_records.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let spec_words : all_named known.args.step.now.words (joined library.folder (cond known.args.own [] library.specs)) ≡ true =
-          grind (auto, known.all_named-spec_words.ensures.value way.if-spec_words.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        let proof_words : all_named known.args.step.now.words (joined library.folder library.proofs) ≡ true =
-          grind (auto, known.all_named-proof_words.ensures.value way.if-proof_words.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value, known.deref-19.ensures.value, known.deref-20.ensures.value, known.deref-21.ensures.value, known.deref-22.ensures.value, known.deref-23.ensures.value, known.deref-24.ensures.value, known.deref-25.ensures.value, known.deref-26.ensures.value) in
-        (grind (all_groups, sources, specs, proofs, interfaces, contracts, listed_below, standard, standard_below, code, mine,
-           mine_below, mine_records),
-         grind (named_groups, spec_words, proof_words))
-    | inr way ↦ absurd (grind (way.value-is, yes))
-  ]
-
-pub check-contracts_reads-returns {𝓁} : check-contracts_reads-returns-goal {𝓁}
-check-contracts_reads-returns known = λ yes library found.
-  elim known.after-if-sources.branch [
-    | inl way ↦
-        let lib_is : known.element-libraries.value ≡ library = grind only (known.element-libraries.is, found) in
-        let sources : all_listed (joined library.folder library.sources) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_files-sources.ensures.value way.if-sources.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        let specs : all_listed (joined library.folder library.specs) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_files-specs.ensures.value way.if-specs.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        let interfaces : all_listed (made_each known.args.libraries.now library.deps ext_rti false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-interfaces.ensures.value way.if-interfaces.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        let contracts : all_listed (made_each known.args.libraries.now library.deps ext_contracts false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-contracts.ensures.value way.if-contracts.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        let listed_below : all_listed (made_each known.args.libraries.now library.deps ext_below false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-listed_below.ensures.value way.if-listed_below.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        let standard : all_listed (made_each known.args.libraries.now known.args.below.now ext_contracts true) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-standard.ensures.value way.if-standard.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        let standard_below : all_listed (made_each known.args.libraries.now known.args.below.now ext_below true) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-standard_below.ensures.value way.if-standard_below.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        let code : all_listed (made_each known.args.libraries.now (cond library.const_eval library.deps []) ext_rtc false) known.args.step.now.inputs ≡ true =
-          grind (auto, known.has_made-code.ensures.value way.if-code.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        let spec_words : all_named known.args.step.now.words (joined library.folder library.specs) ≡ true =
-          grind (auto, known.all_named-spec_words.ensures.value way.if-spec_words.is, lib_is, known.deref.ensures.value, known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value, known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value, known.deref-9.ensures.value, known.deref-10.ensures.value, known.deref-11.ensures.value, known.deref-12.ensures.value, known.deref-13.ensures.value, known.deref-14.ensures.value, known.deref-15.ensures.value, known.deref-16.ensures.value, known.deref-17.ensures.value, known.deref-18.ensures.value) in
-        (grind (all_groups, sources, specs, interfaces, contracts, listed_below, standard, standard_below, code),
-         grind (named_groups, spec_words))
-    | inr way ↦ absurd (grind (way.value-is, yes))
-  ]
-
-pub check-has_theorem-returns-then-theorem_reads {𝓁} : check-has_theorem-returns-then-theorem_reads-goal {𝓁}
-check-has_theorem-returns-then-theorem_reads known = λ yes library found.
-  let steps = known.args.steps.now in
-  let step = known.element-steps.value in
-  let of : is_of known.args.number known.args.kind step ≡ true =
-    grind (auto, known.is_of.ensures.value, known.if-is_of.is) in
-  let pair = known.theorem_reads.ensures.value known.if-theorem_reads.is library found in
-  grind (auto, step_at steps known.loop-i.i step known.args.number known.args.kind
-    (theorem_needs known.args.libraries.now library known.args.number known.args.below.now known.args.own)
-    (theorem_named library known.args.own) known.element-steps.is of, pair.0, pair.1)
-
-pub check-has_contracts-returns-then-contracts_reads {𝓁} : check-has_contracts-returns-then-contracts_reads-goal {𝓁}
-check-has_contracts-returns-then-contracts_reads known = λ yes library found.
-  let steps = known.args.steps.now in
-  let step = known.element-steps.value in
-  let of : is_of known.args.number 4 step ≡ true =
-    grind (auto, known.is_of.ensures.value, known.if-is_of.is) in
-  let pair = known.contracts_reads.ensures.value known.if-contracts_reads.is library found in
-  grind (auto, step_at steps known.loop-i.i step known.args.number 4
-    (contracts_needs known.args.libraries.now library known.args.below.now) [ joined library.folder library.specs ]
-    known.element-steps.is of, pair.0, pair.1)
-
-pub check-has_reader-returns-then-has_made {𝓁} : check-has_reader-returns-then-has_made-goal {𝓁}
-check-has_reader-returns-then-has_made known = λ yes.
-  let steps = known.args.steps.now in
-  let step = known.element-steps.value in
-  let group : List (List ℕ) = made_each known.args.libraries.now [ known.args.number ] known.args.extension.now false in
-  let of : is_of known.args.number known.args.kind step ≡ true =
-    grind (auto, known.is_of.ensures.value, known.if-is_of.is) in
-  let reads : all_listed group step.inputs ≡ true =
-    grind (auto, known.has_made.ensures.value known.if-has_made.is, known.deref.ensures.value) in
-  grind (step_at steps known.loop-i.i step known.args.number known.args.kind [ group ] [] known.element-steps.is of,
-    all_groups, named_groups, reads)
 
 pub check-first_partial-loop-i-preserved {𝓁} : check-first_partial-loop-i-preserved-goal {𝓁}
 check-first_partial-loop-i-preserved known =
@@ -1114,42 +637,3 @@ check-tried-returns known =
   let contracts : contracted libs below under known.args.steps.now ≡ true =
     grind (contracted, all, known.loop-i.invariant.3) in
   grind (tried, tried_one, found, at_target, contracts, known.has_trial.ensures.value yes lib found)
-
-pub check-has_trial-returns-then-has_made {𝓁} : check-has_trial-returns-then-has_made-goal {𝓁}
-check-has_trial-returns-then-has_made known = λ yes library found.
-  let steps = known.args.steps.now in
-  let step = known.element-steps.value in
-  let of : is_of known.args.number 9 step ≡ true =
-    grind (auto, known.is_of.ensures.value, known.if-is_of.is) in
-  let pair = known.theorem_reads.ensures.value known.if-theorem_reads.is library found in
-  let records : all_listed (made_each known.args.libraries.now known.args.below.now ext_records false) step.inputs ≡ true =
-    grind (auto, known.has_made.ensures.value known.if-has_made.is) in
-  grind (auto, step_at steps known.loop-i.i step known.args.number 9
-    (trial_needs known.args.libraries.now library known.args.number known.args.below.now)
-    (theorem_named library false) known.element-steps.is of, all_groups, records, pair.0, pair.1)
-
-pub make-folder_of-returns {𝓁} : make-folder_of-returns-goal {𝓁}
-make-folder_of-returns known =
-  let root = known.args.root.now in
-  elim known.if-i-len-2.branch [
-    | inl way ↦
-        let all : drop way.loop-i-then-i-len.i root ≡ [] =
-          drop_past root way.loop-i-then-i-len.i
-            (grind (way.len-then-i-len.ensures.value, way.loop-i-then-i-len-test.is)) in
-        grind (all, append-nil, way.loop-i-then-i-len.invariant.1, way.push-then-i-len.ensures.value, way.folder-is)
-    | inr way ↦
-        let all : drop known.loop-i.i root ≡ [] =
-          drop_past root known.loop-i.i (grind (known.len-2.ensures.value, way.if-i-len-2.is)) in
-        grind (folder_of, all, known.loop-i.invariant.1, known.new-folder.ensures.value, way.folder-is)
-  ]
-
-pub make-folders-returns {𝓁} : make-folders-returns-goal {𝓁}
-make-folders-returns known =
-  let all : take known.loop-i.i known.args.roots.now ≡ known.args.roots.now =
-    take_all known.args.roots.now known.loop-i.i (grind (known.len.ensures.value, known.loop-i-test.is)) in
-  grind (all, known.loop-i.invariant.1)
-
-pub check-has_one-returns-then-number-len {𝓁} : check-has_one-returns-then-number-len-goal {𝓁}
-check-has_one-returns-then-number-len known = λ yes.
-  grind (made_one, all_listed, read_past known.args.libraries.now known.args.number
-    (grind (known.if-number-len.is, known.len.ensures.value)))
