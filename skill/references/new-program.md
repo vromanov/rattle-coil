@@ -93,13 +93,26 @@ The goal is true, but nothing in the invariant said why. The line `now.found ≤
 
 ## When a goal stays open
 
+An open goal `loop-byte-preserved` doesn't say which part of the invariant fails. Take parts out of the invariant and run `trial` again: the last part that you took is the one.
+`trial lines --full` prints what is known at the goal. `open`, `record`, `yes`, `no` and `some` are words of AnTT, so give no variable these names.
+
 Take the first that works. Each step is dearer than the one before.
 
 1. **Is it true?** If not, the code or the promise is wrong. Goals find bugs.
 2. **A stronger invariant**, or a promise of the function that is called. This closes most goals.
 3. **`prove! { FACT };` in the body** for a fact that two goals need, see [proofs.md](proofs.md#the-steps). It is proved once, and Rattle uses it for all goals behind it.
-4. **`check find lines`**: is there a lemma that closes the goal? It prints the line to write.
-5. **A lemma of your own** about plain lists and numbers. It goes into the rule set, so Rattle uses it from then on, and into `specs/Lemmas.antt` if other libraries need it.
+4. **`check find lines`**: is there a lemma that closes the goal? It prints the line to write. About a function of your own `specs/` nobody has a lemma yet: go to 5.
+5. **A lemma of your own** about plain lists and numbers, by cases and a call of itself, in `proofs/Lib.antt` above the rule set. In the set, Rattle uses it from then on:
+
+   ```antt
+   pub grows : (current : ℕ) (text : List ℕ) → current ≤ largest (line_lengths current text)
+   grows current [] = grind (largest, line_lengths)
+   grows current (byte ∷ rest) = grind (largest, line_lengths, grows (current + 1) rest)
+
+   pub ruleset default_tactic = (auto, grows)
+   ```
+
+   If other libraries need it, it goes into `specs/Lemmas.antt`.
 6. **An answer by hand** for this one goal. It is the last resort: Rattle never tries such a goal again.
 
 `check needless lines --lemmas` (3 s) says which answers and lemmas Rattle doesn't need any more.
