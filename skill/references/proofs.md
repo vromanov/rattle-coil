@@ -1,6 +1,6 @@
 # Answering open goals
 
-`check docs rattle` has the syntax, the block of imports and the naming of goals. `docs errors` explains messages.
+`coil docs rattle` has the syntax, the block of imports and the naming of goals. `docs errors` explains messages.
 This page has only what cost time here.
 
 ## Contents
@@ -70,7 +70,7 @@ needed made a goal fail that was proved before, since a search stops after 1,000
 **A lemma can serve other crates too.** `proofs` can't be imported by them, `specs` can. Put the lemma into `specs/Lemmas.antt` (`mod Lemmas where`, and
 `pub mod Lemmas` at the top of `specs/Lib.antt`). The other crate writes `from Rattle.CRATE.specs.Lemmas use NAME` above its rule set. Tried: with a
 lemma of `buffer` the crate `words` is proved, and without it two goals stay open.
-After a change of a promise, an invariant or a lemma, a goal can close without its old proof. **Run `check needless CRATE --lemmas`** before you
+After a change of a promise, an invariant or a lemma, a goal can close without its old proof. **Run `coil needless CRATE --lemmas`** before you
 commit a library: it takes out all hand proofs of goals on a copy, and names those whose goal doesn't come back, the lemmas that nothing uses,
 and the fewest lemmas for the rule set. `--write FOLDER` puts the slim proofs there. It takes no lemma out of a file, and `build` gives the verdict.
 A theorem that is a promise in itself, such as `readable` in `draw` (each text has a contrast of 4.5), is called unused too: keep it, and say above it what it promises.
@@ -196,4 +196,4 @@ contracts: `from Rattle.steps.contracts use Steps-read-Hidden`, and then
 ## A type with a parameter and an invariant
 
 `struct Queue<T>` with a `ghost` field asks for `Queue-is_parametric` in `proofs/Invariants.antt`: the invariant must not look at
-the values of `T`. Copy the form from `check examples is_parametric`.
+the values of `T`. Copy the form from `coil examples is_parametric`.

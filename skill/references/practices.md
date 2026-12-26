@@ -41,7 +41,7 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   Call the function from a proved caller, and break it with `bugs`. `ensures { ⊤ }` says nothing.
 - **Write an equation, or both directions.** `result ≡ specs.f input` has no hole. `result ≡ true → ...` alone accepts a function that
   always says `false`. A refusal needs a clause too: it happens only if the input is malformed, or there is no room.
-- **Try a lazy body without its proofs**: `check lazy CRATE` does it for each function, and says `HOLE` where one is proved. If it doesn't try a function, look for a lemma in `proofs/` with the function's name and rename that.
+- **Try a lazy body without its proofs**: `coil lazy CRATE` does it for each function, and says `HOLE` where one is proved. If it doesn't try a function, look for a lemma in `proofs/` with the function's name and rename that.
 - **A name in a pattern binds a variable.** `Some LIMIT`, `Some 1u8`, `Some -1` and `Some 'a'` match any `Some`. Write
   `result ≡ Some types.LIMIT`. The authors list all such traps: `show rattle/docs/THREAT_MODEL_DETAILS.md:110-203`.
 - **Give each clause a name**: `ensures inside { ... }`. The open goal then says which one fails.
@@ -105,7 +105,7 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 ## Count steps
 
 A contract speaks of the result, not of the time. So a function with a loop returns how many rounds it made, as a `Steps` that exists only in the proof.
-The library is `library/steps` of this skill. A crate has it as a crate beside its own, and depends on `//crates/steps`. `check new` puts it
+The library is `library/steps` of this skill. A crate has it as a crate beside its own, and depends on `//crates/steps`. `coil new` puts it
 there as `../steps`, unless a folder of that name exists. For a crate that exists, copy the library's folder beside it. The disk map has
 the same library in `../diskmap/rattle/steps`, and `rattle/bisect` there uses it.
 
@@ -120,7 +120,7 @@ for &item in items {
 ```
 
 - **Begin each loop with `steps.one()`.** No proof forces it: under `ensures fast { result.1 ≤ .. }` a loop that never counts is proved
-  too. `check promises` does: in a function that hands `Steps` on, a loop that doesn't start with it is `MISSING`. Where the number is
+  too. `coil promises` does: in a function that hands `Steps` on, a loop that doesn't start with it is `MISSING`. Where the number is
   exact, write `≡`. It refuses the forgotten round.
 - **Put the count into the loop's invariant.** For `while i < ..`: `now.steps ≡ now.i`. For `for &item in items`:
   `now.steps + length now.item-iterator ≡ length now.items.now`. For halving: `(now.high - now.low) * 2 ^ now.steps ≤ length now.items.now`.
@@ -147,7 +147,7 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
 | arithmetic with run-time checks | 335 to 389 ms | not needed after a proof: about 205 ms |
 | memory of the disk map | 34 MB | 68 MB |
 
-- **Run the worst inputs for real, with `check extremes CRATE`.** Proofs say nothing about the stack or the seconds.
+- **Run the worst inputs for real, with `coil extremes CRATE`.** Proofs say nothing about the stack or the seconds.
   The crate is a `rattle_binary`. Without arguments it prints one line for each case, with how its time and its
   memory may grow: `tile:zeros nlog 0`. Time is `1`, `log`, `n` or `nlog`, memory is `0`, `1` or `n`. With `CASE N` it builds that
   input and calls `probe::measure`. Copy `probe.rt` from the example, `rattle/extremes` in `../diskmap`.
@@ -175,7 +175,7 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
 - **Measure memory in 7 or more runs, in turns with the old program.** One run of the disk map swings by 10 MB, more than most changes.
 - **Let the caller own the buffers.** A function that takes `&mut [T]` and has `no_effects` cannot allocate.
   Allocate at the start, and reuse.
-- **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `check run`.
+- **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `coil run`.
   Pass inputs and answers through `std::hint::black_box`, and take the median of several runs.
 - **Compare fairly**: the same algorithm, the same instruction set, equal answers, the median of several runs, both programs in turns.
   Look at the spread before you believe a median. Two equal programs differed by 17% while something else kept the machine busy.

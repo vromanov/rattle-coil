@@ -21,9 +21,9 @@ Its library has no proof by hand. Every time below was measured on 2026-12-26 on
 | a library, `lines` | all that decides: counting, sorting, layout, what a click does | yes |
 | a program, `lines_exe` | `main`: reads, calls the library, prints. As thin as it can be | no, it is in `#![dialect(Rust)]`, and is tested |
 
-`check new work/rattle/lines` makes a library that passes, with an example to replace, and `steps` beside it.
+`coil new work/rattle/lines` makes a library that passes, with an example to replace, and `steps` beside it.
 One library has one task and at most about 1,000 lines: a build proves the whole of an edited library again.
-Look first whether the work is done already. `check look WORD` searches Rattle's own library. Ours are in `rattle-base` (steps, words, buffer, tree, sort,
+Look first whether the work is done already. `coil look WORD` searches Rattle's own library. Ours are in `rattle-base` (steps, words, buffer, tree, sort,
 search, measure) and `rattle-gui`: `rg -n 'pub fn|abbrev pub' ../rattle-base/rattle`. A library in another folder is found
 if `rattle/crates.paths` names that folder.
 
@@ -83,7 +83,7 @@ count = record {
 
 ## Let Rattle prove
 
-`check trial lines` (1.7 s) tries every goal first. Write no proof before it has said what is open. Here it proved all but one:
+`coil trial lines` (1.7 s) tries every goal first. Write no proof before it has said what is open. Here it proved all but one:
 
 ```
 goal overflow_add-found, line 20 : (loop-byte.found + 1) < (address_space target)
@@ -101,7 +101,7 @@ Take the first that works. Each step is dearer than the one before.
 1. **Is it true?** If not, the code or the promise is wrong. Goals find bugs.
 2. **A stronger invariant**, or a promise of the function that is called. This closes most goals.
 3. **`prove! { FACT };` in the body** for a fact that two goals need, see [proofs.md](proofs.md#the-steps). It is proved once, and Rattle uses it for all goals behind it.
-4. **`check find lines`**: is there a lemma that closes the goal? It prints the line to write. About a function of your own `specs/` nobody has a lemma yet: go to 5.
+4. **`coil find lines`**: is there a lemma that closes the goal? It prints the line to write. About a function of your own `specs/` nobody has a lemma yet: go to 5.
 5. **A lemma of your own** about plain lists and numbers, by cases and a call of itself, in `proofs/Lib.antt` above the rule set. In the set, Rattle uses it from then on:
 
    ```antt
@@ -115,21 +115,21 @@ Take the first that works. Each step is dearer than the one before.
    If other libraries need it, it goes into `specs/Lemmas.antt`.
 6. **An answer by hand** for this one goal. It is the last resort: Rattle never tries such a goal again.
 
-`check needless lines --lemmas` (3 s) says which answers and lemmas Rattle doesn't need any more.
+`coil needless lines --lemmas` (3 s) says which answers and lemmas Rattle doesn't need any more.
 
 ## Try to break it
 
 | Command | What it asks | Here |
 |---|---|---|
-| `check promises lines` | does each function say its answer, its end, its steps and its memory? | 0.4 s |
-| `check lazy lines` | does a lazy answer such as `(0, Steps::none())` pass? | 7 s |
-| `check bugs lines` | are the bugs in `bugs.toml` refused? Write a wrong answer, a slow one, one that copies, and a mistake that you could really make | 4 bugs, 4 s |
+| `coil promises lines` | does each function say its answer, its end, its steps and its memory? | 0.4 s |
+| `coil lazy lines` | does a lazy answer such as `(0, Steps::none())` pass? | 7 s |
+| `coil bugs lines` | are the bugs in `bugs.toml` refused? Write a wrong answer, a slow one, one that copies, and a mistake that you could really make | 4 bugs, 4 s |
 
 A bug that passes is a gap in the promise, not in the proof.
 
 ## The verdict and the program
 
-`check build lines` (14 s, 0.7 s if nothing changed) gives the verdict. Only then say "proved". `check all work/rattle` does build and bugs of every library.
+`coil build lines` (14 s, 0.7 s if nothing changed) gives the verdict. Only then say "proved". `coil all work/rattle` does build and bugs of every library.
 
 `main` in `lines_exe/src/main.rt`, with `lines_exe/WINDOWS.bazel` that names it and its libraries:
 

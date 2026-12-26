@@ -13,7 +13,7 @@
 
 ## How to use this list
 
-`check promises CRATE` shows which function lacks a promise. A gap is closed by a clause, or by a line that says why not:
+`coil promises CRATE` shows which function lacks a promise. A gap is closed by a clause, or by a line that says why not:
 `/// Steps: ...` or `/// Memory: ...`. A clause is proved. A line is only read.
 A `-` under `answer` means that the function gives no result and can change nothing, so it has no answer to say.
 
@@ -59,7 +59,7 @@ The last column says who refuses code that breaks the rule. "Tried" means that a
 |---|---|
 | Rattle, tried | a proof fails. Examples are in `../diskmap/rattle/patterns` |
 | Rattle | it can be stated and proved, and nobody has tried it here |
-| audit | `check promises` |
+| audit | `coil promises` |
 | test, measure | no proof covers it |
 
 ## 1 Pure
