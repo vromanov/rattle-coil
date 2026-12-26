@@ -151,8 +151,8 @@ fn read_crate(folders: &Folders, place: &Place, program: Option<Option<&str>>) -
     if let Place::Kit(name) = place {
         if !Path::new(&format!("{folder}/BUILD.bazel")).is_file() {
             return Err(format!(
-                "{folder} isn't there: this toolchain has no `{name}` of the port's kit. Lay the toolchain out again with \
-                 Coil's tests/toolchain.sh, which makes it, or set COIL_KIT to a folder that has {name}/"
+                "{folder} isn't there: this toolchain has no `{name}` of the port's kit. Lay a toolchain out with \
+                 `coil lay`, which makes it, or set COIL_KIT to a folder that has {name}/"
             ));
         }
     }
