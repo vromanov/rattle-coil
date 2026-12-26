@@ -90,7 +90,7 @@ tests and examples. `coil lay` writes it, and `coil authors` adds it to a toolch
 |---|---|
 | `coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]` | compiles the program of a crate. It proves nothing |
 | `coil run CRATE[:NAME] [WORD...]` | builds the program as `exe` does, and runs it with the words and 3 GB of memory |
-| `coil extremes CRATE[:NAME]` | runs a program's cases on 1,000 to 1,000,000 items: crashes, and growth of time and memory |
+| `coil extremes CRATE[:NAME]` | runs a program's cases on 1,000 to 1,000,000 items with 1 MB of stack: crashes, and growth of time and memory |
 
 ```
 > coil exe lines_exe lines.exe
