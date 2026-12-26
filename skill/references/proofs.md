@@ -1,7 +1,7 @@
 # Answering open goals
 
 `coil docs rattle` has the syntax, the block of imports and the naming of goals. `docs errors` explains messages.
-This page has only what cost time here.
+This page has only what cost time in practice.
 
 ## Contents
 
@@ -47,11 +47,11 @@ from Rattle.core.specs.Lemmas.Auto use auto
 pub ruleset default_tactic = (auto, append-nil, append_assoc, digits.reads_on, digits.smaller)
 ```
 
-Measured in `rattle/words`: of 16 goals answered by hand, Rattle alone closes 4, and with the crate's 8 lemmas 11. `build` proves it so too, and the
+Measured in `words` of rattle-base: of 16 goals answered by hand, Rattle alone closes 4, and with the crate's 8 lemmas 11. `build` proves it so too, and the
 proofs shrink from 363 lines to 213.
 **Begin with the authors' own sets.** `docs rattle`, "Answering goals", has a table: which set for which code. `with_elements` and `with_lists` (`Rattle.core.specs.Lemmas.Auto`)
 for slices, lists and `==`, `at_bound` (`Rattle.core.specs.Lemmas.Unsafe.Elements`) for an index inside of a slice, `with_powers` for `1 << k`, `digit_laws` and `bit_laws` (`native.Bits`),
-`with_iterators`, `with_maps`, `lanes` for SIMD, `signed`. We overlooked it until 2026-12-26: no set of ours had one, and 51 files name `at_bound` by hand. With the first three in the
+`with_iterators`, `with_maps`, `lanes` for SIMD, `signed`. It is easy to overlook them and to name `at_bound` by hand. With the first three in the
 set, 19 of 72 hand proofs in six libraries became needless, in `tree` 11 of 14, in `button` and `list` none. What they cost a trial isn't measured yet, so measure it.
 **Before the proofs, the design.** `docs large` is one page: settle the promise, run and time the code before you prove it, write the plain version first, put the mathematics into
 lemmas that cite no goal, and keep guesses out of the proof by a check of their result. It calls proofs redone after a change of design the largest avoidable cost.
@@ -74,7 +74,7 @@ After a change of a promise, an invariant or a lemma, a goal can close without i
 commit a library: it takes out all hand proofs of goals on a copy, and names those whose goal doesn't come back, the lemmas that nothing uses,
 and the fewest lemmas for the rule set. `--write FOLDER` puts the slim proofs there. It takes no lemma out of a file, and `build` gives the verdict.
 A theorem that is a promise in itself, such as `readable` in `draw` (each text has a contrast of 4.5), is called unused too: keep it, and say above it what it promises.
-A rule set has a price, since each goal tries its lemmas. Two libraries of the disk map, tried on 2026-12-26: in `words` 8 lemmas took 150 of 363 lines away,
+A rule set has a price, since each goal tries its lemmas. Two libraries, tried: in `words` 8 lemmas took 150 of 363 lines away,
 and 12 of 15 bugs were refused by a promise, before 3. In `layout` 4 lemmas took 86 lines away, no more bugs were refused by a promise, and a trial took
 9.0 s, before 2.8 s. So the rule set is right for `words` and wrong for `layout`.
 
@@ -162,7 +162,7 @@ loop-i = λ now. (end : Progress) → Counts (drop now.i now.nodes) now.now end 
 ```
 
 A step is then one fact about the first item of the rest, and nobody needs a lemma about a list with an item at its end.
-After the loop the rest is empty, so `end` is the result. `count` and `heard` in `rattle/scan` of the disk map are short examples.
+After the loop the rest is empty, so `end` is the result. `count` and `heard` in `crates/scan` of the disk map are short examples.
 
 ## A buffer of the caller, `out: &mut [T]`
 
@@ -191,7 +191,7 @@ A function with a line `ghost change: { ℕ → ℕ };` takes an argument that o
 
 A generic function that uses `Steps` needs a binder in its invariant and in each lemma of its goals, or the names don't fit. It comes from the library's
 contracts: `from Rattle.steps.contracts use Steps-read-Hidden`, and then
-`list {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → list-given {𝓁, _} generics`. `rattle/listing` of the disk map has both.
+`list {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → list-given {𝓁, _} generics`. `crates/listing` of the disk map has both.
 
 ## A type with a parameter and an invariant
 

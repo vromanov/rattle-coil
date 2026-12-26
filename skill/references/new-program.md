@@ -1,7 +1,7 @@
 # Writing a new program
 
 The whole way, on a program that was really made this way: `lines FILE...` prints how many lines each file has.
-Its library has no proof by hand. Every time below was measured on 2026-12-26 on this machine.
+Its library has no proof by hand. Every time below was measured on one desktop computer.
 
 ## Contents
 
@@ -21,11 +21,12 @@ Its library has no proof by hand. Every time below was measured on 2026-12-26 on
 | a library, `lines` | all that decides: counting, sorting, layout, what a click does | yes |
 | a program, `lines_exe` | `main`: reads, calls the library, prints. As thin as it can be | no, it is in `#![dialect(Rust)]`, and is tested |
 
-`coil new work/rattle/lines` makes a library that passes, with an example to replace, and `steps` beside it.
+`coil new lines` makes a library that passes, with an example to replace, and `steps` beside it.
 One library has one task and at most about 1,000 lines: a build proves the whole of an edited library again.
-Look first whether the work is done already. `coil look WORD` searches Rattle's own library. Ours are in `rattle-base` (steps, words, buffer, tree, sort,
-search, measure) and `rattle-gui`: `rg -n 'pub fn|abbrev pub' ../rattle-base/rattle`. A library in another folder is found
-if `rattle/crates.paths` names that folder.
+Look first whether the work is done already. `coil look WORD` searches Rattle's own library. More proved libraries are in
+[rattle-base](https://github.com/vromanov/rattle-base) (steps, words, buffer, tree, search, measure, patterns) and
+[rattle-gui](https://github.com/vromanov/rattle-gui). With a clone of one beside your project, `rg -n 'pub fn|abbrev pub' ../rattle-base/crates`
+lists what it has. A library in another folder is found if `crates.paths` names that folder.
 
 ## The promise first
 
@@ -129,7 +130,7 @@ A bug that passes is a gap in the promise, not in the proof.
 
 ## The verdict and the program
 
-`coil build lines` (14 s, 0.7 s if nothing changed) gives the verdict. Only then say "proved". `coil all work/rattle` does build and bugs of every library.
+`coil build lines` (14 s, 0.7 s if nothing changed) gives the verdict. Only then say "proved". `coil all .` does build and bugs of every library.
 
 `main` in `lines_exe/src/main.rt`, with `lines_exe/WINDOWS.bazel` that names it and its libraries:
 
@@ -165,7 +166,7 @@ rattle_binary(
 )
 ```
 
-`coil exe lines_exe lines.exe` makes the Windows program, without WSL, in 1 s (188 KB). It counted a file of 100 MB in 62 ms, as many lines as `wc -l`.
+`coil exe lines_exe lines.exe` makes the Windows program in 1 s (188 KB). It counted a file of 100 MB in 62 ms, as many lines as `wc -l`.
 Test `main` as any program: a missing file, an empty one, a large one. No theorem covers it.
 
 ## Rules that save the most time

@@ -1,57 +1,175 @@
-# Coil
+# rattle-coil
 
-Coil proves Rattle libraries and builds Windows programs on Windows, without WSL, Bazel or Docker.
-This is the main repository: it says how to check, how to prove without doing anything twice, and how all of it stays fast.
+`coil` proves libraries and builds programs written in Rattle, on Windows, without WSL, Bazel or Docker.
 
-## The first proved library
+[Rattle](https://github.com/anthropics/rattle) is a Rust-like language. A function states **promises** about what it
+does, and the build proves them for every input, or fails. The command is `coil`. The repository is `rattle-coil`.
+
+## What it looks like
+
+A function promises to count the line ends of a text. Break it so that it counts carriage returns, and the build
+says which statement doesn't hold:
 
 ```
-coil/coil.exe trial work/rattle/lines             # the open goals, a few seconds
-coil/coil.exe build work/rattle/lines             # the verdict
-coil/coil.exe exe work/rattle/lines_exe lines.exe # the Windows program
+> coil trial lines
+error: `count` has goals that its tactic doesn't prove
+ --> crates/lines/src/lib.rt:9:1
+    goal loop-byte-preserved, line 16 : ...
 ```
 
-[skill/references/new-program.md](skill/references/new-program.md) writes this program from an empty folder, with every file. A person or an agent who
-did it for the first time needed about 6 minutes.
+Put it right again, and it is proved:
 
-A computer without Coil needs a toolchain first: [docs/tools.md](docs/tools.md).
+```
+> coil build lines
+verdict: the whole crate is proved
+```
 
-## Where to read
+## What you can do with it
 
-| Question | Read |
+| You want to | Command |
 |---|---|
-| What do I promise, and how do I write it? | [promises.md](skill/references/promises.md), [practices.md](skill/references/practices.md) |
-| A goal stays open | [proofs.md](skill/references/proofs.md) |
-| What does each command do, what does it keep, where does it write? | [docs/commands.md](docs/commands.md) |
-| How is the `.exe` made? | [docs/exe.md](docs/exe.md) |
-| What is the proof of a program worth on Windows? | [docs/proof-to-exe.md](docs/proof-to-exe.md) |
-| What is next, and what was decided? | [docs/todo.md](docs/todo.md), [docs/handoff.md](docs/handoff.md) |
+| start a library that already passes | `coil new FOLDER` |
+| see in seconds what isn't proved yet | `coil trial FOLDER` |
+| prove a library, with all that it uses | `coil build FOLDER` |
+| check that the promises refuse wrong code | `coil bugs FOLDER` |
+| find a function that promises too little | `coil promises FOLDER`, `coil lazy FOLDER` |
+| close an open goal with a lemma that exists | `coil find FOLDER` |
+| make a Windows program | `coil exe CRATE FILE.exe` |
+| check everything that changed, at once | `coil all FOLDER...` |
 
-## Nothing is proved twice
+## Get started
 
-1. **Rattle goes first.** `trial` tries every goal. A proof by hand is only for what it leaves open, and `check needless` finds those that it doesn't need any more.
-2. **What was proved helps the next proof.** A lemma goes into the rule set of its library, a set that others need into `specs/Lemmas.antt`, and a fact that
-   two goals need into the body, with `prove!`.
-3. **An answer is kept.** The same text, tool and compiler give the known answer in 0.1 s, in each copy of a repository.
-4. **The standard library is proved once** for a toolchain, by `coil prepare`.
+You need:
 
-## The repositories
+- Windows 11, 64-bit,
+- 16 GB of memory,
+- about 4 GB of disk for the toolchain and its proofs, and up to 10 GB for what `coil` keeps.
 
-| Repository | Holds | Uses |
-|---|---|---|
-| `rattle-coil` | this one: the checks, the builds, the skill for agents | |
-| `rattle-base` | proved libraries for any program: lists of words, buffers, sorting, searching, counting steps | |
-| `rattle-gui` | the engine for windows: layout, drawing, animation, controls | `rattle-base` |
-| `gui-hands` | works a window without a person, compares pictures, measures | `rattle-base` |
-| `diskmap` | the disk map, a program on all of these | the three above |
-| `rattle-windows` | the prover and the compiler for Windows, as changes to sources that aren't ours | |
-| `langbench` | the same tasks in several languages, timed | |
+### Get `coil`
 
-They lie beside each other in one folder. A library names another as `//crates/NAME`. If it isn't beside, the file `rattle/crates.paths` says in which
-other folder to look, one path a line. A name that stands in two places is an error.
+**There is no release yet.** A release will be one file, `coil-X.Y.Z-windows-x64.zip`, with `coil.exe`, the toolchain
+and the proved standard library, and its checksum in `SHA256SUMS`. Until then you need a copy of `coil.exe` to
+[build it from source](docs/toolchain.md), so today only people who have one can go on.
 
-## Rules
+The program is not signed. At the first start of a downloaded copy, Windows SmartScreen shows **Windows protected
+your PC**, with an unknown publisher. Before you go on, check that the file is the released one:
 
-- "Proved" is said only after `build`, and with the promise it is about.
-- `coil` writes only below `coil`. No check reads or writes the user's drive as a whole.
-- A finding goes into the skill at once, in the same change as the work.
+```
+Get-FileHash .\coil-X.Y.Z-windows-x64.zip -Algorithm SHA256
+```
+
+The 64 characters under `Hash` have to be those in the line of `SHA256SUMS` with the same file name. Upper and
+lower case don't matter. If they match, choose **More info**, then **Run anyway**. If they don't, delete the file.
+
+### Tell it where to work
+
+Put the folder of `coil.exe` on your `PATH`, and name a folder for all that `coil` writes, in PowerShell:
+
+```
+$env:COIL_HOME = "$env:LOCALAPPDATA\coil"
+```
+
+`coil` takes the toolchain that `COIL_TOOLCHAIN` names. Without it, it takes the one that `coil prepare` last took
+into use, or else the folder `toolchain` in the home. `coil` without words prints the home and the toolchain.
+
+### The first proof
+
+In an empty folder:
+
+```
+> coil new lines
+lines/BUILD.bazel
+lines/bugs.toml
+lines/proofs/Invariants.antt
+lines/proofs/Lib.antt
+lines/src/lib.rt
+steps/BUILD.bazel
+steps/bugs.toml
+steps/proofs/Invariants.antt
+steps/proofs/Lib.antt
+steps/src/lib.rt
+> coil trial lines
+lines passes its trial. Only a build checks the rest, and gives a verdict.
+> coil build lines
+verdict: the whole crate is proved
+```
+
+The first build took under a minute. A toolchain that was never used proves the standard library first, once, which
+takes about 9 minutes and 14 GB of memory.
+
+[A first program](docs/first-program.md) goes on from here to a proved line counter and its `.exe`.
+
+## How to use it
+
+| To | Read |
+|---|---|
+| write a program from an empty folder | [a first program](docs/first-program.md) |
+| see each command, its options and what it writes | [the commands](docs/commands.md) |
+| decide what to promise | [promises](skill/references/promises.md), [practices](skill/references/practices.md) |
+| close a goal that stays open | [proofs](skill/references/proofs.md) |
+| let a coding agent write Rattle | copy the folder [`skill/`](skill/SKILL.md) to `~/.claude/skills/rattle` |
+| understand a word | [glossary](docs/glossary.md) |
+
+A trial is quick and rests on earlier runs. A build is the proof. An answer of a build that passed is kept: the same
+text, `coil` and toolchain get it in 0.1 s, in each copy of a repository.
+
+## What is proved, and what isn't
+
+`coil` skips a step when nothing that it was made from changed. That decision is itself proved, in
+[`keep`](keep/src/lib.rt):
+
+```rust
+pub fn has_to_run(made_with: &[u8], now: &[u8]) -> bool
+    ensures { result ≡ false → made_with.now ≡ now.now }
+    ensures { made_with.now ≡ now.now → result ≡ false }
+```
+
+`made_with` describes the step that made an output, and `now` the step that would run: the program, each word, and
+the name and digest of each input. The first clause says: a step is skipped only if both are the same. The second
+says: if both are the same, it is skipped. It holds for every pair, not for those that a test tried.
+
+Also proved: the order of the steps, and that no step or file is forgotten (`plan`), and which crates a program
+needs (`link`).
+
+Not proved:
+
+- the rest of `coil`, which reads files, starts the compiler and prints,
+- that the words that `coil` gives the compiler are the right ones: a test compares them with those of Rattle's own
+  build,
+- any `.exe`, `coil.exe` included: see [from a proof to an .exe](docs/proof-and-exe.md),
+- the compiler, the prover and Windows.
+
+## Limits
+
+- Windows 11, 64-bit only. Windows 10 wasn't tried.
+- A proof is about the Linux build of the code. The Windows program is compiled from the same source.
+- A program that calls C code gets no verdict.
+- Sources need LF line ends. A clause over two lines with CR LF is refused: `carriage return (U+000D)`.
+- Windows programs come from a third party's port of the compiler, whose sources nobody here has reviewed in full.
+  It runs in a sandbox without network.
+- `find`, `docs`, `show` and `examples` need `authors.pack` in the toolchain.
+- One run at a time works on a project. A second one waits.
+
+## Build from source and test
+
+```
+coil exe coil out/coil.exe            # coil itself
+coil all judge keep link plan table   # the proof and the planted bugs of its libraries
+```
+
+[The toolchain](docs/toolchain.md) says how to make a toolchain from the sources.
+
+## Help, contributing, license
+
+- Questions, bugs and ideas: open an issue. Maintained by [@vromanov](https://github.com/vromanov).
+- [CONTRIBUTING.md](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [security](SECURITY.md).
+- [Apache License 2.0](LICENSE).
+
+## The other repositories
+
+- [rattle-base](https://github.com/vromanov/rattle-base): proved libraries for any program.
+- [rattle-gui](https://github.com/vromanov/rattle-gui): an engine for windows with proved parts.
+- [gui-hands](https://github.com/vromanov/gui-hands): works a window without a person, for tests.
+- [diskmap](https://github.com/vromanov/diskmap): a program that shows what fills a disk.
+- [rattle-windows](https://github.com/vromanov/rattle-windows): the Rattle prover and compiler for Windows.
+- [langbench](https://github.com/vromanov/langbench): the same tasks in several languages, timed.
