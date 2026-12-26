@@ -123,6 +123,8 @@ fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]
     };
     run.open_stage(crate::kind_name(&step.kind))?;
     let healthy = format!("{}/{cache}", run.store.stage);
+    // Each bug runs a trial.
+    run.give_pack(true)?;
     // The bugs' caches have second names of its files: what they hold has to be the same after all bugs.
     let before = run.store.digest_tree(&healthy)?;
     let mut made = store::Twinned { linked: 0, copied: 0, bytes: 0 };

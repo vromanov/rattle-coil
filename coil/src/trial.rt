@@ -3,6 +3,7 @@
 //! promised.
 
 use crate::clock::Clock;
+use crate::pack;
 use crate::project::{self, Places};
 use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
@@ -106,6 +107,8 @@ pub struct Run {
     pub needs_cache: bool,
     /// The lock of the shared part, while this run holds it.
     shared_lock: Option<usize>,
+    /// The pack that the programs of a trial are given: its file and digest. A build checks from disk.
+    pack: Option<(String, String)>,
 }
 
 /// Whether a step that writes this file is one that only the toolchain decides.
@@ -154,6 +157,19 @@ impl Run {
         let digest = hex_digest(&self.store.api, self.state.as_bytes())?;
         self.sandbox = Some(Sandbox::open(self.store.api, &digest, &format!("{}/granted", self.state))?);
         self.clock.phase("the container", started);
+        Ok(())
+    }
+
+    /// Whether the programs that start from now are given the pack, and their stages leave its files out: those of a
+    /// trial are. The other steps of a trial's plan write what a build takes over, so they read the disk.
+    #[unconfined]
+    pub fn give_pack(&mut self, is_given: bool) -> Result<(), String> {
+        self.open_sandbox()?;
+        let file = self.pack.as_ref().filter(|_| is_given).map(|(file, _)| file.clone());
+        self.store.leaves_packed = file.is_some();
+        if let Some(sandbox) = &mut self.sandbox {
+            sandbox.pack = file;
+        }
         Ok(())
     }
 
@@ -430,7 +446,11 @@ impl Run {
         // Named for the cache, which no step of a build has: a trial leaves a build's record of the theorem.
         let kept = format!("{}/kept/{cache}", self.state);
         let said_before = format!("{}/said/{theorem}", self.state);
-        let inputs = self.inputs_of(step, name)?;
+        let mut inputs = self.inputs_of(step, name)?;
+        // A step that is given a pack can read what it doesn't declare. No input's name has a `:`.
+        if let Some((_, digest)) = &self.pack {
+            inputs.push(Read { name: b"pack:external".to_vec(), digest: digest.clone().into_bytes() });
+        }
         let now = keep::text(&self.program, &step.words, &inputs);
         let is_answered = !self.needs_cache || {
             self.open_stage(crate::kind_name(&step.kind))?;
@@ -457,7 +477,10 @@ impl Run {
             self.store.remove(&format!("{}/{cache}", self.store.stage))?;
         }
         store::write(&mark, b"")?;
-        let (code, mut said) = self.start(step, name, Some(cache))?;
+        self.give_pack(true)?;
+        let started = self.start(step, name, Some(cache));
+        self.give_pack(false)?;
+        let (code, mut said) = started?;
         self.store.remove(&mark)?;
         let has_theorem = self.store.exists(&format!("{}/{theorem}", self.store.stage));
         conclude(&mut said, code, has_theorem, name);
@@ -754,8 +777,14 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let state = state.clone();
-    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, shared_lock: None };
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, shared_lock: None, pack: None };
     open_shared(&mut run, anew)?;
+    if pack::IS_USED && !is_build {
+        if let Some(found) = pack::load(&api, &format!("{}/{}", run.store.shared, pack::FILE)) {
+            run.store.packed = found.names;
+            run.pack = Some((found.file, found.digest));
+        }
+    }
     let name = String::from(name);
     let folder = String::from(folder);
     Ok(Opened { api, held, run, tools, planned, names, libraries, name, folder, root, is_build })

@@ -103,6 +103,17 @@ name and digest of each file of the toolchain.
 
 `tests/shared.py` tries two runs at once, a killed one and the rights.
 
+## The pack
+
+**Off** (`IS_USED` in `coil/src/pack.rt`): the prover's reader answers wrongly for some files of a pack, such as
+`std.contracts`, and a trial then says `an interface is damaged`.
+
+On, `coil prepare` packs what a project's trial reads below `external`, of the toolchain's files and of the shared ones,
+into `pack/external.pack` of the shared part, so that a prover can map one file instead of opening thousands. A trial
+gets it, and its stage leaves those files out. The other steps, and each build, read the disk. The format is at the head
+of `coil/src/pack.rt`. Beside it, `external.pack.kept` has its digest, size, time and number. With the switch on,
+`tests/pack.py` reads the pack by the format alone and compares each file, and `tests/packed.py` runs a trial with it.
+
 ## What a state keeps
 
 - A state belongs to one project folder, so two worktrees have their own. With one `COIL_STATE` for both, each run finds
@@ -233,6 +244,7 @@ py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                     #
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                   # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                      # no file is changed by a second name
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                    # a kept answer is of its text alone
+py -I tests/pack.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                       # the pack, 10 min, only with it on
 ```
 
 `keep/` is checked as `plan/` is.

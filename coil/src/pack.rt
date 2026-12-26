@@ -1,0 +1,204 @@
+//! The pack: the files that the steps of a project read below `external`, in one file that a prover can map instead of
+//! opening each. Little-endian. A header of 32 bytes: `RTPACK1\0`, the number of entries, where the names begin, the
+//! file's length. Then an entry of 32 bytes each: where its name is and how long, 0 for a file or 1 for a folder, and of
+//! a file where its bytes are and how many, of a folder its first child and how many. Entry 0 is the root, with an empty
+//! name. A folder's children follow it, one after the other, their names rising by bytes. Then the names, then the bytes
+//! of the files, each at a multiple of 8. Nothing here is promised: the prover's reader is what is proved.
+
+use crate::sha::hex_digest;
+use crate::store;
+use crate::win::{Api, list, stat};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+
+const HEADER: u64 = 32;
+const ENTRY: u64 = 32;
+
+/// Whether `prepare` makes a pack and trials are given it. Off: the prover's reader answers wrongly for some files of a
+/// pack, such as `std.contracts` (`an interface is damaged`), so it isn't used at all.
+pub const IS_USED: bool = false;
+/// Where the pack of a shared part lies in it.
+pub const FILE: &str = "pack/external.pack";
+/// The variable by which a prover is given a pack.
+const VARIABLE: &str = "RATTLE_PACK";
+
+/// A pack that is whole, as it can be given to a prover.
+pub struct Pack {
+    pub file: String,
+    pub digest: String,
+    /// The name of each of its files below the root.
+    pub names: BTreeSet<String>,
+}
+
+/// The pack in this file, if it is still the one that was written.
+#[unconfined]
+pub fn load(api: &Api, file: &str) -> Option<Pack> {
+    let kept = String::from_utf8_lossy(&store::read(&format!("{file}.kept")).ok()?).into_owned();
+    let mut lines = kept.lines();
+    let digest = String::from(lines.next()?);
+    let state = String::from(lines.next()?);
+    if state_of(api, file).ok().flatten() != Some(state) {
+        return None;
+    }
+    let names = lines.map(String::from).collect();
+    Some(Pack { file: String::from(file), digest, names })
+}
+
+/// Whether the prover reads packs: both of its programs name the variable that gives one. A prover that reads none
+/// would miss the files that a stage leaves out.
+#[unconfined]
+pub fn reads_packs(rattle: &str) -> Result<bool, String> {
+    let folder = crate::trial::parent(rattle);
+    let narrow = VARIABLE.as_bytes();
+    let wide: Vec<u8> = narrow.iter().flat_map(|byte| [*byte, 0]).collect();
+    for program in [String::from(rattle), format!("{folder}/antt.dll")] {
+        let bytes = store::read(&program)?;
+        if ![narrow, &wide].iter().any(|name| bytes.windows(name.len()).any(|at| at == *name)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// What a pack holds.
+pub struct Packed {
+    pub files: usize,
+    pub bytes: u64,
+}
+
+/// The next multiple of 8.
+fn aligned(at: u64) -> u64 {
+    (at + 7) / 8 * 8
+}
+
+#[unconfined]
+fn number(out: &mut Vec<u8>, value: u64) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+#[unconfined]
+fn short(out: &mut Vec<u8>, value: u64) -> Result<(), String> {
+    let value = u32::try_from(value).map_err(|_| String::from("the pack's names are too long"))?;
+    out.extend_from_slice(&value.to_le_bytes());
+    Ok(())
+}
+
+/// Writes the pack of these files to `to`, beside its place and then renamed, and beside it what tells that it is still
+/// the file that was written, its digest, size, time and number, and the names of its files. `files` has each name below the root, with `/` between
+/// its parts, and the file that has its bytes.
+#[unconfined]
+pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Packed, String> {
+    let mut below: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    below.insert(String::new(), BTreeSet::new());
+    for name in files.keys() {
+        let mut rest = name.as_str();
+        loop {
+            let (folder, part) = rest.rsplit_once('/').unwrap_or(("", rest));
+            below.entry(String::from(folder)).or_default().insert(String::from(part));
+            if folder.is_empty() {
+                break;
+            }
+            rest = folder;
+        }
+    }
+    // Breadth first, so that the children of a folder stand together and after it: each entry's path and name, and of a
+    // folder its first child and how many.
+    let mut entries: Vec<(String, String)> = vec![(String::new(), String::new())];
+    let mut children: Vec<Option<(usize, usize)>> = Vec::new();
+    let mut at = 0;
+    while at < entries.len() {
+        let path = entries[at].0.clone();
+        match below.get(&path) {
+            Some(names) => {
+                children.push(Some((entries.len(), names.len())));
+                for name in names {
+                    let child = if path.is_empty() { name.clone() } else { format!("{path}/{name}") };
+                    entries.push((child, name.clone()));
+                }
+            }
+            None => children.push(None),
+        }
+        at += 1;
+    }
+    let names_begin = HEADER + ENTRY * entries.len() as u64;
+    let names_length: u64 = entries.iter().map(|(_, name)| name.len() as u64).sum();
+    let mut name_at = names_begin;
+    let mut data_at = aligned(names_begin + names_length);
+    let mut table = Vec::new();
+    // The files in the order of their bytes: each one's place, where it begins and how long it is.
+    let mut data: Vec<(String, u64, u64)> = Vec::new();
+    for ((path, name), folder) in entries.iter().zip(&children) {
+        short(&mut table, name_at)?;
+        short(&mut table, name.len() as u64)?;
+        name_at += name.len() as u64;
+        match folder {
+            Some((first, count)) => {
+                number(&mut table, 1);
+                number(&mut table, *first as u64);
+                number(&mut table, *count as u64);
+            }
+            None => {
+                let Some(place) = files.get(path) else {
+                    return Err(format!("the pack has no file for {path}"));
+                };
+                let Some((_, size, _)) = stat(api, place) else {
+                    return Err(format!("{place} can't be read"));
+                };
+                number(&mut table, 0);
+                number(&mut table, data_at);
+                number(&mut table, size);
+                data.push((place.clone(), data_at, size));
+                data_at = aligned(data_at + size);
+            }
+        }
+    }
+    let length = data.last().map_or(aligned(names_begin + names_length), |(_, at, size)| at + size);
+    let mut index = Vec::from(*b"RTPACK1\0");
+    number(&mut index, entries.len() as u64);
+    number(&mut index, names_begin);
+    number(&mut index, length);
+    index.append(&mut table);
+    for (_, name) in &entries {
+        index.extend_from_slice(name.as_bytes());
+    }
+    // Without this file there is no pack, until the new one is whole.
+    store::remove(api, &format!("{to}.kept"))?;
+    let new = format!("{to}.new");
+    let failed = |error: std::io::Error| format!("{new} can't be written: {error}");
+    let mut out = std::fs::File::create(&new).map_err(failed)?;
+    out.write_all(&index).map_err(failed)?;
+    let mut written = index.len() as u64;
+    for (place, at, size) in &data {
+        let bytes = store::read(place)?;
+        if bytes.len() as u64 != *size {
+            return Err(format!("{place} changed while it was packed"));
+        }
+        out.write_all(&[0; 8][..(*at - written) as usize]).map_err(failed)?;
+        out.write_all(&bytes).map_err(failed)?;
+        written = at + size;
+    }
+    out.write_all(&[0; 8][..(length.max(written) - written) as usize]).map_err(failed)?;
+    drop(out);
+    let digest = hex_digest(api, &store::read(&new)?)?;
+    std::fs::rename(&new, to).map_err(|error| format!("{to} can't be written: {error}"))?;
+    let Some(state) = state_of(api, to)? else {
+        return Err(format!("{to} isn't there"));
+    };
+    let mut kept = format!("{digest}\n{state}\n");
+    for name in files.keys() {
+        kept.push_str(name);
+        kept.push('\n');
+    }
+    store::write(&format!("{to}.kept"), kept.as_bytes())?;
+    Ok(Packed { files: data.len(), bytes: length })
+}
+
+/// The size, the time of the last write and the number of the file.
+#[unconfined]
+fn state_of(api: &Api, path: &str) -> Result<Option<String>, String> {
+    let Some((folder, name)) = path.rsplit_once('/') else {
+        return Ok(None);
+    };
+    let entry = list(api, folder)?.into_iter().find(|entry| entry.name == name);
+    Ok(entry.map(|entry| format!("{} {} {}", entry.size, entry.written, entry.file)))
+}

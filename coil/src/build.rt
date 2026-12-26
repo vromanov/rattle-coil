@@ -3,6 +3,8 @@
 //! read. What the verdict takes as given comes from `judge`. Nothing here is promised.
 
 use crate::answers::{self, Answer, Question};
+use crate::pack::{self, Packed};
+use crate::project::{self, Places};
 use crate::store;
 use crate::win::Api;
 use crate::trial::{self, Opened, show, text, texts};
@@ -107,6 +109,44 @@ fn judged(opened: &Opened, answer: &mut Answer) -> Result<bool, String> {
 const RULE: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_binary\")\n\
     rattle_binary(\n    name = \"prepare\",\n    deps = [\"@rattle//library/std\"],\n)\n";
 const MAIN: &str = "#![targets(\"x86_64-linux\")]\n\nfn main() -> u8 {\n    0\n}\n";
+/// A library with one below it, which reaches as much: its trial reads files that the program's doesn't, such as
+/// `std.rtc`. Both are only planned.
+const PACKED_RULE: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\
+    rattle_library(\n    name = \"packed\",\n    deps = [\"//crates/under\", \"@rattle//library/std\"],\n)\n";
+const UNDER_RULE: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\
+    rattle_library(\n    name = \"under\",\n    deps = [\"@rattle//library/std\"],\n)\n";
+const NOTHING: &str = "#![targets(\"x86_64-linux\")]\n";
+
+/// Packs what a project's trial reads below `external`: those inputs of a trial of the small program and of a small
+/// library with one below it, which reach the whole standard library, that no step which all projects share makes. A build takes no pack:
+/// it checks from disk. `None` if this prover reads no pack.
+#[unconfined]
+fn pack_shared(opened: &Opened, work: &str) -> Result<Option<Packed>, String> {
+    let toolchain = opened.run.store.toolchain.clone();
+    let compiler = opened.planned.steps.iter().find_map(|step| step.words.first());
+    let compiler = text(compiler.ok_or_else(|| String::from("the plan has no step"))?);
+    if !pack::IS_USED || !pack::reads_packs(&format!("{toolchain}/{compiler}"))? {
+        return Ok(None);
+    }
+    let named = project::toolchain(&format!("{toolchain}/toolchain.txt"))?;
+    let places = Places { project: format!("{work}/crates"), toolchain };
+    let library = project::libraries(&[String::from("crates/packed")], "", &named, &places, false)?;
+    let mut inputs = BTreeSet::new();
+    for libraries in [&opened.libraries, &library] {
+        let trial = plan::trial(libraries, &opened.tools, 0).map_err(|_| String::from("the trial can't be planned"))?;
+        for step in &trial.steps {
+            if step.outputs.first().is_some_and(|output| output.starts_with(b"crates/")) {
+                inputs.extend(texts(&step.inputs).into_iter().filter(|input| input.starts_with("external/")));
+            }
+        }
+    }
+    let inputs: Vec<String> = inputs.into_iter().collect();
+    let below = opened.run.store.files_of(&inputs)?.into_iter()
+        .filter_map(|(name, place)| name.strip_prefix("external/").map(|name| (String::from(name), place)))
+        .collect();
+    let to = format!("{}/{}", opened.run.store.shared, pack::FILE);
+    Ok(Some(pack::write(&opened.run.store.api, &below, &to)?))
+}
 
 /// Proves what all projects of this toolchain share, from nothing, so that no first check waits for it.
 #[unconfined]
@@ -118,6 +158,10 @@ pub fn prepare(full: bool) -> Result<bool, String> {
     store::remove(&api, &work)?;
     store::write(&format!("{work}/crates/prepare/BUILD.bazel"), RULE.as_bytes())?;
     store::write(&format!("{work}/crates/prepare/src/main.rt"), MAIN.as_bytes())?;
+    for (name, rule) in [("packed", PACKED_RULE), ("under", UNDER_RULE)] {
+        store::write(&format!("{work}/crates/{name}/BUILD.bazel"), rule.as_bytes())?;
+        store::write(&format!("{work}/crates/{name}/src/lib.rt"), NOTHING.as_bytes())?;
+    }
     let state = format!("{work}/state");
     let mut opened = trial::open_in(&format!("{work}/crates/prepare"), "prepare", true, Some(state))?;
     let shared = opened.run.store.shared.clone();
@@ -130,10 +174,20 @@ pub fn prepare(full: bool) -> Result<bool, String> {
         }
         Err(problem) => Err(problem),
     };
+    let packed = match proved {
+        Ok(true) => Some(pack_shared(&opened, &work)),
+        _ => None,
+    };
     opened.close()?;
     store::remove(&api, &work)?;
-    if let Ok(true) = proved {
+    if let Some(packed) = packed {
+        let packed = packed?;
         println!("proved for every project of this toolchain: {shared}");
+        match packed {
+            Some(packed) => println!("packed: {} files, {:.0} MB", packed.files, packed.bytes as f64 / 1e6),
+            None if pack::IS_USED => println!("no pack: this prover reads none"),
+            None => {}
+        }
     }
     println!("Elapsed time: {:.3}s", started.elapsed().as_secs_f64());
     proved

@@ -88,6 +88,10 @@ pub struct Store {
     pub files_read: usize,
     /// A build believes no file of the state for its size and time: each is read, once in a run.
     pub is_fresh: bool,
+    /// The names below `external` that the run's pack has.
+    pub packed: BTreeSet<String>,
+    /// The stage that is made next leaves them out: its program is given the pack.
+    pub leaves_packed: bool,
 }
 
 /// What `twin_folder` made: files that got a second name, files that were copied, and the bytes of those.
@@ -124,6 +128,8 @@ impl Store {
             listed: BTreeMap::new(),
             files_read: 0,
             is_fresh: false,
+            packed: BTreeSet::new(),
+            leaves_packed: false,
         };
         for folder in [&store.store, &store.stages] {
             store.folder(folder)?;
@@ -428,12 +434,18 @@ impl Store {
         Ok(wanted)
     }
 
+    /// Where each file of these inputs is: its name, then the file. A folder gives each file in it.
+    #[unconfined]
+    pub fn files_of(&self, inputs: &[String]) -> Result<BTreeMap<String, String>, String> {
+        Ok(self.wanted(inputs)?.into_iter().map(|(name, wanted)| (name, wanted.place)).collect())
+    }
+
     /// Makes the stage hold the files that these inputs name, and nothing else: whatever else is there goes, a file
     /// that a run left as one that somebody put there or made anew. A second name stays while it is the file's. The one
     /// folder that `cache` names, of AnTT, is left as it is.
     #[unconfined]
     pub fn stage_inputs(&mut self, inputs: &[String], cache: Option<&str>) -> Result<(), String> {
-        let wanted = self.wanted(inputs)?;
+        let mut wanted = self.wanted(inputs)?;
         let mut folders = BTreeSet::new();
         for name in wanted.keys() {
             let mut rest = name.as_str();
@@ -443,6 +455,10 @@ impl Store {
                 }
                 rest = folder;
             }
+        }
+        // The folders stay: a program writes into some of them.
+        if self.leaves_packed {
+            wanted.retain(|name, _| !name.strip_prefix("external/").is_some_and(|below| self.packed.contains(below)));
         }
         let mut present = BTreeSet::new();
         // Each folder of the stage with a `/` after it, and itself as the empty one.
@@ -588,6 +604,10 @@ impl Store {
     #[unconfined]
     pub fn keep_output(&mut self, name: &str) -> Result<(), String> {
         self.forget(name);
+        // A pack hides the disk: one that may have an older text of a shared file is no longer one.
+        if name.starts_with("external/") {
+            self.remove(&format!("{}/{}.kept", self.shared, crate::pack::FILE))?;
+        }
         let written = format!("{}/{name}", self.stage);
         self.copy(&written, &self.home(name))?;
         self.remove(&written)

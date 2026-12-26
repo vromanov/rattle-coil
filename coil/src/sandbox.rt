@@ -22,6 +22,8 @@ pub struct Sandbox {
     state_text: String,
     /// The capability that each program of any state has.
     shared: usize,
+    /// The file of the pack that each program is given, whose root is the `external` of its folder.
+    pub pack: Option<String>,
     /// The file that names each folder and file whose grant was finished.
     marks: String,
     marked: BTreeSet<String>,
@@ -410,7 +412,7 @@ impl Sandbox {
         let state_text = capability(digest)?;
         let state = sid_of(&api, &state_text)?;
         let marks = String::from(marks);
-        Ok(Sandbox { api, sid: sid[0], sid_text, state, state_text, shared, marks, marked })
+        Ok(Sandbox { api, sid: sid[0], sid_text, state, state_text, shared, pack: None, marks, marked })
     }
 
     /// Whether the grant of this path was finished, and is still there.
@@ -477,7 +479,7 @@ impl Sandbox {
     ) -> Result<Running, String> {
         let system = std::env::var("SystemRoot").unwrap_or_else(|_| String::from("C:\\Windows"));
         let scratch = scratch.replace('/', "\\");
-        let variables = [
+        let mut variables = vec![
             // Without it CreateProcessW fails. It is the step's own folder, and not the user's.
             format!("LOCALAPPDATA={scratch}"),
             format!("PATH={system}\\System32"),
@@ -485,6 +487,10 @@ impl Sandbox {
             format!("TEMP={scratch}"),
             format!("TMP={scratch}"),
         ];
+        if let Some(pack) = &self.pack {
+            variables.push(format!("RATTLE_PACK={}", pack.replace('/', "\\")));
+            variables.push(format!("RATTLE_PACK_ROOT={}\\external", folder.replace('/', "\\")));
+        }
         let mut block: Vec<u16> = Vec::new();
         for variable in &variables {
             block.extend_from_slice(&wide(variable));
