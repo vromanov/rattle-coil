@@ -65,3 +65,27 @@ name = "order_of_the_list"
 meaning = "the crates go as they are listed, a crate before one that it depends on"
 old = "    let order = match order::order(&deps) {\n        Ok(order) => order,\n        Err(circle) => return Err(Error::Circle(circle)),\n    };"
 new = "    let mut order = Vec::new();\n    let mut next = 0;\n    while next < units.len() {\n        order.push(next);\n        next += 1;\n    }"
+
+[[bug]]
+name = "target_ignored"
+meaning = "a Windows program is made, whatever target is asked for"
+old = "    words.push(copy(system));\n"
+new = "    words.push(b\"x86_64-windows\".to_vec());\n"
+
+[[bug]]
+name = "linux_with_windows_crates"
+meaning = "a crate that needs Windows is built for Linux"
+old = "            return Err(Error::Windows(number));\n"
+new = "            let _ = number;\n"
+
+[[bug]]
+name = "dll_crate_allowed"
+meaning = "only the kit counts as needing Windows, not a crate that names a DLL"
+old = "if unit.kit || !unit.dlls.is_empty() {"
+new = "if unit.kit {"
+
+[[bug]]
+name = "windows_refused"
+meaning = "a crate that needs Windows is refused for Windows too"
+old = "    if !same(system, b\"x86_64-windows\") {\n"
+new = "    if !same(system, b\"x86_64-linux\") {\n"

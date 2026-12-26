@@ -1,7 +1,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
-//! The words that make the compiler build one Windows program: which crates, in which order, and which DLLs.
+//! The words that make the compiler build one program: which crates, in which order, for which target, and which DLLs.
 //! A name or a path is the bytes of its text. It reads no file and starts nothing.
 //!
 //! The order is `plan`'s: depth first, each crate after all that it depends on, which it takes as its rule lists them.
@@ -24,6 +24,8 @@ pub struct Unit {
     pub dlls: Vec<Vec<u8>>,
     /// Whether it is built already: one of the standard library.
     pub standard: bool,
+    /// Whether it is of the port's Windows kit.
+    pub kit: bool,
 }
 
 #[derive(Drop)]
@@ -32,6 +34,8 @@ pub enum Error {
     Unknown,
     /// Each depends on the next one, and the last one on the first.
     Circle(Vec<usize>),
+    /// The program is for another system, and the crate of this number needs Windows.
+    Windows(usize),
 }
 
 /// Writes the bytes behind the others.
@@ -221,10 +225,25 @@ fn add_own(words: &mut Vec<Vec<u8>>, units: &[Unit], order: &[usize])
     }
 }
 
+/// The first crate in the order that needs Windows: one of the kit, or one whose `extern` blocks name a DLL.
+/// Steps: one for each crate.
+fn needy(units: &[Unit], order: &[usize]) -> Option<usize>
+    ensures { result ≡ specs.needy units.now order.now }
+{
+    for &number in order {
+        if let Some(unit) = units.get(number) {
+            if unit.kit || !unit.dlls.is_empty() {
+                return Some(number);
+            }
+        }
+    }
+    None
+}
+
 /// The words up to the crates.
 /// Steps: one for each byte of them.
-fn head(compiler: &[u8], name: &[u8], output: &[u8], libraries: &[u8]) -> Vec<Vec<u8>>
-    ensures { result ≡ specs.head compiler.now name.now output.now libraries.now }
+fn head(compiler: &[u8], system: &[u8], name: &[u8], output: &[u8], libraries: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.head compiler.now system.now name.now output.now libraries.now }
 {
     let mut words = Vec::new();
     words.push(copy(compiler));
@@ -232,7 +251,7 @@ fn head(compiler: &[u8], name: &[u8], output: &[u8], libraries: &[u8]) -> Vec<Ve
     words.push(b"--unproved".to_vec());
     words.push(b"-O3".to_vec());
     words.push(b"--target".to_vec());
-    words.push(b"x86_64-windows".to_vec());
+    words.push(copy(system));
     words.push(b"--crate-name".to_vec());
     words.push(copy(name));
     words.push(b"--output".to_vec());
@@ -242,16 +261,22 @@ fn head(compiler: &[u8], name: &[u8], output: &[u8], libraries: &[u8]) -> Vec<Ve
     words
 }
 
-/// The words that start the compiler for the program of the crate `program`: its own, then each crate once, the built
-/// ones first, then each DLL once.
+/// The words that start the compiler for the program of the crate `program` for the target `system`, such as
+/// `x86_64-linux`: its own, then each crate once, the built ones first, then each DLL once. A crate that needs Windows
+/// is refused for another system.
 /// Steps: see `plan::order::order`, then one for each byte of the words.
 /// Memory: the words, and the order.
-pub fn command(units: &[Unit], program: usize, compiler: &[u8], output: &[u8]) -> Result<Vec<Vec<u8>>, Error>
+pub fn command(units: &[Unit], program: usize, compiler: &[u8], output: &[u8], system: &[u8]) -> Result<Vec<Vec<u8>>, Error>
     ensures built {
         (words : List (List ℕ)) → result ≡ Ok words
         → (o : List ℕ) × (ordered (specs.deps units.now) [] o ≡ true)
             × ((x : ℕ) → x < length units.now → has o x ≡ true)
-            × (words ≡ specs.command units.now program compiler.now output.now o)
+            × (words ≡ specs.command units.now program compiler.now output.now system.now o)
+            × (specs.equal system.now specs.windows ≡ false → specs.needy units.now o ≡ None)
+    }
+    ensures needs {
+        (n : ℕ) → result ≡ Err (types.Error.Windows n)
+        → (specs.equal system.now specs.windows ≡ false) × (specs.needs (get_elem? units.now n) ≡ true)
     }
     ensures circle {
         (c : List ℕ) → result ≡ Err (types.Error.Circle c) → circle (specs.deps units.now) c ≡ true
@@ -268,8 +293,13 @@ pub fn command(units: &[Unit], program: usize, compiler: &[u8], output: &[u8]) -
         Ok(order) => order,
         Err(circle) => return Err(Error::Circle(circle)),
     };
+    if !same(system, b"x86_64-windows") {
+        if let Some(number) = needy(units, &order) {
+            return Err(Error::Windows(number));
+        }
+    }
     let libraries = library_list(units, program, &order);
-    let mut words = head(compiler, &own.name, output, &libraries);
+    let mut words = head(compiler, system, &own.name, output, &libraries);
     add_standard(&mut words, units, &order);
     let dlls = dlls_of(units, &order);
     add_dlls(&mut words, &dlls);
