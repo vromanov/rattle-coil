@@ -1,0 +1,101 @@
+//! Which toolchain a run takes. A toolchain that others use is never changed: a new one gets a folder of its own below
+//! `toolchains` in Coil's home, and the file `current` there names it only when `coil prepare` ended well. A run reads
+//! the name once, at its start, and holds that folder until it ends, so that no other run deletes it. Nothing here is
+//! promised.
+//!
+//! `current` has two lines: the name of the folder in use, and that of the one before it, which is kept too.
+
+use crate::store;
+use crate::trial;
+use crate::win::{Api, call, path_units};
+use std::path::Path;
+
+/// Where the toolchains of this home lie, each in a folder that the digest of its files names.
+pub fn folders() -> String {
+    format!("{}/toolchains", trial::home())
+}
+
+/// The names that `current` has: the folder in use, and the one before it.
+fn named() -> (Option<String>, Option<String>) {
+    let text = std::fs::read_to_string(format!("{}/current", trial::home())).unwrap_or_default();
+    let mut lines = text.lines().map(|line| String::from(line.trim())).filter(|line| !line.is_empty());
+    let current = lines.next();
+    (current, lines.next())
+}
+
+/// The environment variable as Windows has it now, with `/`. `choose` sets one: the program's own copy of its
+/// environment, which `std::env` reads, is that of its start. Those that it starts get Windows' one.
+pub fn environment(api: &Api, name: &str) -> Option<String> {
+    let name = path_units(name);
+    let mut value = [0u16; 1024];
+    let length = call(
+        api.kernel.get("GetEnvironmentVariableW"),
+        &[name.as_ptr() as usize, value.as_mut_ptr() as usize, value.len()],
+    ) as u32 as usize;
+    let value = String::from_utf16_lossy(value.get(..length)?).replace('\\', "/");
+    (!value.is_empty()).then_some(value)
+}
+
+/// Settles the toolchain of this run and of all that it starts, and holds it until the run ends. `asked` names one
+/// instead: a folder, or the name of one of `folders()`.
+pub fn choose(api: &Api, asked: Option<&str>) -> Result<(), String> {
+    let asked = asked.map(|word| {
+        let below = format!("{}/{word}", folders());
+        if !Path::new(word).is_dir() && Path::new(&below).is_dir() { below } else { word.replace('\\', "/") }
+    });
+    let chosen = asked
+        .or_else(|| environment(api, "COIL_TOOLCHAIN"))
+        .or_else(|| named().0.map(|name| format!("{}/{name}", folders())));
+    // A home with no `current` has its one toolchain in `toolchain`, which `trial::toolchain_folder` gives.
+    let folder = match chosen {
+        Some(folder) => {
+            let (name, value) = (path_units("COIL_TOOLCHAIN"), path_units(&folder));
+            if call(api.kernel.get("SetEnvironmentVariableW"), &[name.as_ptr() as usize, value.as_ptr() as usize]) == 0 {
+                return Err(crate::win::failed("setting COIL_TOOLCHAIN"));
+            }
+            folder
+        }
+        None => trial::toolchain_folder(),
+    };
+    // Held by reading: others can read it too, and nobody can move or delete the folder. It is closed when the run ends.
+    let file = path_units(&format!("{folder}/toolchain.txt"));
+    call(api.kernel.get("CreateFileW"), &[file.as_ptr() as usize, 0x8000_0000, 1, 0, 3, 0x80, 0]);
+    Ok(())
+}
+
+/// Whether a prepare of the folder has ended well.
+fn is_prepared(api: &Api, folder: &str) -> bool {
+    crate::win::list(api, &trial::shared_folders(folder))
+        .is_ok_and(|entries| entries.iter().any(|entry| entry.name.starts_with("prepared-")))
+}
+
+/// Names a prepared folder of `folders()` in `current`, by a rename, and deletes the prepared ones that are older than
+/// the two that `current` then has and that no run holds. A toolchain from elsewhere is left to whoever set it.
+pub fn switch(api: &Api, folder: &str) -> Result<(), String> {
+    let folders = folders();
+    let Some(name) = folder.replace('\\', "/").strip_prefix(&format!("{folders}/")).map(String::from) else {
+        return Ok(());
+    };
+    let (current, previous) = named();
+    let before = if current.as_deref() == Some(name.as_str()) { previous } else { current };
+    let file = format!("{}/current", trial::home());
+    let new = format!("{file}.{}", std::process::id());
+    store::write(&new, format!("{name}\n{}\n", before.as_deref().unwrap_or("")).as_bytes())?;
+    std::fs::rename(&new, &file).map_err(|error| format!("{new} can't be renamed to {file}: {error}"))?;
+    println!("in use from now on: {folder}");
+    for entry in crate::win::list(api, &folders)? {
+        let old = format!("{folders}/{}", entry.name);
+        let is_named = entry.name == name || Some(&entry.name) == before.as_ref();
+        let is_gone = entry.name.ends_with(".gone");
+        if is_named || !(is_gone || is_prepared(api, &old)) {
+            continue;
+        }
+        // A folder with a file that is open can't be renamed: a run that holds it, or runs a program in it, keeps it.
+        let gone = if is_gone { old.clone() } else { format!("{old}.gone") };
+        if is_gone || std::fs::rename(&old, &gone).is_ok() {
+            store::remove(api, &gone)?;
+            println!("deleted the old toolchain {old}");
+        }
+    }
+    Ok(())
+}

@@ -4,6 +4,7 @@
 
 use crate::crates::Known;
 use crate::answers::{self, Answer, Question};
+use crate::chosen;
 use crate::pack::{self, Packed};
 use crate::project::{self, Places};
 use crate::rules;
@@ -155,17 +156,22 @@ pub fn toolchain_lock(api: &Api) -> Result<usize, String> {
 }
 
 /// Proves what all projects of this toolchain share, from nothing, so that no first check waits for it. A toolchain that
-/// was prepared is left as it is: others may be using what it has.
+/// was prepared is left as it is: others may be using what it has. Only when all of it ended well is a toolchain of
+/// `chosen::folders` the one in use.
 #[unconfined]
 pub fn prepare(full: bool) -> Result<bool, String> {
     let started = Instant::now();
     let api = Api::open()?;
-    let _held = toolchain_lock(&api)?;
     let toolchain = trial::toolchain_folder();
+    if !Path::new(&format!("{toolchain}/toolchain.txt")).is_file() {
+        return Err(format!("there is no toolchain in {toolchain}: `coil lay` makes one"));
+    }
+    let _held = toolchain_lock(&api)?;
     let digest = answers::compiler(&api, &toolchain)?;
     let marker = format!("{}/prepared-{}", trial::shared_folders(&toolchain), &digest[..16]);
     if Path::new(&marker).is_file() {
         println!("prepared already: {toolchain}");
+        chosen::switch(&api, &toolchain)?;
         return Ok(true);
     }
     // Its own project and state: they stand beside the shared part, on the same disk, and go when it is done.
@@ -204,6 +210,7 @@ pub fn prepare(full: bool) -> Result<bool, String> {
             None if pack::IS_USED => println!("no pack: this prover reads none"),
             None => {}
         }
+        chosen::switch(&api, &toolchain)?;
     }
     println!("Elapsed time: {:.3}s", started.elapsed().as_secs_f64());
     proved

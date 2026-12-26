@@ -5,7 +5,7 @@ builds from two folders give the same bytes.
 
 | Tool | Command | Needs |
 |---|---|---|
-| The toolchain folder | `coil lay tests/toolchain.txt PORT PROGRAMS FOLDER`, then `coil prepare` | a checkout of the port, `rattle.exe` and `antt.dll` |
+| The toolchain folder | `coil lay tests/toolchain.txt PORT PROGRAMS`, then `coil prepare FOLDER` | a checkout of the port, `rattle.exe` and `antt.dll` |
 | `coil.exe` | `coil exe coil out/coil.exe` | a toolchain that `coil prepare` has proved, and `crates.paths` for `judge` |
 
 Both commands are `coil`'s own, so the first `coil.exe` of a computer is a copy of another one's, as with any compiler
@@ -32,10 +32,11 @@ git -C port checkout 31a6c67d5a6d033e9030105f54adb5ca9afe2735
 ## The toolchain folder
 
 ```
-coil lay tests/toolchain.txt port programs toolchain
+coil lay tests/toolchain.txt port programs
 ```
 
-`programs` holds `rattle.exe` and `antt.dll`. `FOLDER` must not exist. It gets:
+`programs` holds `rattle.exe` and `antt.dll`. The folder is `toolchains/<digest>` of Coil's home, and `lay` prints it.
+A folder can be named as a last word instead. It must not exist. It gets:
 
 | Part | From the checkout |
 |---|---|
@@ -44,8 +45,8 @@ coil lay tests/toolchain.txt port programs toolchain
 | the call table | `x86-model`, by `rattle/logic/linux/table/model.lock`. Each file's hash is checked. `table/` renames it, proved |
 | `kit/windows` | `rattle/library/windows/src` |
 
-Then set `COIL_TOOLCHAIN` to the folder and run `coil prepare`. It proves the standard library, in about 9 minutes and
-14 GB of memory.
+Then run `coil prepare FOLDER`. It proves the standard library, in about 9 minutes and 14 GB of memory, and takes the
+toolchain into use: see [commands.md](commands.md#a-new-toolchain).
 
 ## `coil.exe`
 

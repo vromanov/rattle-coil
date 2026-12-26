@@ -2,6 +2,7 @@
 //! let it skip, each in the sandbox with its inputs alone, and prints what `check trial` prints. Nothing here is
 //! promised.
 
+use crate::chosen;
 use crate::clock::Clock;
 use crate::pack;
 use crate::crates::Known;
@@ -676,7 +677,8 @@ pub fn home() -> String {
 /// Where the toolchain is.
 #[unconfined]
 pub fn toolchain_folder() -> String {
-    variable("COIL_TOOLCHAIN").unwrap_or_else(|| format!("{}/toolchain", home()))
+    let told = Api::open().ok().and_then(|api| chosen::environment(&api, "COIL_TOOLCHAIN"));
+    told.unwrap_or_else(|| format!("{}/toolchain", home()))
 }
 
 /// The folder with the shared part of each toolchain: it comes with the toolchain's folder.
