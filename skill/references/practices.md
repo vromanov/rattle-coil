@@ -165,6 +165,9 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
   compare `objdump -d --no-show-raw-insn --no-addresses --disassemble="CRATE::NAME"` of the two. It says more than a timing within the noise.
 - **A capacity is not in the contract of `Vec`.** `Vec::with_capacity(n)` promises only an empty list, so a function that makes room for a number that a
   file or a pipe claims passes `build`. Fill a list only with what has arrived, and run a claimed length of `u32::MAX` through `extremes`.
+- **Keep the element of a long list small.** A second number for each node grew it from 32 to 40 bytes, and the peak of a scan from 111 to 142 MB, because
+  a growing list holds the old and the new blocks at once. A list of its own beside the nodes gave 111 MB again.
+  Fill the second list after the first, not in turns: it gets the blocks that the first one left, 3 MB less here.
 - **Let the caller own the buffers.** A function that takes `&mut [T]` and has `no_effects` cannot allocate.
   Allocate at the start, and reuse.
 - **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `check run`.
