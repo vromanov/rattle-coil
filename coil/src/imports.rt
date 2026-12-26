@@ -1,0 +1,88 @@
+//! Which DLLs a 64-bit Windows program or DLL names in its import tables, and the refusal of one that Windows 11 doesn't
+//! bring. Nothing here is promised.
+
+/// What `antt.dll` and `rattle.exe` may import: DLLs that every Windows 11 has.
+const SYSTEM: [&str; 5] =
+    ["kernel32.dll", "ntdll.dll", "shell32.dll", "bcryptprimitives.dll", "api-ms-win-core-synch-l1-2-0.dll"];
+
+/// The little-endian number of `width` bytes at `at`.
+fn number(bytes: &[u8], at: usize, width: usize) -> Option<usize> {
+    let part = bytes.get(at..at.checked_add(width)?)?;
+    Some(part.iter().rev().fold(0, |value, &byte| value << 8 | byte as usize))
+}
+
+/// The sections of a file: where their table begins, and how many it has.
+#[derive(Clone, Copy)]
+struct Sections {
+    first: usize,
+    count: usize,
+}
+
+/// Where in the file the byte at an address of the image lies.
+fn offset(bytes: &[u8], sections: Sections, address: usize) -> Option<usize> {
+    for section in 0..sections.count {
+        let at = sections.first + 40 * section;
+        let size = number(bytes, at + 8, 4)?.max(number(bytes, at + 16, 4)?);
+        let start = number(bytes, at + 12, 4)?;
+        if start <= address && address < start + size {
+            return Some(address - start + number(bytes, at + 20, 4)?);
+        }
+    }
+    None
+}
+
+/// Adds the names of one table: its entries have `step` bytes, with the address of the DLL's name at `name_at`, and a
+/// name at address 0 ends it.
+fn add(bytes: &[u8], sections: Sections, table: usize, step: usize, name_at: usize, names: &mut Vec<String>) -> Option<()> {
+    if table == 0 {
+        return Some(());
+    }
+    let mut at = offset(bytes, sections, table)?;
+    loop {
+        let address = number(bytes, at + name_at, 4)?;
+        if address == 0 {
+            return Some(());
+        }
+        let rest = bytes.get(offset(bytes, sections, address)?..)?;
+        let length = rest.iter().position(|&byte| byte == 0)?;
+        names.push(String::from_utf8_lossy(rest.get(..length)?).into_owned());
+        at += step;
+    }
+}
+
+/// The names in the import table and in the delay-import table.
+fn imported(bytes: &[u8]) -> Option<Vec<String>> {
+    let pe = number(bytes, 0x3c, 4)?;
+    // The signature, then the header of 20 bytes, then the optional header of a 64-bit image.
+    if number(bytes, pe, 4)? != 0x4550 || number(bytes, pe + 24, 2)? != 0x20b {
+        return None;
+    }
+    let sections = Sections { first: pe + 24 + number(bytes, pe + 20, 2)?, count: number(bytes, pe + 6, 2)? };
+    // The optional header ends with the count of the directories and then, 8 bytes each, their address and size. The
+    // import table is directory 1, the delay-import table is directory 13.
+    let directories = number(bytes, pe + 24 + 108, 4)?;
+    let mut names = Vec::new();
+    if directories > 1 {
+        add(bytes, sections, number(bytes, pe + 24 + 112 + 8, 4)?, 20, 12, &mut names)?;
+    }
+    if directories > 13 {
+        add(bytes, sections, number(bytes, pe + 24 + 112 + 8 * 13, 4)?, 32, 4, &mut names)?;
+    }
+    Some(names)
+}
+
+/// Refuses a file that imports a DLL which Windows 11 doesn't bring, such as the C runtime of Visual Studio. `beside`
+/// names the DLLs that lie beside the file.
+pub fn check(path: &str, bytes: &[u8], beside: &[&str]) -> Result<(), String> {
+    let Some(names) = imported(bytes) else {
+        return Err(format!("{path}: its import tables can't be read"));
+    };
+    let allowed: Vec<&str> = SYSTEM.iter().chain(beside).copied().collect();
+    let others: Vec<String> =
+        names.into_iter().filter(|name| !allowed.iter().any(|known| name.eq_ignore_ascii_case(known))).collect();
+    if others.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{path} imports {}. Allowed are the DLLs that a clean Windows 11 surely has: {}", others.join(", "),
+                allowed.join(", ")))
+}
