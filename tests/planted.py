@@ -2,13 +2,14 @@
 
     py -I tests/planted.py COIL PROJECT STATE TOOLCHAIN
 
-PROJECT is a scratch folder with `steps`, which the test edits and puts back. STATE may be one with the standard library
-proved. Each case changes a file and keeps its size and time of last write, which a cache by those two would not see.
+PROJECT is a scratch folder with `steps`, which the test edits and puts back. STATE may be any folder of a state. What
+all projects share is where `coil` keeps it, `COIL_SHARED` or `proved` in the toolchain. Each case changes a file and keeps its size and time of last write, which a cache by those two would not see.
 """
 
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 
@@ -48,15 +49,17 @@ code, said, ran = run("build")
 check("nothing runs a second time", code == 0 and not ran, str(ran))
 
 store = state / "store"
+parts = pathlib.Path(environment.get("COIL_SHARED", toolchain / "proved"))
+shared = max((part for part in parts.iterdir() if (part / "used").exists()), key=lambda part: (part / "used").stat().st_mtime_ns)
 # Of the logic that a library reads. A program's verdict has another beside it, `checked_linux_logic`.
-logic = state / "checked/external/rattle+/bazel/checked_logic"
+logic = shared / "checked/external/rattle+/bazel/checked_logic"
 checked = next(path for path in sorted(logic.rglob("*")) if path.is_file() and path.stat().st_size > 1000)
 planted = {
     "the theorem": (store / "crates/steps/steps.theorem", "steps.theorem"),
     "the interface": (store / "crates/steps/steps.rti", "steps.interface"),
     "the typing": (store / "crates/steps/steps.typing", "steps.typing"),
     "the contracts": (store / "crates/steps/steps.contracts", "steps."),
-    "a theorem of the standard library": (store / "external/rattle+/library/heap/heap.theorem", "heap.theorem"),
+    "a theorem of the standard library": (shared / "store/external/rattle+/library/heap/heap.theorem", "heap.theorem"),
     "a file of the checked logic": (checked, "logic."),
 }
 for what, (path, step) in planted.items():
@@ -67,6 +70,18 @@ for what, (path, step) in planted.items():
     again = any(name.startswith(step) for name in ran) or taken is not None
     check(f"{what} that was changed is not believed", code == 0 and again, f"{code} {ran} {said[-300:]}")
     check(f"{what} that was changed: it holds what it held", path.read_bytes() == before)
+
+# What all projects share is checked by each that reads it: a change that one state left is seen by a second.
+theorem = shared / "store/external/rattle+/library/heap/heap.theorem"
+before = plant(theorem)
+second = dict(environment, COIL_STATE=f"{state}-second")
+done = subprocess.run([str(coil), "build", str(project / "steps")], env=second, capture_output=True, text=True)
+said = done.stdout + done.stderr
+ran = re.findall(r"the program of (\S+):", said)
+check("a second state does not believe what was changed in the shared part", done.returncode == 0 and "heap.theorem" in ran, f"{ran} {said[-300:]}")
+check("and the shared part holds what it held", theorem.read_bytes() == before)
+check("the second state proves nothing else of the shared part", [name for name in ran if not name.startswith("steps.")] == ["heap.theorem"], str(ran))
+shutil.rmtree(f"{state}-second", ignore_errors=True)
 
 code, said, ran = run("trial")
 check("a trial passes", code == 0, said[-400:])

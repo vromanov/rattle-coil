@@ -15,7 +15,8 @@ import time
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 root = scratch / "coil"
 environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
-environment |= {"LOCALAPPDATA": str(scratch), "COIL_TOOLCHAIN": str(toolchain)}
+parts = scratch / "parts"
+environment |= {"LOCALAPPDATA": str(scratch), "COIL_TOOLCHAIN": str(toolchain), "COIL_SHARED": str(parts)}
 failed = []
 GB = 1_000_000_000
 
@@ -58,6 +59,13 @@ assert not root.exists(), f"{root} is there already"
 old = state("old", 20, GB)
 held = state("held", 30, GB)
 recent = state("recent", 2, 1000)
+# The shared part of a toolchain that was replaced, as a run left it 20 days ago.
+older = parts / "0123456789abcdef"
+older.mkdir(parents=True)
+(older / "lock").write_bytes(b"")
+(older / "used").write_bytes(b"")
+os.utime(older / "used", (time.time() - 20 * 86_400 - 60,) * 2)
+(older / "proof").write_bytes(b"x" * 1000)
 stranger = root / "not-a-state"
 stranger.mkdir(parents=True)
 (stranger / "file").write_text("somebody's")
@@ -70,6 +78,9 @@ check("and it is said, with its project and size", "C:/projects/old (1.0 GB): no
 check("one that a run holds stays", (held / "store/big").exists())
 check("one that was used lately stays", recent.exists())
 check("a folder that is no state stays", (stranger / "file").exists())
+check("what an older toolchain proved goes, and it is said", not older.exists() and "older toolchain" in said, said)
+(shared,) = [part for part in parts.iterdir() if (part / "used").exists()]
+check("what this one proved stays", (shared / "store").is_dir())
 
 holding.close()
 said = run(COIL_DAYS="1")
@@ -88,8 +99,9 @@ said = run(COIL_LIMIT_GB="0", COIL_DAYS="1000")
 check("with no room the others go", not linked.exists() and not recent.exists() and not held.exists(), said)
 check("the state of the run stays", (own / "store/crates/steps").is_dir())
 check("its spare parts go, and it is said", not (own / "earlier").exists() and "deleted" in said, said)
-check("and what it still takes is said", "the state of this project takes" in said, said)
+check("and what it still takes is said", "the state of this project and what it shares take" in said, said)
 check("a folder that is no state still stays", (stranger / "file").exists())
+check("what the run shares stays", (shared / "store").is_dir())
 said = run()
 check("the state works after that", not said, said)
 

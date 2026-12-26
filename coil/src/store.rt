@@ -1,5 +1,6 @@
 //! Where the files of a run are: the toolchain, the store that keeps the project's sources and the outputs of the
-//! steps between runs, and the stages of one library, one for each kind of step, which hold for each step the files
+//! project's steps between runs, the shared part with the outputs of the steps that only the toolchain decides, and the
+//! stages of one library, one for each kind of step, which hold for each step the files
 //! that it declares and nothing else. A stage stays between runs. A kind has its own because an interface reads no
 //! logic: in one stage, its step would drop thousands of second names that the next step needs. What is under the store's `crates` is the project's, or was made from it, and is
 //! copied into the stage anew for each step. Every other file has a second name there. Nothing here is promised.
@@ -62,8 +63,9 @@ pub struct Store {
     pub api: Api,
     pub toolchain: String,
     pub store: String,
-    /// The check of the logic, apart from the store: its thousands of files would make each grant of the store slow.
-    pub checked: String,
+    /// The part that all projects share: the outputs of the check of the logic and of the standard library's steps, with
+    /// their records. `open` names it, after it knows the toolchain.
+    pub shared: String,
     /// The stage of the step that runs: `use_stage` names it.
     pub stage: String,
     /// The folder of the stages of the library that is checked.
@@ -100,7 +102,7 @@ impl Store {
             api,
             toolchain: String::from(toolchain),
             store: format!("{state}/store"),
-            checked: format!("{state}/checked"),
+            shared: String::new(),
             stage: String::new(),
             stages: format!("{state}/stage/{library}"),
             cache: format!("{state}/digests"),
@@ -111,7 +113,7 @@ impl Store {
             files_read: 0,
             is_fresh: false,
         };
-        for folder in [&store.store, &store.checked, &format!("{}/external", store.store), &store.stages] {
+        for folder in [&store.store, &store.stages] {
             store.folder(folder)?;
         }
         if store.exists(&store.cache) {
@@ -188,11 +190,46 @@ impl Store {
     /// Where a step's output of this name is kept.
     #[unconfined]
     pub fn home(&self, name: &str) -> String {
+        // The check of the logic apart from the other outputs: it has thousands of files.
         if name.starts_with("external/rattle+/bazel/checked") {
-            format!("{}/{name}", self.checked)
+            format!("{}/checked/{name}", self.shared)
+        } else if name.starts_with("external/") {
+            format!("{}/store/{name}", self.shared)
         } else {
             format!("{}/{name}", self.store)
         }
+    }
+
+    /// Whether the toolchain has the file at this path: `coil` writes none of those, unlike the shared part, which may
+    /// lie in the toolchain's folder.
+    #[unconfined]
+    fn is_toolchain(&self, path: &str) -> bool {
+        path.strip_prefix(self.toolchain.as_str()).is_some_and(|rest| rest.starts_with("/external/"))
+    }
+
+    /// What tells one toolchain from another: the name and the digest of each of its files.
+    #[unconfined]
+    pub fn toolchain_key(&mut self) -> Result<String, String> {
+        let mut found = Vec::new();
+        let mut waiting = vec![String::from("external")];
+        while let Some(folder) = waiting.pop() {
+            for entry in list(&self.api, &format!("{}/{folder}", self.toolchain))? {
+                let name = format!("{folder}/{}", entry.name);
+                if entry.attributes & IS_FOLDER != 0 {
+                    waiting.push(name);
+                } else {
+                    found.push((name, entry.size, entry.written));
+                }
+            }
+        }
+        found.sort();
+        let mut listing = String::from_utf8_lossy(&read(&format!("{}/toolchain.txt", self.toolchain))?).into_owned();
+        for (name, size, written) in found {
+            let place = format!("{}/{name}", self.toolchain);
+            let digest = self.digest_of(&name, &place, size, written)?;
+            listing.push_str(&format!("{name} {digest}\n"));
+        }
+        hex_digest(&self.api, listing.as_bytes())
     }
 
     /// Where the file of this name is: at home if a step or the project put it there, else in the toolchain.
@@ -236,7 +273,7 @@ impl Store {
     /// asking for each of its thousands of files took 0.8 s, and under load 9 s.
     #[unconfined]
     fn stamp(&mut self, path: &str) -> Result<Option<(u64, u64)>, String> {
-        let parts = path.rsplit_once('/').filter(|_| path.starts_with(&self.toolchain));
+        let parts = path.rsplit_once('/').filter(|_| self.is_toolchain(path));
         let Some((folder, name)) = parts else {
             return Ok(stat(&self.api, path).map(|(_, size, written)| (size, written)));
         };
@@ -262,7 +299,7 @@ impl Store {
     /// The digest of the file of this name, which is at `place` with this size and time of its last write.
     #[unconfined]
     fn digest_of(&mut self, name: &str, place: &str, size: u64, written: u64) -> Result<String, String> {
-        let is_taken = !self.is_fresh || place.starts_with(&self.toolchain);
+        let is_taken = !self.is_fresh || self.is_toolchain(place);
         if let Some((then_size, then_written, digest)) = self.hashed.get(name).filter(|_| is_taken) {
             if *then_size == size && *then_written == written {
                 return Ok(digest.clone());

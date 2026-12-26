@@ -153,6 +153,28 @@ pub fn lock(api: &Api, file: &str) -> Result<usize, String> {
     }
 }
 
+/// Takes the lock as `lock` does, and waits for as long as another run holds it. `what` is said once if it has to.
+#[unconfined]
+pub fn wait_lock(api: &Api, file: &str, what: &str) -> Result<usize, String> {
+    let units = path_units(file);
+    let mut said = false;
+    loop {
+        let handle = call(api.kernel.get("CreateFileW"), &[units.as_ptr() as usize, 0x4000_0000, 0, 0, 4, 0x80, 0]);
+        if handle != usize::MAX {
+            return Ok(handle);
+        }
+        // ERROR_SHARING_VIOLATION
+        if last_error() != 32 {
+            return Err(failed(&format!("opening {file}")));
+        }
+        if !said {
+            eprintln!("coil: {what}");
+            said = true;
+        }
+        call(api.kernel.get("Sleep"), &[500]);
+    }
+}
+
 /// Copies the file. The new one takes its rights from the folder that it is made in.
 #[unconfined]
 pub fn copy_file(api: &Api, from: &str, to: &str) -> Result<(), String> {

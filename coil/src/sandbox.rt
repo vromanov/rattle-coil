@@ -1,6 +1,6 @@
-//! Starts a program: in an AppContainer with no capability, so it has no network and reads only what it is granted,
-//! and in a job with a cap on memory and processors, which ends its processes when `coil` ends. Nothing here is
-//! promised.
+//! Starts a program: in an AppContainer with no capability for the network, so it reads only what it is granted, and in
+//! a job with a cap on memory and processors, which ends its processes when `coil` ends. Its one capability is that of
+//! `coil`'s own, which what all projects share is granted to read. Nothing here is promised.
 
 use crate::win::{Api, call, close, failed, path_units};
 use std::collections::BTreeSet;
@@ -18,10 +18,16 @@ pub struct Sandbox {
     profile: String,
     sid: usize,
     sid_text: String,
+    /// The capability that each program in it has.
+    shared: usize,
     /// The file that names each folder and file whose grant was finished.
     marks: String,
     marked: BTreeSet<String>,
 }
+
+/// A capability that only `coil` names: its number is made from `coil.shared` as Windows makes a named capability's.
+const SHARED: &str =
+    "S-1-15-3-1024-1256325524-391480191-2968149510-1370344968-1650097564-3782495970-367715951-2193836150";
 
 /// What a grant to read and run holds, and one to change.
 const TO_READ: u32 = 0x12_00A9;
@@ -119,13 +125,6 @@ fn new_job(api: &Api, memory: u64) -> Result<usize, String> {
     Ok(job)
 }
 
-/// Starts it, waits for its end and gives its exit code. `sid`, if not zero, is the container that it runs in.
-#[unconfined]
-fn run(api: &Api, start: &Start, sid: usize) -> Result<(u32, f64), String> {
-    let running = begin(api, start, sid)?;
-    end(api, running)
-}
-
 /// Waits for the program's end, and gives its exit code and the seconds that it was on a processor.
 #[unconfined]
 fn end(api: &Api, running: Running) -> Result<(u32, f64), String> {
@@ -150,8 +149,9 @@ fn end(api: &Api, running: Running) -> Result<(u32, f64), String> {
     done
 }
 
+/// Starts it. `sid`, if not zero, is the container that it runs in, with the capability `shared`.
 #[unconfined]
-fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
+fn begin(api: &Api, start: &Start, sid: usize, shared: usize) -> Result<Running, String> {
     let kernel = &api.kernel;
     let job = if start.job != 0 { start.job } else { new_job(api, if sid != 0 { MEMORY_BYTES } else { 0 })? };
     // What a failure closes: a job that is shared stays.
@@ -175,7 +175,9 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
     startup[7] = 0x100 << 32; // STARTF_USESTDHANDLES
     startup[11] = log as u64;
     startup[12] = log as u64;
-    let capabilities: [u64; 3] = [sid as u64, 0, 0];
+    // SECURITY_CAPABILITIES: the container, then its capabilities, each a SID and SE_GROUP_ENABLED, and how many.
+    let capability: [u64; 2] = [shared as u64, 4];
+    let capabilities: [u64; 3] = [sid as u64, capability.as_ptr() as usize as u64, 1];
     let handles: [u64; 1] = [log as u64];
     let count = if sid != 0 { 2 } else { 1 };
     let mut size: [u64; 1] = [0];
@@ -243,6 +245,94 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
     Ok(running)
 }
 
+/// Changes the rights of each folder, all at once: each change walks all that the folder holds.
+#[unconfined]
+fn icacls(api: &Api, changes: &[(String, [String; 2])], log: &str) -> Result<(), String> {
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| String::from("C:\\Windows"));
+    let program = format!("{system}\\System32\\icacls.exe");
+    let mut first = Ok(());
+    let mut running = Vec::new();
+    for (number, (folder, rest)) in changes.iter().enumerate() {
+        let words = [String::from("icacls.exe"), folder.replace('/', "\\"), rest[0].clone(), rest[1].clone()];
+        let said = format!("{log}.{number}");
+        let start = Start { program: &program, words: &words, folder: &system, log: &said, environment: None, job: 0 };
+        match begin(api, &start, 0, 0) {
+            Ok(started) => running.push((folder.clone(), said, started)),
+            Err(problem) => first = first.and(Err(problem)),
+        }
+    }
+    for (folder, said, started) in running {
+        let problem = match end(api, started) {
+            Ok((0, _)) => continue,
+            Ok(_) => {
+                let said = fs::read_to_string(&said).unwrap_or_default();
+                format!("the rights on {folder} can't be changed: {}", said.trim())
+            }
+            Err(problem) => problem,
+        };
+        first = first.and(Err(problem));
+    }
+    first
+}
+
+/// The SID that is written like this. It is freed with the process.
+#[unconfined]
+fn sid_of(api: &Api, written: &str) -> Result<usize, String> {
+    let units = wide(written);
+    let mut sid: [usize; 1] = [0];
+    if call(api.advapi.get("ConvertStringSidToSidW"), &[units.as_ptr() as usize, sid.as_mut_ptr() as usize]) as u32 == 0 {
+        return Err(failed("ConvertStringSidToSidW"));
+    }
+    Ok(sid[0])
+}
+
+/// Whether the folder or file has a grant of these rights to this SID, which its new files would take too.
+#[unconfined]
+fn allows(api: &Api, sid: usize, path: &str, rights: u32) -> bool {
+    let units = path_units(path);
+    let mut acl: [usize; 1] = [0];
+    let mut descriptor: [usize; 1] = [0];
+    // SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
+    let status = call(
+        api.advapi.get("GetNamedSecurityInfoW"),
+        &[units.as_ptr() as usize, 1, 4, 0, 0, acl.as_mut_ptr() as usize, 0, descriptor.as_mut_ptr() as usize],
+    );
+    if status as u32 != 0 {
+        return false;
+    }
+    let inherited = if std::path::Path::new(path).is_dir() { 3 } else { 0 };
+    let mut found = false;
+    let mut number = 0;
+    loop {
+        let mut entry: [usize; 1] = [0];
+        if acl[0] == 0 || call(api.advapi.get("GetAce"), &[acl[0], number, entry.as_mut_ptr() as usize]) as u32 == 0 {
+            break;
+        }
+        number += 1;
+        // ACCESS_ALLOWED_ACE: its kind and flags, then the mask, then the SID.
+        let mut head: [u32; 2] = [0; 2];
+        call(api.kernel.get("RtlMoveMemory"), &[head.as_mut_ptr() as usize, entry[0], 8]);
+        let [kind, mask] = head;
+        if kind & 0xff == 0 && mask & rights == rights && (kind >> 8) & 3 == inherited
+            && call(api.advapi.get("EqualSid"), &[entry[0] + 8, sid]) as u32 != 0
+        {
+            found = true;
+            break;
+        }
+    }
+    call(api.kernel.get("LocalFree"), &[descriptor[0]]);
+    found
+}
+
+/// Lets each container of `coil` read the folder and all that is made in it from now on, and nothing more.
+#[unconfined]
+pub fn share(api: &Api, folder: &str, log: &str) -> Result<(), String> {
+    if !allows(api, sid_of(api, SHARED)?, folder, TO_READ) {
+        icacls(api, &[(String::from(folder), [String::from("/grant"), format!("*{SHARED}:(OI)(CI)(RX)")])], log)?;
+    }
+    Ok(())
+}
+
 impl Sandbox {
     /// Makes the container anew. `name` tells it from the containers of other states of `coil`.
     #[unconfined]
@@ -267,81 +357,15 @@ impl Sandbox {
         let sid_text = read_wide(&api, address[0]);
         call(api.kernel.get("LocalFree"), &[address[0]]);
         let marked = fs::read_to_string(marks).unwrap_or_default().lines().map(String::from).collect();
-        Ok(Sandbox { api, profile: String::from(name), sid: sid[0], sid_text, marks: String::from(marks), marked })
-    }
-
-    /// Changes the rights of each folder, all at once: each change walks all that the folder holds.
-    #[unconfined]
-    fn icacls(&self, changes: &[(String, [String; 2])], log: &str) -> Result<(), String> {
-        let system = std::env::var("SystemRoot").unwrap_or_else(|_| String::from("C:\\Windows"));
-        let program = format!("{system}\\System32\\icacls.exe");
-        let mut first = Ok(());
-        let mut running = Vec::new();
-        for (number, (folder, rest)) in changes.iter().enumerate() {
-            let words = [String::from("icacls.exe"), folder.replace('/', "\\"), rest[0].clone(), rest[1].clone()];
-            let said = format!("{log}.{number}");
-            let start = Start { program: &program, words: &words, folder: &system, log: &said, environment: None, job: 0 };
-            match begin(&self.api, &start, 0) {
-                Ok(started) => running.push((folder.clone(), said, started)),
-                Err(problem) => first = first.and(Err(problem)),
-            }
-        }
-        for (folder, said, started) in running {
-            let problem = match end(&self.api, started) {
-                Ok((0, _)) => continue,
-                Ok(_) => {
-                    let said = fs::read_to_string(&said).unwrap_or_default();
-                    format!("the rights on {folder} can't be changed: {}", said.trim())
-                }
-                Err(problem) => problem,
-            };
-            first = first.and(Err(problem));
-        }
-        first
-    }
-
-    /// Whether the folder or file has a grant of these rights to this container, which its new files would take too.
-    #[unconfined]
-    fn allows(&self, path: &str, rights: u32) -> bool {
-        let units = path_units(path);
-        let mut acl: [usize; 1] = [0];
-        let mut descriptor: [usize; 1] = [0];
-        // SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
-        let status = call(
-            self.api.advapi.get("GetNamedSecurityInfoW"),
-            &[units.as_ptr() as usize, 1, 4, 0, 0, acl.as_mut_ptr() as usize, 0, descriptor.as_mut_ptr() as usize],
-        );
-        if status as u32 != 0 {
-            return false;
-        }
-        let inherited = if std::path::Path::new(path).is_dir() { 3 } else { 0 };
-        let mut found = false;
-        let mut number = 0;
-        loop {
-            let mut entry: [usize; 1] = [0];
-            if acl[0] == 0 || call(self.api.advapi.get("GetAce"), &[acl[0], number, entry.as_mut_ptr() as usize]) as u32 == 0 {
-                break;
-            }
-            number += 1;
-            // ACCESS_ALLOWED_ACE: its kind and flags, then the mask, then the SID.
-            let mut head: [u32; 2] = [0; 2];
-            call(self.api.kernel.get("RtlMoveMemory"), &[head.as_mut_ptr() as usize, entry[0], 8]);
-            let [kind, mask] = head;
-            if kind & 0xff == 0 && mask & rights == rights && (kind >> 8) & 3 == inherited
-                && call(self.api.advapi.get("EqualSid"), &[entry[0] + 8, self.sid]) as u32 != 0
-            {
-                found = true;
-                break;
-            }
-        }
-        call(self.api.kernel.get("LocalFree"), &[descriptor[0]]);
-        found
+        let shared = sid_of(&api, SHARED)?;
+        let marks = String::from(marks);
+        Ok(Sandbox { api, profile: String::from(name), sid: sid[0], sid_text, shared, marks, marked })
     }
 
     /// Whether the grant of this path was finished, and is still there.
     #[unconfined]
     pub fn has(&self, path: &str, write: bool) -> bool {
-        self.marked.contains(path) && self.allows(path, if write { TO_CHANGE } else { TO_READ })
+        self.marked.contains(path) && allows(&self.api, self.sid, path, if write { TO_CHANGE } else { TO_READ })
     }
 
     /// Lets the container read each folder or file and all in it, and with `write` change it, from now on: a path that
@@ -362,7 +386,7 @@ impl Sandbox {
         if changes.is_empty() {
             return Ok(());
         }
-        self.icacls(&changes, log)?;
+        icacls(&self.api, &changes, log)?;
         for (path, _) in changes {
             self.marked.insert(path);
         }
@@ -416,7 +440,7 @@ impl Sandbox {
         }
         block.push(0);
         let start = Start { program, words, folder, log, environment: Some(block), job };
-        begin(&self.api, &start, self.sid)
+        begin(&self.api, &start, self.sid, self.shared)
     }
 
     #[unconfined]

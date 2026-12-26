@@ -9,6 +9,7 @@
 ```
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
 coil build FOLDER [--full]                      # the verdict of a library or a program, as `check build` says it
+coil prepare [--full]                           # proves what all projects share, after a toolchain was laid out
 coil bugs FOLDER [NAME...] [--full]             # which bugs of `bugs.toml` a trial refuses, as `check bugs` says
 coil plan TOOLCHAIN PREFIX THREADS FOLDER...    # the steps that `check build` needs, printed
 coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER # the steps of a trial, printed
@@ -35,11 +36,26 @@ nor what the state keeps of the healthy library changes.
 | `THREADS` | threads of a proving step |
 | `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` beside the folder of `coil.exe`. `tests/toolchain.sh FOLDER` lays one out |
 | `COIL_STATE` | the folder that keeps outputs and AnTT's cache. Without it: `%LOCALAPPDATA%\coil\<hash of the project folder>` |
+| `COIL_SHARED` | the folder with what all projects share. Without it: `proved` in the toolchain's folder. It has to be on the toolchain's disk |
 | `COIL_LIMIT_GB` | what all states may take, in GB of 10⁹ bytes. Without it: 10 |
 | `COIL_DAYS` | a state that no run used for so many days is deleted. Without it: 14 |
 | `COIL_TIMES` | set it, and each phase and step prints its seconds. They are written to `logs/times.log` of the state either way |
 
-The first trial after a new compiler also proves the standard library. That takes a few minutes, once.
+## What all projects share
+
+The check of the logic and the standard library's steps read the toolchain alone. So they are done once for each
+toolchain, in `proved/<key>` of the toolchain's folder, and every project and state takes them. The key is made from the
+name and digest of each file of the toolchain.
+
+- Run `coil prepare` after you lay out or replace a toolchain: it proves all of this from nothing, so that no first check
+  waits. Without it, the first run that needs a step does it.
+- The rules are those of every step: a record with the digests of its inputs, and each output read anew by a build.
+- Of two runs at once, one proves and the other waits for it. A run that is killed leaves no record of the step that it
+  was at, so the step runs again.
+- The container may only read it: the grant is to a capability that each of `coil`'s programs has.
+- A new toolchain has another key. The old one's part stays until the limit deletes it by age.
+
+`tests/shared.py` tries two runs at once, a killed one and the rights.
 
 ## What a state keeps
 
@@ -47,8 +63,8 @@ The first trial after a new compiler also proves the standard library. That take
   the other's text: it takes the kept outputs of its own, or runs its steps again.
 - Of each step of a library of the project, the outputs of its last 4 texts are kept. Going back to one of them, as
   `git switch` does, runs no step.
-- A new `rattle.exe` or `antt.dll` empties the state: every step runs again, and no output, cache, stage or grant of the
-  old one stays. To replace the toolchain, put the new files in its folder.
+- A new `rattle.exe` or `antt.dll` empties the state: every step of the project runs again, and no output, cache, stage
+  or grant of the old one stays. To replace the toolchain, put the new files in its folder.
 
 ## What a build takes over
 
@@ -64,7 +80,7 @@ output and its record is not caught.
 
 ## The limit of the states
 
-The states take at most 10 GB in all, and one that no run used for 14 days is deleted. `coil` looks after each build
+The states and the shared parts take at most 10 GB in all, and one that no run used for 14 days is deleted. `coil` looks after each build
 that ran a step, and otherwise once a day. It deletes the states used longest ago first, and says each, with its project and size.
 
 - A file counts once, however many names it has. The toolchain's files don't count: a stage only names them.
@@ -73,7 +89,7 @@ that ran a step, and otherwise once a day. It deletes the states used longest ag
   build rests on stays, and `coil` says how much that is.
 - With `COIL_STATE`, only that state is looked at, and nothing beside it.
 
-The state of a project with 34 libraries and programs takes about 4 GB, most of it the standard library's proofs.
+The shared part takes about 3 GB. A state of a project with 34 libraries and programs takes about 1 GB.
 
 `tests/tidy.py` tries this on made-up states in a scratch folder.
 
@@ -141,7 +157,8 @@ The paths in the stage are relative on purpose: with full paths or junctions for
 
 | The container may | Where | How long |
 |---|---|---|
-| read | the toolchain, `checked/`, `store/external/` | granted once, stays |
+| read | the toolchain | granted once to each state's container, stays |
+| read | the shared part | granted once to `coil`'s capability, while it is empty, stays |
 | change | the stages | granted once to each, while it is empty, stays |
 | anything | the project, the store's `crates/` | never |
 
@@ -162,6 +179,7 @@ py -I tests/forgets.py C:/some/new/folder C:/some/work/folder/root             #
 py -I tests/edits.py out/coil.exe SCRATCH STATE TOOLCHAIN [BASH CHECK]         # each edit is seen, as the lab sees it
 py -I tests/planted.py out/coil.exe SCRATCH STATE TOOLCHAIN                    # no changed output is believed
 py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                       # the limit of the states
+py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                     # what all projects share
 ```
 
 `keep/` is checked as `plan/` is.

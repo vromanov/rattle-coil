@@ -4,10 +4,10 @@
 
 use crate::clock::Clock;
 use crate::project::{self, Places};
-use crate::sandbox::Sandbox;
+use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
-use crate::win::{Api, close, full_path, list, lock, program_path, stat};
+use crate::win::{Api, close, full_path, list, lock, program_path, stat, wait_lock};
 use keep::Read;
 use plan::{Kind, Step, Tools};
 use std::collections::BTreeSet;
@@ -87,16 +87,39 @@ pub struct Run {
     /// The trial runs even if its answer is kept, when its stage has no cache of AnTT: what is checked after it starts
     /// from that cache.
     pub needs_cache: bool,
+    /// The lock of the shared part, while this run holds it.
+    shared_lock: Option<usize>,
+}
+
+/// Whether a step that writes this file is one that only the toolchain decides.
+pub fn is_shared(output: &str) -> bool {
+    output.starts_with("external/")
 }
 
 impl Run {
+    #[unconfined]
+    fn lock_shared(&mut self) -> Result<(), String> {
+        if self.shared_lock.is_none() {
+            let file = format!("{}/lock", self.store.shared);
+            let what = "another run proves what all projects share: waiting for it";
+            self.shared_lock = Some(wait_lock(&self.store.api, &file, what)?);
+        }
+        Ok(())
+    }
+
+    #[unconfined]
+    fn unlock_shared(&mut self) {
+        if let Some(held) = self.shared_lock.take() {
+            close(&self.store.api, held);
+        }
+    }
+
     #[unconfined]
     pub fn log(&self, name: &str) -> String {
         format!("{}/logs/{name}.log", self.state)
     }
 
-    /// Makes the container. It may change the library's stage, and read the check of the logic and the standard
-    /// library's outputs, which are made from the toolchain alone: those grants stay.
+    /// Makes the container. It may change the library's stage.
     #[unconfined]
     fn open_sandbox(&mut self) -> Result<(), String> {
         if self.sandbox.is_some() {
@@ -104,10 +127,7 @@ impl Run {
         }
         let started = Instant::now();
         let name = format!("coil-{}", &hex_digest(&self.store.api, self.state.as_bytes())?[..16]);
-        let mut sandbox = Sandbox::open(self.store.api, &name, &format!("{}/granted", self.state))?;
-        let log = self.log("rights");
-        sandbox.grant(&[self.store.checked.clone(), format!("{}/external", self.store.store)], false, &log)?;
-        self.sandbox = Some(sandbox);
+        self.sandbox = Some(Sandbox::open(self.store.api, &name, &format!("{}/granted", self.state))?);
         self.clock.phase("the container", started);
         Ok(())
     }
@@ -195,7 +215,7 @@ impl Run {
             self.store.know(&prefix, &digest);
             listing.push_str(&format!("{name} {digest}{names}\n"));
         }
-        let new = self.store.write_if_new(&format!("{}/{to}", self.store.store), listing.as_bytes())?;
+        let new = self.store.write_if_new(&self.store.home(to), listing.as_bytes())?;
         self.store.forget(to);
         Ok(new)
     }
@@ -318,7 +338,9 @@ impl Run {
         let Some(first) = outputs.first() else {
             return Ok(Ok(()));
         };
-        let kept = format!("{}/kept/{first}", self.state);
+        // The record of a step is where its outputs are.
+        let part = if is_shared(first) { &self.store.shared } else { &self.state };
+        let kept = format!("{part}/kept/{first}");
         let inputs = self.inputs_of(step, name)?;
         // A step's cache of AnTT is no output that anything reads: only a trial's is kept.
         let wanted: Vec<&String> = outputs.iter().filter(|output| !output.ends_with(".cache")).collect();
@@ -356,7 +378,7 @@ impl Run {
         if code != 0 {
             if said.contains("is out of date") {
                 said.push_str(&format!(
-                    "coil: a folder that the sandbox may not read is said to be out of date: see {}/checked\n", self.state
+                    "coil: a folder that the sandbox may not read is said to be out of date: see {}/checked\n", self.store.shared
                 ));
             }
             return Ok(Err((code, said)));
@@ -471,7 +493,13 @@ fn mirror(store: &mut Store, places: &Places, libraries: &[plan::Library]) -> Re
 #[unconfined]
 pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) -> Result<(bool, String), String> {
     let mut logic_changed = false;
-    for step in &plan.steps {
+    let first_output = |step: &Step| step.outputs.first().map(|output| text(output)).unwrap_or_default();
+    let last_shared = plan.steps.iter().rposition(|step| is_shared(&first_output(step)));
+    for (number, step) in plan.steps.iter().enumerate() {
+        // The steps that all projects share are one run's at a time: the other waits, and then finds them done.
+        if run.shared_lock.is_none() && is_shared(&first_output(step)) {
+            run.lock_shared()?;
+        }
         let library = step.library.and_then(|number| names.get(number)).map_or("logic", |name| name.as_str());
         let started = Instant::now();
         let before = run.ran;
@@ -509,6 +537,9 @@ pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) 
                 }
                 progress(run, before, library, crate::kind_name(&step.kind), started);
             }
+        }
+        if Some(number) == last_shared {
+            run.unlock_shared();
         }
     }
     // A build's plan has no step of a trial: each of its steps ended well.
@@ -560,24 +591,72 @@ pub struct Opened {
     is_build: bool,
 }
 
+/// Where the toolchain is.
+#[unconfined]
+pub fn toolchain_folder(api: &Api) -> Result<String, String> {
+    match variable("COIL_TOOLCHAIN") {
+        Some(folder) => Ok(folder),
+        None => {
+            let exe = as_windows(&program_path(api)?);
+            Ok(format!("{}/toolchain", parent(parent(&exe))))
+        }
+    }
+}
+
+/// The folder with the shared part of each toolchain: it comes with the toolchain's folder.
+#[unconfined]
+pub fn shared_folders(toolchain: &str) -> String {
+    variable("COIL_SHARED").unwrap_or_else(|| format!("{toolchain}/proved"))
+}
+
+/// Makes the shared part of this toolchain if it isn't there with its grant, which it gets while it is empty. With
+/// `anew`, what it had goes, and the lock stays held until the run ends it.
+#[unconfined]
+fn open_shared(run: &mut Run, anew: bool) -> Result<(), String> {
+    let shared = run.store.shared.clone();
+    run.store.folder(&shared)?;
+    let marker = format!("{shared}/granted");
+    if anew || !run.store.exists(&marker) {
+        run.lock_shared()?;
+        if anew || !run.store.exists(&marker) {
+            run.store.remove(&marker)?;
+            for part in ["store", "checked", "kept"] {
+                let folder = format!("{shared}/{part}");
+                run.store.remove(&folder)?;
+                run.store.folder(&folder)?;
+                if part != "kept" {
+                    sandbox::share(&run.store.api, &folder, &run.log("rights"))?;
+                }
+            }
+            store::write(&marker, b"")?;
+        }
+        if !anew {
+            run.unlock_shared();
+        }
+    }
+    // When it was used last, for the limit.
+    store::write(&format!("{shared}/used"), b"")
+}
+
 /// Opens the state for the library in this folder, for a trial of it, or with `is_build` for its build. The libraries
 /// that it depends on as `//crates/NAME` stand beside it.
 #[unconfined]
 pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, String> {
+    open_in(folder, command, is_build, None)
+}
+
+/// The same with a state that is named here and not by the environment, and then with the shared part made anew.
+#[unconfined]
+pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<String>) -> Result<Opened, String> {
     let api = Api::open()?;
     let folder = as_windows(&full_path(&api, &as_windows(folder))?);
     let folder = folder.trim_end_matches('/');
     let Some((project_folder, name)) = folder.rsplit_once('/') else {
         return Err(format!("{folder} is no folder of a library"));
     };
-    let toolchain_folder = match variable("COIL_TOOLCHAIN") {
-        Some(folder) => folder,
-        None => {
-            let exe = as_windows(&program_path(&api)?);
-            format!("{}/toolchain", parent(parent(&exe)))
-        }
-    };
-    let (root, state) = match variable("COIL_STATE") {
+    let toolchain_folder = toolchain_folder(&api)?;
+    let anew = own_state.is_some();
+    let (root, state) = match own_state.or_else(|| variable("COIL_STATE")) {
         Some(state) => (None, state),
         None => {
             let local = variable("LOCALAPPDATA").ok_or_else(|| String::from("LOCALAPPDATA isn't set"))?;
@@ -619,9 +698,13 @@ pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, Strin
     logic.extend(texts(&tools.linux_files));
     let mut kept_files = Store::new(api, &toolchain_folder, &state, logic, name)?;
     kept_files.is_fresh = is_build;
+    let key = kept_files.toolchain_key()?;
+    kept_files.shared = format!("{}/{}", shared_folders(&toolchain_folder), &key[..16]);
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
-    let run = Run { store: kept_files, clock, sandbox: None, state: state.clone(), program, ran: 0, needs_cache: false };
+    let state = state.clone();
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, shared_lock: None };
+    open_shared(&mut run, anew)?;
     let name = String::from(name);
     let folder = String::from(folder);
     Ok(Opened { api, held, run, tools, planned, names, libraries, name, folder, root, is_build })
@@ -648,7 +731,9 @@ impl Opened {
         };
         let toolchain = &self.run.store.toolchain;
         let root = self.root.as_deref();
-        for line in crate::tidy::tidy(&self.api, root, &self.run.state, &self.name, toolchain, now, &limits)? {
+        let used = crate::tidy::Used { state: &self.run.state, library: &self.name, shared: &self.run.store.shared };
+        let parts = shared_folders(toolchain);
+        for line in crate::tidy::tidy(&self.api, root, &parts, &used, toolchain, now, &limits)? {
             println!("{line}");
         }
         self.run.clock.phase("the limit of the states", started);
@@ -660,6 +745,7 @@ impl Opened {
     #[unconfined]
     pub fn close(mut self) -> Result<(), String> {
         let ending = Instant::now();
+        self.run.unlock_shared();
         let saved = self.run.store.save();
         if let Some(sandbox) = self.run.sandbox.take() {
             sandbox.close();

@@ -30,7 +30,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full]\n       coil bugs FOLDER [NAME...] [--full]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full]\n       coil bugs FOLDER [NAME...] [--full]\n       coil prepare [--full]\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 #[unconfined]
 fn text(bytes: &[u8]) -> String {
@@ -127,6 +127,9 @@ fn main() -> ExitCode {
         }
         [command, folder, rest @ ..] if command == "build" && rest.iter().all(|word| word == "--full") => {
             return answered(build::build(folder, !rest.is_empty()));
+        }
+        [command, rest @ ..] if command == "prepare" && rest.iter().all(|word| word == "--full") => {
+            return answered(build::prepare(!rest.is_empty()));
         }
         [command, folder, rest @ ..] if command == "bugs" => {
             let full = rest.iter().any(|word| word == "--full");

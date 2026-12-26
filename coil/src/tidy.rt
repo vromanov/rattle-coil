@@ -1,7 +1,7 @@
-//! The limit of what `coil` keeps: the states, one for each project, take at most `COIL_LIMIT_GB` GB in all, and one
-//! that no run used for `COIL_DAYS` days goes. The state of the run stays, and so does one that another run holds. A
-//! file counts once however many names it has, and a file of the toolchain not at all: a stage only names it. Each
-//! thing that is deleted is said. Nothing here is promised: `tests/tidy.py` tries it.
+//! The limit of what `coil` keeps: the states, one for each project, and the shared parts, one for each toolchain, take
+//! at most `COIL_LIMIT_GB` GB in all, and one that no run used for `COIL_DAYS` days goes. What the run uses stays, and so
+//! does what another run holds. A file counts once however many names it has, and a file of the toolchain not at all: a
+//! stage only names it. Each thing that is deleted is said. Nothing here is promised: `tests/tidy.py` tries it.
 
 use crate::store;
 use crate::win::{Api, IS_FOLDER, IS_LINK, close, delete_file, delete_folder, list, lock, stat};
@@ -15,6 +15,44 @@ const DAY: u64 = 864_000_000_000;
 pub struct Limits {
     pub bytes: u64,
     pub days: u64,
+}
+
+/// What the run uses, which stays.
+pub struct Used<'a> {
+    pub state: &'a str,
+    /// The library that ran, whose stages stay.
+    pub library: &'a str,
+    pub shared: &'a str,
+}
+
+/// What may go: when a run used it last, its folder, what it takes, and what it is called.
+type Old = (u64, String, u64, String);
+
+/// Adds each folder of `root` that `coil` made and this run doesn't use: it has its lock, and `mark`, whose time says
+/// when it was used.
+#[unconfined]
+fn found(
+    api: &Api,
+    root: &str,
+    mark: &str,
+    used: &str,
+    what: &str,
+    seen: &mut BTreeSet<u64>,
+    others: &mut Vec<Old>,
+) -> Result<(), String> {
+    for entry in list(api, root)? {
+        let folder = format!("{root}/{}", entry.name);
+        let when = stat(api, &format!("{folder}/{mark}"));
+        let is_ours = entry.attributes & IS_FOLDER != 0 && entry.attributes & IS_LINK == 0
+            && stat(api, &format!("{folder}/lock")).is_some() && when.is_some();
+        if !is_ours || folder == used {
+            continue;
+        }
+        let project = std::fs::read_to_string(format!("{folder}/project")).unwrap_or_else(|_| folder.clone());
+        let bytes = taken(api, &folder, seen)?;
+        others.push((when.map_or(0, |(_, _, written)| written), folder, bytes, format!("{what} {project}")));
+    }
+    Ok(())
 }
 
 #[unconfined]
@@ -60,65 +98,53 @@ fn delete_state(api: &Api, folder: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Keeps the states under `root` within the limits, or without a root the one state `current`. `library` is the one
-/// that ran, whose stages stay. `now` is the time of a write made now. The answer says what was deleted.
+/// Keeps what is under `root`, the states, and under `parts`, the shared parts, within the limits. Without a root only
+/// the state of the run is looked at. `now` is the time of a write made now. The answer says what was deleted.
 #[unconfined]
 pub fn tidy(
     api: &Api,
     root: Option<&str>,
-    current: &str,
-    library: &str,
+    parts: &str,
+    used: &Used<'_>,
     toolchain: &str,
     now: u64,
     limits: &Limits,
 ) -> Result<Vec<String>, String> {
     let mut seen = BTreeSet::new();
-    taken(api, toolchain, &mut seen)?;
-    // Of each other state: when a run used it last, its folder and what it takes.
-    let mut others: Vec<(u64, String, u64)> = Vec::new();
-    let mut total = 0;
+    taken(api, &format!("{toolchain}/external"), &mut seen)?;
+    let mut others: Vec<Old> = Vec::new();
     if let Some(root) = root {
-        for entry in list(api, root)? {
-            let folder = format!("{root}/{}", entry.name);
-            // Only what `coil` made: a state has its lock and its logs.
-            let is_state = entry.attributes & IS_FOLDER != 0 && entry.attributes & IS_LINK == 0
-                && stat(api, &format!("{folder}/lock")).is_some() && stat(api, &format!("{folder}/logs")).is_some();
-            if !is_state || folder == current {
-                continue;
-            }
-            let used = stat(api, &format!("{folder}/logs/times.log")).map_or(0, |(_, _, written)| written);
-            let bytes = taken(api, &folder, &mut seen)?;
-            total += bytes;
-            others.push((used, folder, bytes));
-        }
+        found(api, root, "logs/times.log", used.state, "the state of", &mut seen, &mut others)?;
     }
-    let own = taken(api, current, &mut seen)?;
-    total += own;
+    found(api, parts, "used", used.shared, "what an older toolchain proved,", &mut seen, &mut others)?;
+    let mut total: u64 = others.iter().map(|old| old.2).sum();
+    total += taken(api, used.state, &mut seen)?;
+    total += taken(api, used.shared, &mut seen)?;
     others.sort();
 
     let mut said = Vec::new();
     // The one that was used longest ago comes first.
-    for (used, folder, bytes) in others {
-        let days = now.saturating_sub(used) / DAY;
+    for (when, folder, bytes, what) in others {
+        let days = now.saturating_sub(when) / DAY;
         let why = if days >= limits.days {
             format!("no run used it for {days} days")
         } else if total > limits.bytes {
-            format!("the states took {}, more than {}", gigabytes(total), gigabytes(limits.bytes))
+            format!("all that is kept took {}, more than {}", gigabytes(total), gigabytes(limits.bytes))
         } else {
             continue;
         };
-        let project = std::fs::read_to_string(format!("{folder}/project")).unwrap_or_else(|_| folder.clone());
         if delete_state(api, &folder)? {
             total -= bytes;
-            said.push(format!("coil: deleted the state of {project} ({}): {why}", gigabytes(bytes)));
+            said.push(format!("coil: deleted {what} ({}): {why}", gigabytes(bytes)));
         }
     }
 
     if total > limits.bytes {
         // What the state of this run can do without: the stages of other libraries, with their caches of AnTT, and the
         // outputs of earlier texts.
+        let current = used.state;
         let mut spare: Vec<String> = list(api, &format!("{current}/stage"))?.into_iter()
-            .filter(|entry| entry.name != library)
+            .filter(|entry| entry.name != used.library)
             .map(|entry| format!("stage/{}", entry.name))
             .collect();
         spare.push(String::from("earlier"));
@@ -130,11 +156,11 @@ pub fn tidy(
             }
         }
         let mut seen = BTreeSet::new();
-        taken(api, toolchain, &mut seen)?;
-        let left = taken(api, current, &mut seen)?;
+        taken(api, &format!("{toolchain}/external"), &mut seen)?;
+        let left = taken(api, used.shared, &mut seen)? + taken(api, current, &mut seen)?;
         if left > limits.bytes {
             said.push(format!(
-                "coil: the state of this project takes {}, more than {}: the outputs that a build rests on stay",
+                "coil: the state of this project and what it shares take {}, more than {}: what a build rests on stays",
                 gigabytes(left), gigabytes(limits.bytes)
             ));
         }

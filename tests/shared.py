@@ -1,0 +1,89 @@
+"""What all projects share: proved by one run at a time, nothing believed of a run that was killed, and read only.
+
+    py -I tests/shared.py COIL PROJECT SCRATCH TOOLCHAIN
+
+PROJECT is a folder with `steps`. SCRATCH is an empty folder on the toolchain's disk: the states and the shared part are
+made under it, so none that is in use is touched. Trials only, whose shared steps take about a minute.
+"""
+
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
+base |= {"COIL_TOOLCHAIN": str(toolchain), "COIL_TIMES": "1"}
+failed = []
+# Two worktrees of one project, each with its own state.
+for tree in ("one", "two"):
+    shutil.copytree(project / "steps", scratch / tree / "steps")
+
+
+def environment(tree: str, shared: str) -> dict[str, str]:
+    return base | {"COIL_STATE": str(scratch / f"state-{shared}-{tree}"), "COIL_SHARED": str(scratch / shared)}
+
+
+def start(tree: str, shared: str) -> subprocess.Popen:
+    return subprocess.Popen(
+        [str(coil), "trial", str(scratch / tree / "steps")],
+        env=environment(tree, shared), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+    )
+
+
+def steps_run(said: str) -> set[str]:
+    """The shared steps whose program ran."""
+    return {name for name in re.findall(r"the program of (\S+):", said) if not name.startswith("steps")}
+
+
+def check(name: str, holds: bool, detail: str = "") -> None:
+    print(f"{'ok  ' if holds else 'FAIL'} {name}{'' if holds else ': ' + detail}", flush=True)
+    if not holds:
+        failed.append(name)
+
+
+first = start("one", "together")
+time.sleep(1)
+second = start("two", "together")
+said = [run.communicate()[0] for run in (first, second)]
+check("two runs at once both pass", first.returncode == 0 and second.returncode == 0, said[0][-300:] + said[1][-300:])
+check("one of them waits, and says so", sum("waiting for it" in output for output in said) == 1, said[1][-600:])
+check("the first proves what they share", len(steps_run(said[0])) > 5, str(steps_run(said[0])))
+check("and the other takes all of it", not steps_run(said[1]), str(steps_run(said[1])))
+everything = steps_run(said[0])
+
+# A run that is killed while a shared step's program runs.
+killed = start("one", "killed")
+seen = []
+while len(seen) < 4:
+    line = killed.stdout.readline()
+    assert line, "the run ended before it was killed"
+    if re.search(r"the program of \S+:", line):
+        seen.append(line)
+time.sleep(1)
+killed.kill()
+rest = killed.communicate()[0]
+after = start("two", "killed")
+said_after = after.communicate()[0]
+ran = steps_run(said_after)
+done = steps_run("".join(seen) + rest)
+check("after a killed run the next passes", after.returncode == 0, said_after[-600:])
+check("it takes what was finished", not (ran & done), str(ran & done))
+check("and runs all that wasn't", ran == everything - done, f"ran {len(ran)}, finished before {len(done)}, all {len(everything)}")
+
+# The container may read the shared part, and nothing more.
+(part,) = [folder for folder in (scratch / "together").iterdir() if (folder / "used").exists()]
+for path in (part / "store", next(path for path in (part / "store").rglob("*.rti"))):
+    rights = subprocess.run(["icacls", str(path)], capture_output=True, text=True, errors="replace").stdout
+    containers = [line for line in rights.splitlines() if "S-1-15-" in line]
+    check(
+        f"only a read is granted on {path.name}",
+        bool(containers) and all(re.search(r"\(RX\)\s*$", line) for line in containers),
+        rights,
+    )
+
+print(f"{len(failed)} failed")
+sys.exit(1 if failed else 0)
