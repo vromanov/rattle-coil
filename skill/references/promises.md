@@ -57,7 +57,7 @@ The last column says who refuses code that breaks the rule. "Tried" means that a
 
 | Who | Means |
 |---|---|
-| Rattle, tried | a proof fails. Examples are in `../diskmap/rattle/patterns` |
+| Rattle, tried | a proof fails. Examples are in `crates/patterns` of [rattle-base](https://github.com/vromanov/rattle-base) |
 | Rattle | it can be stated and proved, and nobody has tried it here |
 | audit | `coil promises` |
 | test, measure | no proof covers it |

@@ -101,5 +101,5 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 - A `.rt` that is built without its proofs checks nothing at run time, not even an index. If a part gets no proofs, start it with
   `#![dialect(Rust)]`, which checks each index and each sum while it runs. `#[unconfined]` means "may read files, print, start programs or end the process": only a proof reads
   that mark, so it says nothing in a program without proofs.
-- No theorem covers the `.exe`, though it comes from the proved source: see `docs/proof-to-exe.md` of the repository `coil`.
+- No theorem covers the `.exe`, though it comes from the proved source: see `docs/proof-and-exe.md` of the repository `rattle-coil`.
 - Run the compiler only through `coil`, which keeps it in a sandbox. Nobody has reviewed all of the port's sources.

@@ -1,0 +1,76 @@
+# Contributing
+
+Thank you for looking. A contribution is under the [Apache License 2.0](LICENSE), the license of the repository, as
+its section 5 says. There is no other agreement to sign. Everyone who takes part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
+
+For a bug or an idea, open an issue. For a change larger than a fix, open the issue first, so that we agree on what
+it has to do.
+
+## Build and check
+
+You need a `coil.exe` to build `coil`, see [the toolchain](docs/toolchain.md). In the root of the repository:
+
+```
+coil exe coil out/coil.exe            # the changed coil
+coil all judge keep link plan table   # the proof and the planted bugs of its libraries
+```
+
+The tests try `out/coil.exe` on folders that they make. They need Python. `SCRATCH` is a folder for their files,
+`EMPTY` one that doesn't exist yet, and `TOOLCHAIN` a proved toolchain:
+
+```
+py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN     # a kept answer is of its text alone
+py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
+py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
+py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN       # no file is changed by a second name
+py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN        # the limit of what is kept
+sh tests/kept_searches.sh out/coil.exe EMPTY                    # when lazy, needless and find give a kept answer
+sh tests/needless_lemmas.sh out/coil.exe EMPTY                  # which lemmas of a rule set can go
+py -I tests/chosen.py out/coil.exe PROJECT EMPTY TOOLCHAIN PORT PROGRAMS   # a new toolchain beside the one in use
+```
+
+The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of
+[rattle-base](https://github.com/vromanov/rattle-base). `PORT` and `PROGRAMS` are what
+[`coil lay`](docs/toolchain.md) takes.
+
+## Rules
+
+- Say "proved" only after `coil build`, and name the promise. A library that builds can still have a wrong
+  contract: only a program that uses it shows that.
+- What decides belongs into a proved library. The program around it reads, calls and prints.
+- A change that alters an answer, such as a verdict or a refusal, comes with a test that shows it.
+- No path of your computer goes into a file.
+
+## How a promise is written
+
+`requires` says what the caller has to know, and `ensures` what is true afterwards. Describe the whole answer: a
+clause that a lazy body also meets says too little. Each new promise gets a planted bug in the crate's `bugs.toml`.
+[Promises](skill/references/promises.md) lists what all code promises.
+
+## The flow
+
+- `main` always builds.
+- Work on a short branch named `area/what`, such as `bugs/timeout`.
+- The first line of a commit is `area: what it does`, in the imperative, at most 72 characters. The body says why.
+- A pull request with passing checks is merged by squash, and the branch is deleted.
+- Outside contributors work in a fork.
+
+The full check runs on your computer. GitHub gives a free account no branch rules for a private repository, so while
+this repository is private the flow is kept by hand. Once it is public, the maintainer turns the rules on with one
+command:
+
+```
+gh api repos/{owner}/{repo}/rulesets --method POST --input .github/ruleset.json
+```
+
+## A pull request needs
+
+- `coil all judge keep link plan table` as wanted,
+- for a new or changed promise, a planted bug that it refuses,
+- a line in [CHANGELOG.md](CHANGELOG.md) under `Unreleased`, if a user notices the change.
+
+## Versions and releases
+
+Versions follow [Semantic Versioning](https://semver.org/), from `0.1.0`. A change of a command, of an exit code or
+of what a verdict says is a breaking change. A release has `coil-X.Y.Z-windows-x64.zip` and `SHA256SUMS`.
