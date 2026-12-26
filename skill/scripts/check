@@ -15,10 +15,14 @@ fi
 
 export RATTLE_SKILL="$skill" LC_ALL=C.UTF-8
 lab=$RATTLE_LAB
-# A shell reads its script while it runs, and Windows lets nobody replace a file that is read. So a run reads a copy in the lab.
+# A shell reads its script while it runs, and Windows lets nobody replace a file that is read. So a run reads copies in the lab.
+# Puts the path of the copy of the script $1, whose name begins with $2, into `copy`.
+copy_of() {
+  mkdir -p "$lab/bin" && copy=$lab/bin/$2-$(sha256sum <"$1" | cut -c1-16) &&
+    { [ -s "$copy" ] || { find "$lab/bin" -name "$2-*" -mtime +7 -delete; cp "$1" "$copy.$$" && mv "$copy.$$" "$copy"; }; }
+}
 case $0 in "$lab"/bin/run-*) ;; *)
-  mkdir -p "$lab/bin" && copy=$lab/bin/run-$(sha256sum <"$0" | cut -c1-16) &&
-    { [ -s "$copy" ] || { find "$lab/bin" -name 'run-*' -mtime +7 -delete; cp "$0" "$copy.$$" && mv "$copy.$$" "$copy"; }; } && exec sh "$copy" "$@"
+  copy_of "$0" run && exec sh "$copy" "$@"
   echo "error: can't write below $lab/bin" >&2
   exit 2 ;;
 esac
@@ -187,14 +191,24 @@ prepare() {
   ) || exit
 }
 
+# A line for each file of the crates in the notes' `inputs`, by its path from the crate's name on, sorted in one list. So where
+# the crates lie doesn't count. Each line of `inputs` has the folder that holds a crate, a tab and a path; `$1`, if given, is
+# a folder that holds all of them, as the workspace does.
+listed_digests() {
+  cut -f1 "$notes/../inputs" | LC_ALL=C sort -u >"$notes/holders" || return
+  while IFS= read -r holder; do
+    (cd "${1:-$holder}" && digests $(awk -F '\t' -v holder="$holder" '$1 == holder { print $2 }' "$notes/../inputs")) || return
+  done <"$notes/holders" >"$notes/lines" && LC_ALL=C sort -k 2 "$notes/lines"
+}
+
 # The name of an answer: a digest of the question and of all that its answer rests on. That is the tool, the compiler, and the
-# files in the notes' `inputs`, by their paths below $1. So the same text has the same name in each worktree. `all` reads the
-# compiler once for all that it asks, and each answer that is kept reads it again.
+# files that `listed_digests` names. So the same text has the same name in each worktree and in each repository. `all` reads
+# the compiler once for all that it asks, and each answer that is kept reads it again.
 name_answer() {
   { printf '%s\n' "$asked"; sha256sum <"$program"; sha256sum <"$0"; } >"$notes/question-$2" &&
     if [ "$2" = before ] && [ "${same_compiler:-}" ]; then cat "$same_compiler"; else compiler; fi >"$notes/compiler-$2" &&
     cat "$notes/compiler-$2" >>"$notes/question-$2" && (
-    cd "$1" && notes=$notes/$2 && mkdir -p "$notes" && digests $(cat "$notes/../inputs")
+    notes=$notes/$2 && mkdir -p "$notes" && listed_digests "$1"
   ) >>"$notes/question-$2" && sha256sum <"$notes/question-$2" | cut -c1-32
 }
 
@@ -209,7 +223,7 @@ recall() {
   work=$lab/work/main
   asked="$action $full $*"
   case $action in build) "$program" inputs "$crate" ;; *) "$program" inputs "$crate" bugs ;; esac >"$notes/inputs" || exit
-  key=$(name_answer "$(dirname "$crate")" before) && [ "$key" ] || fail "can't read the files of $crate"
+  key=$(name_answer "" before) && [ "$key" ] || fail "can't read the files of $crate"
   std=$(cut -c1-32 "$notes/compiler-before")
   [ ! "$again" ] && [ -s "$lab/answers/$key" ] || return 0
   touch "$lab/answers/$key"
@@ -221,7 +235,7 @@ recall() {
 # Keeps the answer in the notes. The files are read again behind the check: if they changed since it began, nothing is kept.
 # A build is known by the copies that it proved.
 keep_answer() {
-  case $action in build) root=$work/crates ;; *) root=$(dirname "$crate") ;; esac
+  case $action in build) root=$work/crates ;; *) root= ;; esac
   [ "$(name_answer "$root" after)" = "$key" ] || return 0
   mkdir -p "$lab/answers" && find "$lab/answers" -type f -mtime +30 -delete
   [ "$action" != build ] || touch "$lab/answers/std-$std"
@@ -274,14 +288,19 @@ if [ "$action" = exe ]; then
   exit $status
 fi
 # `all` has a file of its own, so that a change of it doesn't make the kept answers count for nothing.
-[ "$action" != all ] || . "$skill/scripts/all"
-case $action in new | promises | trial | build | run | extremes | bugs | lazy | needless)
+if [ "$action" = all ]; then
+  copy_of "$skill/scripts/all" all || fail "can't write below $lab/bin"
+  . "$copy"
+fi
+case $action in new | promises | trial | build | run | extremes | bugs | lazy | needless | find)
   if [ "$action" = needless ]; then
     [ $# -ge 1 ] || fail "needless needs the folder of a crate, and then --lemmas or --write FOLDER, if wanted"
   elif [ "$action" = lazy ]; then
     [ $# -ge 1 ] || fail "lazy needs the folder of a crate, and then the functions, if not all are wanted"
   elif [ "$action" = bugs ]; then
     [ $# -ge 1 ] || fail "bugs needs the folder of a crate, and then the bugs, if not all are wanted"
+  elif [ "$action" = find ]; then
+    [ $# -ge 1 ] || fail "find needs the folder of a crate, and then the goals, if not all are wanted"
   else
     [ $# = 1 ] || fail "$action needs the folder of one crate"
   fi
@@ -321,13 +340,13 @@ examples)
     [ $? -lt 2 ] || fail "this is no regular expression: $pattern"
     "$program" sources | xargs -d '\n' grep -anHP -e "$pattern" | "$program" examples "$pattern"
   done ;;
-trial | build | run | extremes | bugs | lazy | needless)
+trial | build | run | extremes | bugs | lazy | needless | find)
   [ -d "$lab/work/main" ] || fail "no Bazel workspace at $lab/work/main: set RATTLE_LAB"
   notes=$(mktemp -d)
   trap 'rm -rf "$notes"' EXIT
   key=
   case " $action $* " in " build "* | " bugs "* | " lazy "* | " needless "*) case " $* " in *" --write "*) ;; *) recall "$@" ;; esac ;; esac
-  case $action in trial | bugs | lazy | needless) open_state "$crate" ;; esac
+  case $action in trial | bugs | lazy | needless | find) open_state "$crate" ;; esac
   take_place "$action"
   # A shell that waits for a program in front hears a signal only when that program ends. `wait` hears it at once.
   trap 'systemctl stop "rattle-check-$(basename "$lab")-$place.service" >/dev/null 2>&1; exit 1' HUP INT TERM
@@ -336,6 +355,7 @@ trial | build | run | extremes | bugs | lazy | needless)
     trial | extremes) limits='600 3' ;;
     bugs | lazy) limits='900 6' ;;
     needless) limits='1800 6' ;;
+    find) limits='900 6' ;;
     *) limits='900 3' ;;
   esac
   # Runs a script of the sandbox behind what it has printed so far.
@@ -352,7 +372,7 @@ trial | build | run | extremes | bugs | lazy | needless)
   }
   : >"$notes/output"
   case $action in
-  trial | bugs | lazy | needless)
+  trial | bugs | lazy | needless | find)
     # Neither needs the plan, which reads the crates from Windows, so they run beside it.
     tidy_states "${crate##*/}" &
     tidying=$!
@@ -365,7 +385,7 @@ trial | build | run | extremes | bugs | lazy | needless)
     [ $planned = 0 ] || exit $planned
     if [ -s "$notes/jobs" ]; then
       stamp_run
-      chown -R user:user "$work/crates" "$work"/bugs-* "$work"/lazy-* "$work"/needless-* "$state" 2>/dev/null
+      chown -R user:user "$work/crates" "$work"/bugs-* "$work"/lazy-* "$work"/needless-* "$work"/find-* "$state" 2>/dev/null
       "$program" dev "$action" "$notes" "$state" || exit
       # The choice of what to run needs the files that the kit reads, so a new kit is made first.
       if [ ! -f "$notes/run.sh" ]; then
@@ -392,7 +412,7 @@ trial | build | run | extremes | bugs | lazy | needless)
     # What Bazel built of the broken copies too: half a gigabyte for each crate. `bazel-bin` names a path of the sandbox.
     built=$(readlink "$work/bazel-bin") && built=$lab${built#/draft}/$action-$(basename "$crate") || built=
     rm -rf "$work/$action-$(basename "$crate")" ${built:+"$built"} ;;
-  needless) rm -rf "$work/needless-$(basename "$crate")" ;;
+  needless | find) rm -rf "$work/$action-$(basename "$crate")" ;;
   esac
   exit $status ;;
 *) exec "$program" "$action" "$@" ;;

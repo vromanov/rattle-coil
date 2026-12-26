@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, report-choose-given, report-survey-given, reuse-same_lines-given, reuse-is_named-given, reuse-only_named-given,
   report-tally-given, text-append-given, text-begins-given, text-has-given, text-replace_once-given, text-skip-given,
   report-lazy_tally-given, report-other_error-given, source-arrow-given, source-first_alone-given, source-join-given,
@@ -9,18 +9,23 @@ from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, re
   steps-value-given, steps-loop_body-given, source-mentions-given,
   toml-quoted-given, toml-read-given, answers-time_limit-given, answers-has_ended-given, answers-spaced-given,
   answers-list_misplaced-given, source-unchecked-given, source-unit_variants-given, source-variants_in-given, text-places-given,
-  needless-names-given, needless-is_whole-given, needless-opened-given, needless-is_among-given, needless-within-given, needless-tried_answer-given, needless-is_least-given, needless-open_edge-given, needless-reach-given, needless-next_starts-given, needless-heads-given, needless-without-given
+  needless-names-given, needless-is_whole-given, needless-opened-given, needless-is_among-given, needless-within-given, needless-tried_answer-given, needless-is_least-given, needless-open_edge-given, needless-reach-given, needless-next_starts-given, needless-heads-given, needless-without-given,
+  find-weight-given, find-has_word-given, find-shared-given, find-best-given, find-weakest-given, find-before-given,
+  find-least-given, find-shortlist-given, paths-named_folder-given, paths-resolve-given
 from Rattle.judge.crate.proofs.Tomls use with_front
 from Rattle.judge.specs use names, is_whole, opened, within, tried_answer, is_least, closed, covers, grounded, unmarked, next_starts, heads, without_parts, any_has, is_named, only_named, same_lines, arrow, begins, by_other_code, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, in_proof, has, holes, joined,
   largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
   Reads, any_begins, ended_line, has_line, misplaced, spaced, time_limit, after_brace, unit_variants, variants_in
+from Rattle.judge.specs use halved, share, has_number, shared_of, best_of, weakest_of, before, least, picks, unset, shortlist
+from Rattle.judge.specs use inked, other_at, one_folder, resolve, row_at
 from Rattle.judge.specs.Words use DIALECT
 from Rattle.judge.types use toml-Item
-from native.List use drop, length, take
+from native.List use drop, get_elem?, length, take
 from native.Bool use ltb
+from RattleGenerated.Prelude use eqb
 from std.Bool use cond, false, true, ◌||◌
 from std.List use List, [], ◌++◌
-from std.Option use none
+from std.Option use none, some
 from std.Path use ◌≡◌
 
 -- Each loop keeps this: what the notion says of the rest of the text gives what it says of the whole text.
@@ -443,4 +448,94 @@ needless-without = record {
     × (now.out ++ without_parts now.gone.now now.part (drop now.i now.heads.now) (drop now.i now.lines.now)
       ≡ without_parts now.gone.now 0 now.heads.now now.lines.now);
   loop-i-measure = λ now. length now.lines - now.i;
+}
+
+-- What `find` decides.
+abbrev pub find-weight {𝓁} : find-weight-given {𝓁, _}
+find-weight = record {
+  loop-rest = λ now.
+    (1 ≤ now.out) × (now.out ≤ 64)
+    × (now.out + halved (64 - now.out) now.rest ≡ suc (halved 63 (share now.count now.args.total)));
+  loop-rest-measure = λ now. 64 - now.out;
+}
+
+abbrev pub find-has_word {𝓁} : find-has_word-given {𝓁, _}
+find-has_word = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now) × (has_number now.word (drop now.i now.text.now) ≡ has_number now.word now.text.now);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub find-shared {𝓁} : find-shared-given {𝓁, _}
+find-shared = record {
+  loop-i = λ now.
+    (now.i ≤ length now.part.now) × (now.out < 1000064)
+    × (shared_of (drop now.i now.part.now) now.line.now now.weights.now now.out
+      ≡ shared_of now.part.now now.line.now now.weights.now 0);
+  loop-i-measure = λ now. length now.part - now.i;
+}
+
+abbrev pub find-best {𝓁} : find-best-given {𝓁, _}
+find-best = record {
+  loop-i = λ now.
+    (now.i ≤ length now.lines.now) × (now.out < 1000064)
+    × (best_of now.part.now now.weights.now now.out (drop now.i now.lines.now)
+      ≡ best_of now.part.now now.weights.now 0 now.lines.now);
+  loop-i-measure = λ now. length now.lines - now.i;
+}
+
+abbrev pub find-weakest {𝓁} : find-weakest-given {𝓁, _}
+find-weakest = record {
+  loop-i = λ now.
+    (now.i ≤ length now.premises.now) × (now.out ≤ 10)
+    × (weakest_of now.lines.now now.weights.now now.out (drop now.i now.premises.now)
+      ≡ weakest_of now.lines.now now.weights.now 10 now.premises.now);
+  loop-i-measure = λ now. length now.premises - now.i;
+}
+
+abbrev pub find-before {𝓁} : find-before-given {𝓁, _}
+find-before = record {
+  loop-i = λ now.
+    (now.i ≤ length now.left.now) × (now.i ≤ length now.right.now)
+    × (before (drop now.i now.left.now) (drop now.i now.right.now) ≡ before now.left.now now.right.now);
+  loop-i-measure = λ now. length now.left - now.i;
+}
+
+abbrev pub find-least {𝓁} : find-least-given {𝓁, _}
+find-least = record {
+  loop-i = λ now.
+    (now.i ≤ length now.rows.now)
+    × (least now.rows.now now.taken.now now.i now.out (drop now.i now.rows.now)
+      ≡ least now.rows.now now.taken.now 0 none now.rows.now)
+    × ((at : ℕ) → now.out ≡ some at → (at < length now.rows.now) × (get_elem? now.taken.now at ≡ some false));
+  loop-i-measure = λ now. length now.rows - now.i;
+}
+
+abbrev pub find-shortlist {𝓁} : find-shortlist-given {𝓁, _}
+find-shortlist = record {
+  loop-i = λ now.
+    (now.i ≤ now.count) × (now.taken ≡ unset now.i);
+  loop-i-measure = λ now. now.count - now.i;
+  loop-out = λ now.
+    (length now.out ≤ now.most) × (0 < length now.orders.now)
+    × (picks now.orders.now now.taken (now.most - length now.out) now.out ≡ shortlist now.orders.now now.count now.most);
+  loop-out-measure = λ now. now.most - length now.out;
+}
+
+-- Where the crates lie.
+abbrev pub paths-named_folder {𝓁} : paths-named_folder-given {𝓁, _}
+paths-named_folder = record {
+  loop-i = λ now.
+    (now.from ≤ now.i) × (now.i ≤ length now.line.now) × (now.from ≤ now.end) × (now.end ≤ now.i)
+    × (cond (eqb (inked (drop now.i now.line.now)) 0) now.end (now.i + inked (drop now.i now.line.now))
+      ≡ now.from + inked (drop now.from now.line.now));
+  loop-i-measure = λ now. length now.line - now.i;
+}
+
+abbrev pub paths-resolve {𝓁} : paths-resolve-given {𝓁, _}
+paths-resolve = record {
+  loop-i = λ now.
+    (now.i ≤ length now.found.now) × (0 < length now.found.now)
+    × (one_folder (other_at (row_at now.found.now 0) now.i (drop now.i now.found.now)) ≡ resolve now.found.now);
+  loop-i-measure = λ now. length now.found - now.i;
 }

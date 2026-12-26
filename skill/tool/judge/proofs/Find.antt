@@ -1,0 +1,156 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Find ⦃this_target : ThisTarget⦄ where
+
+-- What the proofs of `find` rest on: one step of each loop, as the notion of it takes it.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, has_some
+from Rattle.judge.specs use halved, heft, gain, shared_of, best_of, least, beats, is_free, row_at, unset, order_at, turn_of, picks
+from Rattle.judge.crate.needs use find-weight-returns-goal, find-shared-loop-i-preserved-goal, 
+  find-least-loop-i-preserved-goal, find-least-returns-clause-unnamed-2-goal, find-shortlist-loop-i-preserved-goal, find-gain-returns-goal, find-shortlist-loop-out-preserved-goal, find-shortlist-returns-goal
+from RattleGenerated.Prelude use Bool, cond, leb, ltb
+from native.List use drop, drop_of_length-le, get_elem?, length, set, take
+from std.Bool use false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub halved_small : (fuel rest : ℕ) → leb rest 1 ≡ true → halved fuel rest ≡ 1
+halved_small zero rest small = refl
+halved_small (suc fuel) rest small = ap (λ one. cond one 1 (suc (halved fuel (rest / 2)))) small
+
+pub heft_here : (weights : List ℕ) (word w : ℕ) → get_elem? weights word ≡ some w → heft weights word ≡ cond (leb w 64) w 0
+heft_here [] word w found = absurd (grind only found)
+heft_here (first ∷ weights) zero w found =
+  let same : first ≡ w = grind in ap (λ one. cond (leb one 64) one 0) same
+heft_here (first ∷ weights) (suc word) w found = heft_here weights word w found
+
+pub heft_past : (weights : List ℕ) (word : ℕ) → length weights ≤ word → heft weights word ≡ 0
+heft_past [] word past = refl
+heft_past (first ∷ weights) zero past = absurd omega
+heft_past (first ∷ weights) (suc word) past = heft_past weights word omega
+
+pub shared_step : (part line weights : List ℕ) (i out word : ℕ) → get_elem? part i ≡ some word
+  → shared_of (drop i part) line weights out
+    ≡ shared_of (drop (i + 1) part) line weights (cond (ltb out 1000000) (out + gain line weights word) out)
+shared_step part line weights i out word found = ap (λ left. shared_of left line weights out) (drop_next part i found)
+
+pub least_step : (rows : List (List ℕ)) (taken : List Bool) (i : ℕ) (found : Option ℕ) (row : List ℕ)
+  → get_elem? rows i ≡ some row
+  → least rows taken i found (drop i rows)
+    ≡ least rows taken (suc i) (cond (is_free taken i && beats rows row found) (some i) found) (drop (i + 1) rows)
+least_step rows taken i found row here = ap (λ left. least rows taken i found left) (drop_next rows i here)
+
+pub free_here : (taken : List Bool) (i : ℕ) (one : Bool) → get_elem? taken i ≡ some one → is_free taken i ≡ not one
+free_here [] i one found = absurd (grind only found)
+free_here (first ∷ taken) zero one found =
+  let same : first ≡ one = grind in ap not same
+free_here (first ∷ taken) (suc i) one found = free_here taken i one found
+
+pub free_past : (taken : List Bool) (i : ℕ) → length taken ≤ i → is_free taken i ≡ false
+free_past [] i past = refl
+free_past (first ∷ taken) zero past = absurd omega
+free_past (first ∷ taken) (suc i) past = free_past taken i omega
+
+pub row_here : (rows : List (List ℕ)) (i : ℕ) (row : List ℕ) → get_elem? rows i ≡ some row → row_at rows i ≡ row
+row_here [] i row found = absurd (grind only found)
+row_here (first ∷ rows) zero row found =
+  let same : first ≡ row = grind in same
+row_here (first ∷ rows) (suc i) row found = row_here rows i row found
+
+pub unset_next : (count : ℕ) → unset count ++ [ false ] ≡ unset (suc count)
+unset_next zero = refl
+unset_next (suc count) = ap (λ rest. false ∷ rest) (unset_next count)
+
+pub order_here : (orders : List (List (List ℕ))) (i : ℕ) (order : List (List ℕ)) → get_elem? orders i ≡ some order
+  → order_at orders i ≡ order
+order_here [] i order found = absurd (grind only found)
+order_here (first ∷ orders) zero order found =
+  let same : first ≡ order = grind in same
+order_here (first ∷ orders) (suc i) order found = order_here orders i order found
+
+-- One place more: the best row of the order whose turn it is, or none, and then that is the end.
+pub picks_some : (orders : List (List (List ℕ))) (taken : List Bool) (more : ℕ) (out : List ℕ) (rows : List (List ℕ)) (at : ℕ)
+  → turn_of orders (length out) ≡ rows → least rows taken 0 none rows ≡ some at
+  → picks orders taken (suc more) out ≡ picks orders (set taken at true) more (out ++ [ at ])
+picks_some orders taken more out rows at turn one =
+  let found : least (turn_of orders (length out)) taken 0 none (turn_of orders (length out)) ≡ some at =
+    ap (λ here. least here taken 0 none here) turn ∙ one in
+  ap (λ next. elim next [ | none ↦ out | some place ↦ picks orders (set taken place true) more (out ++ [ place ]) ]) found
+
+pub picks_none : (orders : List (List (List ℕ))) (taken : List Bool) (more : ℕ) (out : List ℕ) (rows : List (List ℕ))
+  → turn_of orders (length out) ≡ rows → least rows taken 0 none rows ≡ none → picks orders taken (suc more) out ≡ out
+picks_none orders taken more out rows turn nothing =
+  let found : least (turn_of orders (length out)) taken 0 none (turn_of orders (length out)) ≡ none =
+    ap (λ here. least here taken 0 none here) turn ∙ nothing in
+  ap (λ next. elim next [ | none ↦ out | some place ↦ picks orders (set taken place true) more (out ++ [ place ]) ]) found
+
+pub find-weight-returns {𝓁} : find-weight-returns-goal {𝓁}
+find-weight-returns known =
+  let rest = known.loop-rest.rest in
+  let out = known.loop-rest.out in
+  let cases : (rest ≤ 1) ⊎ (64 ≤ out) = grind in
+  elim cases [
+    | inl low ↦
+      let small = halved_small (64 - out) rest (grind (auto, low)) in
+      omega (known.loop-rest.invariant.2, small)
+    | inr high ↦
+      let none_left : 64 - out ≡ 0 = omega (high) in
+      let small : halved (64 - out) rest ≡ 1 = ap (λ fuel. halved fuel rest) none_left in
+      omega (known.loop-rest.invariant.2, small)
+  ]
+
+pub find-shared-loop-i-preserved {𝓁} : find-shared-loop-i-preserved-goal {𝓁}
+find-shared-loop-i-preserved known =
+  let part = known.args.part.now in
+  let i = known.loop-i.i in
+  let (word, there) = has_some part i (grind) in
+  grind (auto, shared_step part known.args.line.now known.args.weights.now i known.loop-i.out word there)
+
+pub find-least-loop-i-preserved {𝓁} : find-least-loop-i-preserved-goal {𝓁}
+find-least-loop-i-preserved known =
+  let rows = known.args.rows.now in
+  let taken = known.args.taken.now in
+  let i = known.loop-i.i in
+  let (row, there) = has_some rows i (grind) in
+  let step = least_step rows taken i known.loop-i.out row there in
+  let cases : (i < length taken) ⊎ (length taken ≤ i) = grind in
+  elim cases [
+    | inl below ↦
+      let (one, here) = has_some taken i below in
+      grind (auto, step, free_here taken i one here, row_here)
+    | inr past ↦ grind (auto, step, free_past taken i past)
+  ]
+
+pub find-least-returns-clause-unnamed-2 {𝓁} : find-least-returns-clause-unnamed-2-goal {𝓁}
+find-least-returns-clause-unnamed-2 known =
+  grind (auto, drop_of_length-le)
+
+pub find-shortlist-loop-i-preserved {𝓁} : find-shortlist-loop-i-preserved-goal {𝓁}
+find-shortlist-loop-i-preserved known =
+  grind (auto, unset_next known.loop-i.i)
+
+pub find-gain-returns {𝓁} : find-gain-returns-goal {𝓁}
+find-gain-returns known =
+  grind (auto, heft_here, heft_past)
+
+pub find-shortlist-loop-out-preserved {𝓁} : find-shortlist-loop-out-preserved-goal {𝓁}
+find-shortlist-loop-out-preserved known =
+  let orders = known.args.orders.now in
+  let out = known.loop-out.out in
+  let rows = known.element-orders.value in
+  let turn : turn_of orders (length out) ≡ rows = order_here orders (length out % length orders) rows (grind) in
+  grind (auto, picks_some orders known.loop-out.taken (known.args.most - (length out + 1)) out rows known.in-Some.field-0 turn)
+
+pub find-shortlist-returns {𝓁} : find-shortlist-returns-goal {𝓁}
+find-shortlist-returns known =
+  let orders = known.args.orders.now in
+  let out = known.loop-out.out in
+  elim known.after-loop-out.branch [
+    | inl way ↦
+      let rows = way.element-orders.value in
+      let turn : turn_of orders (length out) ≡ rows = order_here orders (length out % length orders) rows (grind) in
+      grind (auto, picks_none orders known.loop-out.taken (known.args.most - (length out + 1)) out rows turn)
+    | inr way ↦ grind
+  ]

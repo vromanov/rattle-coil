@@ -324,6 +324,9 @@ pub fn judge(action: &str, folder: &str, output: &str, full: bool) -> bool {
         "trial" => {
             show(&output, full);
             println!("{RESTS_ON}");
+            if !judge::needless::opened(&lines_of(&output)).is_empty() {
+                println!("`check find CRATE` looks for a lemma that closes them");
+            }
             output.contains("passes its trial")
         }
         "run" => judge_run(&output, full),

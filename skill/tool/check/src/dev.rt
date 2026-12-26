@@ -145,36 +145,47 @@ fi
 print_part "$job" "/tmp/$job.out"
 "#;
 
-/// One copy that `needless` tries: its output and its time go into the folder that the program reads.
+/// One copy that `needless` or `find` tries, with the words for its trial: its output and its time go into the folder that
+/// the program reads.
 const PROBE: &str = r#"
 job=$1
+shift
 worker=$S/workers/$SLOT
 [ -d "$worker/kit" ] || { mkdir -p "$worker" && cp -al "$S/kit/runfiles" "$worker/kit"; } || exit
 rm -rf "$worker/state"
 twin "$S/state" "$worker/state" || exit
 started=$(date +%s%N)
-trial "$worker/kit" "$work/needless-$name/$job" "$worker/state" >"/tmp/needless/$job.out"
-echo $((($(date +%s%N) - started) / 1000000)) >"/tmp/needless/$job.time"
+trial "$worker/kit" "$work/$kind-$name/$job" "$worker/state" "$@" >"/tmp/$kind/$job.out"
+echo $((($(date +%s%N) - started) / 1000000)) >"/tmp/$kind/$job.time"
 "#;
 
-/// The rounds of `needless`: the program names the copies to try from what the rounds before gave, until it has its
-/// report. It names none then. Inside the sandbox the lab is `/draft`.
+/// The rounds of `needless` and of `find`: the program names the copies to try from what the rounds before gave, until it
+/// has its report. It names none then. Inside the sandbox the lab is `/draft`. `needless` needs a crate that passes its
+/// trial, and `find` one whose trial leaves goals open.
 #[unconfined]
-fn needless_script() -> String {
+fn rounds_script(kind: &str) -> String {
     let program = std::env::args().next().unwrap_or(String::new());
     let program = format!("/draft/bin/{}", name_of(&program));
+    let is_find = kind == "find";
     let mut run = format!("{TRIAL}{UNBROKEN}{PRINT_PART}");
-    run.push_str("grep -q 'passes its trial' /tmp/unbroken.out || { print_part unbroken /tmp/unbroken.out; exit 0; }\n");
+    if is_find {
+        run.push_str("mkdir /tmp/find\ncp /tmp/unbroken.out /tmp/find/plain.out\nprint_part unbroken /tmp/unbroken.out\n");
+    } else {
+        run.push_str("grep -q 'passes its trial' /tmp/unbroken.out || { print_part unbroken /tmp/unbroken.out; exit 0; }\n");
+        run.push_str("mkdir /tmp/needless\n");
+    }
     run.push_str(&format!("{TWIN}{ONLY_READ}"));
     run.push_str(&format!("cat >/tmp/probe <<'END'\n{TWIN}{TRIAL}{PROBE}END\n"));
-    run.push_str("chmod -R u+w \"$S/workers\" 2>/dev/null; rm -rf \"$S/workers\"\nexport S name rule work\nmkdir /tmp/needless\n");
+    run.push_str(&format!("chmod -R u+w \"$S/workers\" 2>/dev/null; rm -rf \"$S/workers\"\nkind={kind}\nexport S name rule work kind\n"));
     run.push_str(WORKERS);
-    run.push_str("threads=$((($(nproc) + workers - 1) / workers + 1))\n");
-    run.push_str(&format!("while {program} probe \"$work\" \"$name\" /tmp/needless >/tmp/list && [ -s /tmp/list ]; do\n"));
+    run.push_str("threads=$((($(nproc) + workers - 1) / workers + 1))\nbegan=$SECONDS\n");
+    let more = if is_find { " /draft $((SECONDS - began))" } else { "" };
+    run.push_str(&format!(
+        "while {program} probe {kind} \"$work\" \"$name\" /tmp/{kind}{more} >/tmp/list && [ -s /tmp/list ]; do\n"));
     run.push_str("OMP_NUM_THREADS=$threads xargs -P $workers --process-slot-var=SLOT -L 1 bash /tmp/probe </tmp/list\ndone\n");
     run.push_str("chmod -R u+w \"$S/workers\" 2>/dev/null; rm -rf \"$S/workers\"\n");
-    run.push_str("[ ! -f /tmp/needless/report ] || print_part report /tmp/needless/report\n");
-    run.push_str("for file in /tmp/needless/*.new; do\n[ -f \"$file\" ] || continue\n");
+    run.push_str(&format!("[ ! -f /tmp/{kind}/report ] || print_part report /tmp/{kind}/report\n"));
+    run.push_str(&format!("for file in /tmp/{kind}/*.new; do\n[ -f \"$file\" ] || continue\n"));
     run.push_str("path=$(basename \"$file\" .new)\nprint_part \"file ${path//\\%//}\" \"$file\"\ndone\n");
     run
 }
@@ -239,8 +250,8 @@ pub fn scripts(action: &str, notes: &str, state: &str, built: bool) {
     if !is_ready {
         return;
     }
-    if action == "needless" {
-        write(&format!("{notes}/run.sh"), &needless_script());
+    if action == "needless" || action == "find" {
+        write(&format!("{notes}/run.sh"), &rounds_script(action));
         return;
     }
     let named = named.unwrap_or_default();

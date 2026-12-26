@@ -26,14 +26,17 @@ This skill adds what to promise, how to check it on this machine, and what you c
 | `... build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. The first one after a new compiler proves the standard library: up to 9 min | 20 s |
 | `... exe CRATE FILE.exe` | makes the Windows program of a `rattle_binary` from the proved MIR, and compares its functions with the proved Linux program. Not for one that calls foreign code | 40 s |
 | `... bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml`, or of those named, are refused, which don't compile (`broken`), and which ended in an unknown way. Up to 8 at a time. 96 bugs took 70 to 280 s, by the load. After 15 min it stops, and names the bugs without an answer | 1 min |
+| `... find CRATE [GOAL...]` | which lemma closes an open goal: of the crate, of the crates below, and of Rattle and AnTT. It puts them into the default tactic of copies, a few at a time, and prints the lines to write into `proofs/Lib.antt`. `not found` means none of the first 192 did, not that none exists: it found one for 4 of 8 goals at random, and the other four needed a term or two or three facts. Exit 1: a goal has no lemma | 20 to 90 s, more for a large crate |
 | `... lazy CRATE [FUNCTION...]` | gives each body a lazy answer, such as `false`, no change or a variant of the crate's enum, without the function's proofs. `HOLE`: `trial` passes. `refused`: the default tactic left a goal of the clause open. 3 answers took 15 s | 30 s |
-| `... needless CRATE [--lemmas] [--write FOLDER]` | which hand proofs of goals Rattle doesn't need, and which lemmas nothing uses. `--lemmas` also finds the fewest lemmas for the rule set, with the line to paste. It works on copies, and `--write` puts the slim proofs into `FOLDER`. Exit 1: something is needless | 30 s, with `--lemmas` 1 to 16 min |
+| `... needless CRATE [--lemmas] [--write FOLDER]` | which hand proofs of goals Rattle doesn't need, and which lemmas nothing uses. `--lemmas` also finds the fewest lemmas for the rule set, with the line to paste. A public lemma of `specs/Lemmas.antt` with no user in sight is named apart, not as unused: another repository can use it. It works on copies, and `--write` puts the slim proofs into `FOLDER`. Exit 1: something is needless | 30 s, with `--lemmas` 1 to 16 min |
 | `... all FOLDER...` | `build` and `bugs` of each crate in the folder, or of each crate named: only what changed and what rests on it is checked. One summary, and what failed is printed whole | 2 s if all is known |
 | `... extremes CRATE` | runs a `rattle_binary` on its worst inputs, 1,000 to 1,000,000 items: crashes, time or memory that grows too fast, memory that is kept | 30 s |
 | `... run CRATE` | the output of a `rattle_binary`, for tests and timing, and its status when that isn't 0. It has 3 GB: a program that needs more swaps, and its times mean nothing | 10 s |
 
 `CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`. A path like `C:/...` works.
-A crate can use the one beside it as `deps = ["//crates/NAME"]`.
+A crate can use the one beside it as `deps = ["//crates/NAME"]`. For one that lies in another folder, the folder that holds the
+crates has a file `crates.paths`: such folders, one path a line, from that folder, and `#` begins a comment. With the file, a name in two places is an error,
+and beside is a place like the listed ones. A crate found there looks for its own crates from there.
 `build`, `bugs`, `lazy` and `needless` keep each answer that is as wanted: the same text, tool and compiler get it in 1 s, in each worktree, and the last
 line says since when it is known. So never leave a check out to save time. `--again` checks anew.
 Three checks run at a time. The first `build` after a new compiler runs alone. More of them wait, so run a long one in the background, not under `timeout`.
@@ -55,8 +58,8 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 1. Split the program into `update(state, event) -> state`, `view(state) -> picture` and a thin `main` with the IO.
 2. Write the promises before the proofs. [practices.md](references/practices.md) says how to state them.
    Run `promises` until it finds no gap.
-3. Run `trial` before you write any proof: Rattle tries each goal first. Write a proof by hand only for a goal that `trial` prints as open,
-   never ahead of it. For those read [proofs.md](references/proofs.md).
+3. Run `trial` before you write any proof: Rattle tries each goal first. For a goal that stays open, run `find`: a lemma can close it.
+   Write a proof by hand only for a goal that `trial` prints as open and `find` has no lemma for, never ahead of it. For those read [proofs.md](references/proofs.md).
 4. Run `build`. Only its verdict counts, `trial` checks less. After a change of a type or a promise, build each crate that uses it too.
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.

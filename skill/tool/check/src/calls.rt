@@ -2,7 +2,7 @@
 //! function, is decided in `judge`.
 
 use crate::audit::{body_of, calls_itself, head, split, without_comment};
-use crate::crates::depended_on;
+use crate::crates::{depended_on, found_in};
 use crate::files::{first_word, folder_of, has_word, in_word, is_file, read, sorted};
 use crate::lazy::{module_of, owner_of};
 use crate::rounds::without_texts;
@@ -212,7 +212,7 @@ pub fn calls(caller: &Callable, all: &[Callable]) -> Vec<Called> {
     found
 }
 
-/// Every function of the crate, and of each crate that is found beside it and below it.
+/// Every function of the crate, and of each crate below it that is found.
 #[unconfined]
 pub fn functions(folder: &str) -> Vec<Callable> {
     let mut found = Vec::new();
@@ -224,9 +224,11 @@ pub fn functions(folder: &str) -> Vec<Callable> {
             read_file(&source, &krate, file, &mut found);
         }
         for other in depended_on(&source) {
-            let beside = format!("{}/{other}", folder_of(folder));
-            if is_file(&format!("{beside}/BUILD.bazel")) && !folders.iter().any(|(known, _)| *known == beside) {
-                folders.push((beside, other));
+            if folders.iter().any(|(_, known)| *known == other) {
+                continue;
+            }
+            if let Some(below) = found_in(folder_of(&source), &other) {
+                folders.push((below, other));
             }
         }
         next += 1;

@@ -1,6 +1,6 @@
 pub mod Words
 
-from Prim.Native.Nat use suc, zero, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use
   Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
 from Rattle.judge.specs.Words use
@@ -11,7 +11,7 @@ from Rattle.judge.specs.Words use
   CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
   STEPS_BEHIND, UNDROPPED, LET_MUT, CRATE_WORD, SELF_WORD, SUPER_WORD, CODE_SAME, SHOWN_SAME, CODE_LAYER_CALLS, SHOWN_LAYER_CALLS, CODE_LAYER, SHOWN_LAYER, CODE_DIFFERENT, SHOWN_DIFFERENT, LINUX_SAME, COMPARED, NONE_DIFFERENT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, TIME_PART, TIME_RAN, SECONDS, STOPPED, NO_ANSWER, BY_NAME, OLD_OF, NOT_IN, MORE_THAN_ONCE,
   DIALECT, ENUM_WORD, PUB_START, CLOSE_BRACE, ENDED_PART, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
-from Rattle.judge.types use answers-Found, growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, text-Kind, toml-Item, toml-Quoted, toml-Step
+from Rattle.judge.types use answers-Found, growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, paths-Place, text-Kind, toml-Item, toml-Quoted, toml-Step
 from native.List use drop, set, take
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -970,3 +970,158 @@ not_any_of text (word ∷ words) = not (begins word text) && not_any_of text wor
 abbrev pub is_public : List ℕ → Bool
 is_public line =
   begins PUB line && not_any_of (drop 4 line) [ ABBREV, DATA, RECORD, RULESET, MOD, FROM, USE, INSTANCE ]
+
+-- ---- what `find` decides
+
+-- 1, and one more for each time that the number can be halved before it is 1 or less, at most so often.
+abbrev pub halved : ℕ → ℕ → ℕ
+halved zero rest = 1
+halved (suc fuel) rest = cond (leb rest 1) 1 (suc (halved fuel (rest / 2)))
+
+-- How many of `total` there are for each of the `count` that have the word, or 0 if all have it.
+abbrev pub share : ℕ → ℕ → ℕ
+share count total = cond (ltb count total) (total / (count + 1)) 0
+
+abbrev pub has_number : ℕ → List ℕ → Bool
+has_number word [] = false
+has_number word (x ∷ rest) = eqb x word || has_number word rest
+
+-- The weight of a word, or 0 for one without a weight or with one above 64.
+abbrev pub heft : List ℕ → ℕ → ℕ
+heft [] word = 0
+heft (w ∷ weights) zero = cond (leb w 64) w 0
+heft (w ∷ weights) (suc word) = heft weights word
+
+abbrev pub gain : List ℕ → List ℕ → ℕ → ℕ
+gain line weights word = cond (has_number word line) (heft weights word) 0
+
+-- What the words of the first text that the second has weigh, on top of the number. The sum stops at a million.
+abbrev pub shared_of : List ℕ → List ℕ → List ℕ → ℕ → ℕ
+shared_of [] line weights out = out
+shared_of (word ∷ part) line weights out =
+  shared_of part line weights (cond (ltb out 1000000) (out + gain line weights word) out)
+
+abbrev pub tenths_of : ℕ → ℕ → ℕ
+tenths_of whole part = cond (eqb whole 0) 0 (part * 10 / whole)
+
+abbrev pub tenths : List ℕ → List ℕ → List ℕ → ℕ
+tenths part line weights = tenths_of (shared_of part part weights 0) (shared_of part line weights 0)
+
+abbrev pub larger : ℕ → ℕ → ℕ
+larger out here = cond (ltb out here) here out
+
+abbrev pub smaller : ℕ → ℕ → ℕ
+smaller out here = cond (ltb here out) here out
+
+abbrev pub best_of : List ℕ → List ℕ → ℕ → List (List ℕ) → ℕ
+best_of part weights out [] = out
+best_of part weights out (line ∷ rest) = best_of part weights (larger out (shared_of part line weights 0)) rest
+
+abbrev pub weakest_of : List (List ℕ) → List ℕ → ℕ → List (List ℕ) → ℕ
+weakest_of lines weights out [] = out
+weakest_of lines weights out (premise ∷ rest) =
+  weakest_of lines weights
+    (smaller out (tenths_of (shared_of premise premise weights 0) (best_of premise weights 0 lines))) rest
+
+-- What is left of the first number behind the second, or 0.
+abbrev pub rest_of : ℕ → ℕ → ℕ
+rest_of whole there = cond (ltb there whole) (whole - there) 0
+
+-- What the tenths of the premises say: nothing, if there is none.
+abbrev pub premised : List (List ℕ) → ℕ → ℕ
+premised [] met = 0
+premised (premise ∷ premises) met = met
+
+abbrev pub unfit : ℕ → ℕ → ℕ
+unfit uses nearest = cond (eqb uses 0) 2 (cond (leb 5 nearest) 0 1)
+
+-- The three ranks of a lemma, from how often proofs use it, the tenths of the nearest of its parts, what its conclusion
+-- shares with the goal, what of it is nowhere there, and where it lies.
+abbrev pub ranks : ℕ → ℕ → ℕ → ℕ → ℕ → List (List ℕ)
+ranks uses nearest concluded missing source =
+  [ [ unfit uses nearest, rest_of 1000000 uses, missing, source ],
+    [ rest_of 1000000 uses, missing, source ],
+    [ source, rest_of 10 nearest, missing, 2000000 - concluded ] ]
+
+abbrev pub keys : List ℕ → List (List ℕ) → List ℕ → List ℕ → List (List ℕ) → List ℕ → List ℕ → ℕ → ℕ → List (List ℕ)
+keys conclusion premises words goal known seen weights uses source =
+  ranks uses
+    (larger (tenths conclusion goal weights) (premised premises (weakest_of known weights 10 premises)))
+    (shared_of conclusion goal weights 0) (rest_of (shared_of words words weights 0) (shared_of words seen weights 0))
+    source
+
+abbrev pub before : List ℕ → List ℕ → Bool
+before [] right = false
+before (x ∷ left) [] = false
+before (x ∷ left) (y ∷ right) = cond (eqb x y) (before left right) (ltb x y)
+
+abbrev pub row_at : List (List ℕ) → ℕ → List ℕ
+row_at [] i = []
+row_at (row ∷ rows) zero = row
+row_at (row ∷ rows) (suc i) = row_at rows i
+
+abbrev pub is_free : List Bool → ℕ → Bool
+is_free [] i = false
+is_free (one ∷ taken) zero = not one
+is_free (one ∷ taken) (suc i) = is_free taken i
+
+-- Whether the row is better than the best so far.
+abbrev pub beats : List (List ℕ) → List ℕ → Option ℕ → Bool
+beats rows row none = true
+beats rows row (some at) = before row (row_at rows at)
+
+-- The best free row from the place `i` on, or the one found so far.
+abbrev pub least : List (List ℕ) → List Bool → ℕ → Option ℕ → List (List ℕ) → Option ℕ
+least rows taken i found [] = found
+least rows taken i found (row ∷ rest) =
+  least rows taken (suc i) (cond (is_free taken i && beats rows row found) (some i) found) rest
+
+abbrev pub order_at : List (List (List ℕ)) → ℕ → List (List ℕ)
+order_at [] i = []
+order_at (order ∷ orders) zero = order
+order_at (order ∷ orders) (suc i) = order_at orders i
+
+-- The order whose turn it is after so many places.
+abbrev pub turn_of : List (List (List ℕ)) → ℕ → List (List ℕ)
+turn_of orders done = order_at orders (done % length orders)
+
+-- So many more places, at most: the orders take turns.
+abbrev pub picks : List (List (List ℕ)) → List Bool → ℕ → List ℕ → List ℕ
+picks orders taken zero out = out
+picks orders taken (suc more) out =
+  elim (least (turn_of orders (length out)) taken 0 none (turn_of orders (length out))) [
+    | none ↦ out
+    | some at ↦ picks orders (set taken at true) more (out ++ [ at ])
+  ]
+
+abbrev pub unset : ℕ → List Bool
+unset zero = []
+unset (suc count) = false ∷ unset count
+
+abbrev pub shortlist : List (List (List ℕ)) → ℕ → ℕ → List ℕ
+shortlist [] count most = []
+shortlist (order ∷ orders) count most = picks (order ∷ orders) (unset count) most []
+
+-- ---- where the crates lie
+
+-- The number of bytes up to the last one before a `#` that is no blank.
+abbrev pub inked : List ℕ → ℕ
+inked [] = 0
+inked (x ∷ rest) =
+  cond (eqb x 35) 0 (cond (eqb (inked rest) 0 && belongs text-Kind.Space x) 0 (suc (inked rest)))
+
+abbrev pub named_folder : List ℕ → List ℕ
+named_folder line = take (inked (skip text-Kind.Space line)) (skip text-Kind.Space line)
+
+-- The place of the first folder that is not the given one, if the first of these has the place `i`.
+abbrev pub other_at : List ℕ → ℕ → List (List ℕ) → Option ℕ
+other_at first i [] = none
+other_at first i (folder ∷ folders) = cond (same_line folder first) (other_at first (suc i) folders) (some i)
+
+abbrev pub one_folder : Option ℕ → paths-Place
+one_folder none = paths-Place.Found
+one_folder (some k) = paths-Place.Twice k
+
+abbrev pub resolve : List (List ℕ) → paths-Place
+resolve [] = paths-Place.Nowhere
+resolve (first ∷ rest) = one_folder (other_at first 1 rest)

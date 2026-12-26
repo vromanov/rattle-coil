@@ -1,7 +1,7 @@
 //! Which functions say their answer, their steps, and what they take and touch. It reads the text and proves nothing.
 
 use crate::calls::{self, Callable, Called};
-use crate::crates::{depended_on, rule_name};
+use crate::crates::{depended_on, found_in, rule_name};
 use crate::files::{cut, first_word, folder_of, has_word, in_word, is_file, pad, read, sorted};
 use crate::lazy::{is_unproved, module_of, opening_of, owner_of, says_clause};
 use crate::rounds::{self, without_texts, Rounds};
@@ -22,7 +22,7 @@ struct Crate {
     proofs: Vec<Vec<Vec<u8>>>,
     functions: Vec<Callable>,
     traits: Traits,
-    /// The crates that this one depends on, and the traits of each that is found beside it.
+    /// The crates that this one depends on, and the traits of each that is found.
     beside: Vec<String>,
     neighbours: Vec<(String, Traits)>,
 }
@@ -404,14 +404,13 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
     Sum { gaps, measures }
 }
 
-/// The traits of each crate that this one depends on and that is found beside it.
+/// The traits of each crate that this one depends on and that is found, beside it or by `crates.paths`.
 #[unconfined]
 fn neighbours(folder: &str) -> Vec<(String, Traits)> {
     let mut found = Vec::new();
     for krate in depended_on(folder) {
-        let beside = format!("{}/{krate}", folder_of(folder));
-        if is_file(&format!("{beside}/BUILD.bazel")) {
-            found.push((krate, traits::declared(&beside)));
+        if let Some(below) = found_in(folder_of(folder), &krate) {
+            found.push((krate, traits::declared(&below)));
         }
     }
     found

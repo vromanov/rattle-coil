@@ -142,6 +142,219 @@ fn statements_in(module: &str, text: &str, word: &str, parts: &[String], found: 
     }
 }
 
+/// A public statement of a lemma file.
+pub struct Statement {
+    /// As an import names it, such as `native.List`.
+    pub module: String,
+    /// Below the module, such as `length-take`, or `Sorted.head` in a block that has a name.
+    pub name: String,
+    /// What stands behind the name, without the proof.
+    pub text: String,
+    /// The line that declares it, from 0.
+    pub line: usize,
+}
+
+#[unconfined]
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+#[unconfined]
+fn code_part(line: &str) -> &str {
+    line.split_once("--").map_or(line, |(code, _)| code)
+}
+
+/// The name and indent of a `mod NAME ... where` line.
+#[unconfined]
+fn module_line(line: &str) -> Option<(&str, usize)> {
+    let start = line.trim_start_matches(' ');
+    let start = start.strip_prefix("pub ").unwrap_or(start);
+    let rest = start.strip_prefix("mod ")?;
+    if !code_part(line).trim_end().ends_with(" where") {
+        return None;
+    }
+    Some((rest.split([' ', '(', '{', ':']).next().unwrap_or(""), indent_of(line)))
+}
+
+/// Whether the line begins a type, whose indented lines are its constructors or fields.
+#[unconfined]
+fn begins_type(line: &str) -> bool {
+    let start = line.trim_start_matches(' ');
+    let start = start.strip_prefix("pub ").unwrap_or(start);
+    let start = start.strip_prefix("abbrev ").unwrap_or(start);
+    start.starts_with("data ") || start.starts_with("record ")
+}
+
+/// The public definitions of a file, each with its statement. A block of a module that has a name puts the name before
+/// those inside. The line that heads the file opens no block: what stands below it isn't indented.
+#[unconfined]
+pub fn statements_of(module: &str, text: &str) -> Vec<Statement> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out = Vec::new();
+    // The blocks that the line stands in: the indent of the `mod` line, and its name.
+    let mut blocks: Vec<(usize, String)> = Vec::new();
+    // The indent of the type that the line is a part of.
+    let mut inside_type: Option<usize> = None;
+    for at in 0..lines.len() {
+        let line = lines[at];
+        let bare = line.trim_start_matches(' ');
+        if bare.is_empty() || bare.starts_with("--") {
+            continue;
+        }
+        let depth = indent_of(line);
+        while blocks.last().is_some_and(|(outer, _)| depth <= *outer) {
+            blocks.pop();
+        }
+        if inside_type.is_some_and(|outer| depth > outer) {
+            continue;
+        }
+        inside_type = if begins_type(line) { Some(depth) } else { None };
+        if let Some((name, depth)) = module_line(line) {
+            let next = lines[at + 1..].iter().find(|line| !line.trim().is_empty() && !line.trim_start().starts_with("--"));
+            if next.is_some_and(|next| indent_of(next) > depth) {
+                blocks.push((depth, String::from(name)));
+            }
+            continue;
+        }
+        let head = bare.strip_prefix("abbrev ").or(bare.strip_prefix("unfoldable ")).unwrap_or(bare);
+        let Some(head) = head.strip_prefix("pub ") else {
+            continue;
+        };
+        if ["data ", "record ", "ruleset ", "mod ", "from ", "use ", "instance ", "abbrev "].iter()
+            .any(|word| head.starts_with(*word)) {
+            continue;
+        }
+        let end = head.find([' ', '(', '{', ':', '\t']).unwrap_or(head.len());
+        let (name, rest) = head.split_at(end);
+        let after = rest.trim_start();
+        if name.is_empty() || !["(", "{", "[", ":"].iter().any(|start| after.starts_with(*start)) {
+            continue;
+        }
+        let mut whole = String::from(code_part(rest));
+        let again = format!("{name} ");
+        for more in lines[at + 1..].iter().take_while(|more| source::goes_on(line.as_bytes(), more.as_bytes())) {
+            if more.trim_start().starts_with(again.as_str()) {
+                break;
+            }
+            whole.push(' ');
+            whole.push_str(code_part(more).trim());
+        }
+        let statement = whole.split_once(" := ").map_or(whole.as_str(), |(statement, _)| statement);
+        let mut full = String::new();
+        for (_, block) in blocks.iter().filter(|(_, block)| block != "_") {
+            full.push_str(block);
+            full.push('.');
+        }
+        full.push_str(name);
+        out.push(Statement { module: String::from(module), name: full, text: String::from(statement), line: at });
+    }
+    out
+}
+
+/// Whether another crate can name the module of this file below `root`: no file above it declares a part of the way to it
+/// without `pub`. The file above the first part is `top`.
+#[unconfined]
+fn is_visible(file: &str, root: &str, top: &str) -> bool {
+    let parts: Vec<&str> = file[root.len() + 1..].strip_suffix(".antt").unwrap_or("").split('/').collect();
+    let mut above = String::from(top);
+    let mut path = String::from(root);
+    for part in parts {
+        if is_file(&above) {
+            let private = format!("mod {part}");
+            if read(&above).lines().any(|line| {
+                line.strip_prefix(private.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+            }) {
+                return false;
+            }
+        }
+        path = format!("{path}/{part}");
+        above = format!("{path}.antt");
+    }
+    true
+}
+
+/// Every public statement of the libraries that a proof file can import: Rattle's `core.specs.Lemmas`, and AnTT's
+/// `native` and `std`, as `look` searches them. `lab` is the lab's folder.
+#[unconfined]
+pub fn library_statements(lab: &str) -> Vec<Statement> {
+    let sources = format!("{lab}/src");
+    let core = format!("{sources}/rattle/library/core");
+    let native = format!("{sources}/antt/lib/native/src");
+    let plain = format!("{sources}/antt/lib/src");
+    let mut out = Vec::new();
+    let mut found = Vec::new();
+    walk(&format!("{core}/specs/Lemmas"), &mut found);
+    for file in found.iter().filter(|file| file.ends_with(".antt") && is_visible(file, &core, &format!("{core}/specs.antt"))) {
+        out.append(&mut statements_of(&format!("Rattle.core.{}", dotted(file, &core)), &read(file)));
+    }
+    let mut found = Vec::new();
+    walk(&native, &mut found);
+    for file in found.iter().filter(|file| {
+        file.ends_with(".antt") && folder_of(file) == native && is_visible(file, &native, &format!("{native}/Lib.antt"))
+    }) {
+        out.append(&mut statements_of(&format!("native.{}", dotted(file, &native)), &read(file)));
+    }
+    let mut found = Vec::new();
+    walk(&plain, &mut found);
+    // `std.Path` has what proofs are written with, such as `refl` and `ap`. They are used the most, and no goal closes by one.
+    for file in found.iter().filter(|file| {
+        file.ends_with(".antt") && **file != format!("{plain}/Path.antt") && is_visible(file, &plain, &format!("{plain}/Lib.antt"))
+    }) {
+        out.append(&mut statements_of(&format!("std.{}", dotted(file, &plain)), &read(file)));
+    }
+    out
+}
+
+/// In how many proof files of Rattle's library, tests and examples each lemma of the libraries is brought in by a
+/// `from` line: lines of `module name`, a tab and the number.
+#[unconfined]
+pub fn lemma_uses(lab: &str) -> String {
+    let mut found = Vec::new();
+    for top in ["library", "tests", "examples"] {
+        walk(&format!("{lab}/src/rattle/{top}"), &mut found);
+    }
+    let mut brought: Vec<String> = Vec::new();
+    for file in found.iter().filter(|file| file.ends_with(".antt") && file.contains("proofs")) {
+        let text = read(file);
+        let mut here: Vec<String> = Vec::new();
+        let mut module = String::new();
+        for line in text.lines() {
+            let mut names = "";
+            if let Some((named, rest)) = line.strip_prefix("from ").and_then(|rest| rest.split_once(" use")) {
+                module = String::from(named);
+                names = rest;
+            } else if line.starts_with(' ') && !module.is_empty() {
+                names = line;
+            } else {
+                module.clear();
+            }
+            if ["native.", "std.", "Rattle.core.specs.Lemmas"].iter().any(|start| module.starts_with(*start)) {
+                for name in names.split(',') {
+                    let name = name.trim().split(' ').next().unwrap_or("");
+                    if !name.is_empty() {
+                        here.push(format!("{module} {name}"));
+                    }
+                }
+            }
+        }
+        here.sort();
+        here.dedup();
+        brought.append(&mut here);
+    }
+    brought.sort();
+    let mut out = String::new();
+    let mut at = 0;
+    while at < brought.len() {
+        let mut next = at + 1;
+        while next < brought.len() && brought[next] == brought[at] {
+            next += 1;
+        }
+        out.push_str(&format!("{}\t{}\n", brought[at], next - at));
+        at = next;
+    }
+    out
+}
+
 /// The first items, and how many more there are.
 #[unconfined]
 fn first_of(items: &[String], most: usize, what: &str) -> String {

@@ -755,3 +755,122 @@ meaning = "a notion counts as a lemma for the rule set"
 file = "src/needless.rt"
 old = "!begins(rest, b\"abbrev \") && "
 new = ""
+
+[[bug]]
+name = "common_words_weigh_most"
+meaning = "a word that every statement has weighs as much as a rare one"
+file = "src/find.rt"
+old = "let mut rest = if count < total { total / (count + 1) } else { 0 };"
+new = "let mut rest = if count < total { total } else { 0 };"
+
+[[bug]]
+name = "weight_of_absent_word"
+meaning = "a word of the part counts although the line lacks it"
+file = "src/find.rt"
+old = "if word < weights.len() && weights[word] <= 64 && has_word(line, word) {"
+new = "if word < weights.len() && weights[word] <= 64 {"
+
+[[bug]]
+name = "last_word_unseen"
+meaning = "the last word of a line isn't looked at"
+file = "src/find.rt"
+old = "while i < text.len() {\n        if text[i] == word {"
+new = "while i + 1 < text.len() {\n        if text[i] == word {"
+
+[[bug]]
+name = "worst_line_is_best"
+meaning = "a premise counts by the last line that has a word of it, not the line that has most"
+file = "src/find.rt"
+old = "if here > out {"
+new = "if here > 0 {"
+
+[[bug]]
+name = "one_premise_is_enough"
+meaning = "the premise that is met best counts, not the one that is met least"
+file = "src/find.rt"
+old = "if here < out {\n            out = here;"
+new = "if here < out && i == 0 {\n            out = here;"
+
+[[bug]]
+name = "larger_row_wins"
+meaning = "the worse rank stands first"
+file = "src/find.rt"
+old = "return left[i] < right[i];"
+new = "return left[i] > right[i];"
+
+[[bug]]
+name = "taken_again"
+meaning = "a lemma that both ranks put first comes twice"
+file = "src/find.rt"
+old = "if i < taken.len() && !taken[i] {"
+new = "if i < taken.len() {"
+
+[[bug]]
+name = "one_too_many"
+meaning = "one lemma more than asked for is given"
+file = "src/find.rt"
+old = "while out.len() < most {"
+new = "while out.len() <= most {"
+
+[[bug]]
+name = "nearness_is_ignored"
+meaning = "in the third order a library lemma ties with the crate's own one"
+file = "src/find.rt"
+old = "near.push(source);"
+new = "near.push(0);"
+
+[[bug]]
+name = "seldom_used_first"
+meaning = "the lemma that proofs use least stands first"
+file = "src/find.rt"
+old = "let seldom = if uses < MOST_WEIGHT { MOST_WEIGHT - uses } else { 0 };"
+new = "let seldom = uses;"
+
+[[bug]]
+name = "unfit_counts_as_fitting"
+meaning = "a used lemma whose parts aren't there fits"
+file = "src/find.rt"
+old = "else if nearest >= 5 { 0 } else { 1 };"
+new = "else { 0 };"
+
+[[bug]]
+name = "one_order_only"
+meaning = "the other orders never take their turn"
+file = "src/find.rt"
+old = "let next = least(&orders[out.len() % orders.len()], &taken);"
+new = "let next = least(&orders[0], &taken);"
+
+[[bug]]
+name = "comment_is_a_path"
+meaning = "what stands behind a `#` counts as a part of the path"
+file = "src/paths.rt"
+old = "while i < line.len() && line[i] != 35 {"
+new = "while i < line.len() {"
+
+[[bug]]
+name = "blanks_stay_behind"
+meaning = "the blanks at the end of a line are a part of the path"
+file = "src/paths.rt"
+old = "if !belongs(line[i], Kind::Space) {"
+new = "if i < line.len() {"
+
+[[bug]]
+name = "names_one_folder_twice"
+meaning = "the error names the first folder two times, not the two that have the crate"
+file = "src/paths.rt"
+old = "return Place::Twice(i);"
+new = "return Place::Twice(0);"
+
+[[bug]]
+name = "second_folder_unseen"
+meaning = "a second folder that has the crate is not noticed"
+file = "src/paths.rt"
+old = "if !is(&found[i], &found[0]) {"
+new = "if i > 1 && !is(&found[i], &found[0]) {"
+
+[[bug]]
+name = "one_folder_is_two"
+meaning = "a folder that two lines name counts as two"
+file = "src/paths.rt"
+old = "if !is(&found[i], &found[0]) {"
+new = "if i < found.len() {"

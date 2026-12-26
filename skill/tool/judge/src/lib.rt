@@ -10,7 +10,9 @@
 pub mod answers;
 pub mod cut;
 pub mod growth;
+pub mod find;
 pub mod needless;
+pub mod paths;
 pub mod report;
 pub mod reuse;
 pub mod source;

@@ -1,6 +1,8 @@
-//! The folder of a crate: its name, what it depends on, and its copy in a workspace.
+//! The folder of a crate: its name, what it depends on, where that lies, and its copy in a workspace.
 
 use crate::files::{copy, fail, first_word, folder_of, is_dir, is_file, make_dir, name_of, read, remove, sorted, write};
+use judge::paths::{self, Place};
+use judge::reuse;
 use judge::toml::Item;
 
 const PARTS: [&str; 5] = ["src", "specs", "lemmas", "proofs", "BUILD.bazel"];
@@ -43,7 +45,9 @@ pub fn new(folder: &str) {
         fail("a new crate can't be named steps: it depends on the library of that name");
     }
     let beside = format!("{}/steps", folder_of(folder));
-    if is_dir(&beside) && !is_file(&format!("{beside}/BUILD.bazel")) {
+    // One that `crates.paths` leads to is as good as one beside.
+    let is_elsewhere = found_in(folder_of(folder), "steps").is_some_and(|steps| steps != beside);
+    if !is_elsewhere && is_dir(&beside) && !is_file(&format!("{beside}/BUILD.bazel")) {
         fail(&format!("{beside} is in the way of the library steps: it has no BUILD.bazel"));
     }
     let skill = variable("RATTLE_SKILL");
@@ -59,7 +63,7 @@ pub fn new(folder: &str) {
         println!("{name}{inside}");
     }
     // The template depends on it. One that stands there already stays as it is.
-    if is_dir(&beside) {
+    if is_elsewhere || is_dir(&beside) {
         return;
     }
     let library = format!("{skill}/library/steps");
@@ -93,18 +97,6 @@ pub fn rule_name(folder: &str) -> String {
     fail(&format!("{rule} has no rattle_library or rattle_binary with a name"))
 }
 
-/// The folders of the crates beside this one that its rule names.
-#[unconfined]
-fn named_beside(source: &str) -> Vec<String> {
-    let named = depended_on(source);
-    for other in &named {
-        if !is_file(&format!("{}/{other}/BUILD.bazel", folder_of(source))) {
-            fail(&format!("{} depends on //crates/{other}, and there is no crate {}/{other}", name_of(source), folder_of(source)));
-        }
-    }
-    named
-}
-
 /// The names of the crates that the rule depends on, wherever they are.
 #[unconfined]
 pub fn depended_on(source: &str) -> Vec<String> {
@@ -121,17 +113,105 @@ pub fn place(workspace: &str, source: &str, package: &str) {
     }
 }
 
-/// The crate and each one below it: its folder here, and its package in the workspace. The crate comes first.
+/// The path without links and `..`.
+#[unconfined]
+fn real(path: &str) -> String {
+    match std::fs::canonicalize(path) {
+        Ok(real) => String::from(real.to_string_lossy()),
+        Err(error) => fail(&format!("can't follow {path}: {error}")),
+    }
+}
+
+/// The folders that the file `crates.paths` in `holder` lists, each as its real path. No file: none.
+#[unconfined]
+fn listed_folders(holder: &str) -> Vec<String> {
+    let file = format!("{holder}/crates.paths");
+    let mut folders = Vec::new();
+    if !is_file(&file) {
+        return folders;
+    }
+    for (at, line) in read(&file).lines().enumerate() {
+        let named = String::from_utf8_lossy(&paths::named_folder(line.as_bytes())).into_owned();
+        if named.is_empty() {
+            continue;
+        }
+        let folder = format!("{holder}/{named}");
+        if !is_dir(&folder) {
+            fail(&format!("{file} line {}: `{named}` leads to no folder", at + 1));
+        }
+        folders.push(real(&folder));
+    }
+    folders
+}
+
+/// The folder of the crate `name` for a crate that stands in `holder`: beside it, or in a folder that `crates.paths`
+/// there lists. Nothing, if no folder has it, and an error that names both, if two do.
+#[unconfined]
+pub fn found_in(holder: &str, name: &str) -> Option<String> {
+    found_among(holder, name, &listed_folders(holder))
+}
+
+/// `found_in` with the folders that `crates.paths` of `holder` lists already read.
+#[unconfined]
+fn found_among(holder: &str, name: &str, listed: &[String]) -> Option<String> {
+    let mut found: Vec<String> = Vec::new();
+    for folder in std::iter::once(holder).chain(listed.iter().map(|folder| folder.as_str())) {
+        let there = format!("{folder}/{name}");
+        if is_file(&format!("{there}/BUILD.bazel")) {
+            found.push(there);
+        }
+    }
+    // One place needs no real path: there is nothing to compare it with, and following links is slow on a Windows drive.
+    let is_alone = found.len() < 2;
+    let real_ones: Vec<Vec<u8>> = found.iter()
+        .map(|folder| if is_alone { folder.clone().into_bytes() } else { real(folder).into_bytes() }).collect();
+    match paths::resolve(&real_ones) {
+        Place::Found => found.first().cloned(),
+        Place::Nowhere => None,
+        Place::Twice(other) => fail(&format!(
+            "the crate {name} stands in two places: {} and {}. Delete one, or its line in {holder}/crates.paths",
+            found.first().cloned().unwrap_or_default(), found.get(other).cloned().unwrap_or_default()
+        )),
+    }
+}
+
+/// The crate and each one below it: its folder here, and its package in the workspace. The crate comes first. One that was
+/// found in another folder looks for its own from there.
 #[unconfined]
 pub fn closure(source: &str, package: &str) -> Vec<(String, String)> {
     let mut all = vec![(String::from(source), String::from(package))];
+    // Each `crates.paths` is read once, and a name is looked up once from a folder: a Windows drive answers slowly.
+    let mut lists: Vec<(String, Vec<String>)> = Vec::new();
+    let mut asked: Vec<(String, String)> = Vec::new();
     let mut next = 0;
     while next < all.len() {
         let source = all[next].0.clone();
-        for other in named_beside(&source) {
+        let holder = folder_of(&source);
+        let list = match lists.iter().position(|(known, _)| known == holder) {
+            Some(at) => at,
+            None => {
+                lists.push((String::from(holder), listed_folders(holder)));
+                lists.len() - 1
+            }
+        };
+        for other in depended_on(&source) {
+            if asked.iter().any(|(from, name)| from == holder && *name == other) {
+                continue;
+            }
+            asked.push((String::from(holder), other.clone()));
+            let Some(folder) = found_among(holder, &other, &lists[list].1) else {
+                let listed = if is_file(&format!("{holder}/crates.paths")) { ", nor in a folder of its crates.paths" } else { "" };
+                fail(&format!("{} depends on //crates/{other}, and there is no crate {holder}/{other}{listed}", name_of(&source)))
+            };
             let package = format!("crates/{other}");
-            if !all.iter().any(|(_, known)| *known == package) {
-                all.push((format!("{}/{other}", folder_of(&source)), package));
+            match all.iter().find(|(_, known)| *known == package) {
+                // The workspace has one folder for each name.
+                Some((known, _)) => {
+                    if *known != folder && !reuse::is(real(known).as_bytes(), real(&folder).as_bytes()) {
+                        fail(&format!("two crates are named {other}: {known} and {folder}"));
+                    }
+                }
+                None => all.push((folder, package)),
             }
         }
         next += 1;
@@ -139,8 +219,8 @@ pub fn closure(source: &str, package: &str) -> Vec<(String, String)> {
     all
 }
 
-/// Prints the paths of all that a run of the crate reads, below the folder that holds the crates: the crate's parts and those of
-/// each crate below it. `bugs`: the list of its bugs too.
+/// Prints all that a run of the crate reads: the crate's parts and those of each crate below it, each as the folder that
+/// holds the crate, a tab, and the path from the crate's name on. `bugs`: the list of its bugs too.
 #[unconfined]
 pub fn inputs(folder: &str, bugs: bool) {
     rule_name(folder);
@@ -148,12 +228,12 @@ pub fn inputs(folder: &str, bugs: bool) {
         for part in PARTS {
             let path = format!("{source}/{part}");
             if is_dir(&path) || is_file(&path) {
-                println!("{}/{part}", name_of(&source));
+                println!("{}\t{}/{part}", folder_of(&source), name_of(&source));
             }
         }
     }
     if bugs && is_file(&format!("{folder}/bugs.toml")) {
-        println!("{}/bugs.toml", name_of(folder));
+        println!("{}\t{}/bugs.toml", folder_of(folder), name_of(folder));
     }
 }
 

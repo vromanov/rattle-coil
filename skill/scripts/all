@@ -3,7 +3,8 @@
 prepare
 notes=$(mktemp -d)
 trap 'rm -rf "$notes"' EXIT
-trap 'trap - TERM; kill 0' HUP INT TERM
+# The end by a signal takes the checks below with it, and leaves no folder.
+trap 'rm -rf "$notes"; trap - TERM; kill 0' HUP INT TERM
 for word do
   word=$(folder "$word")
   if [ -f "$word/BUILD.bazel" ]; then echo "$word"; else find "$word" -mindepth 2 -maxdepth 2 -name BUILD.bazel -printf '%h\n' | sort; fi
