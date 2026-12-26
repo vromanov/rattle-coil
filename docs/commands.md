@@ -21,6 +21,7 @@ coil show FILE:FROM-TO...                       # lines of a file that `look` or
 coil docs [NAME...]                             # the documents about the language
 coil needless FOLDER [--lemmas] [--write FOLDER] # hand proofs and lemmas that Rattle does not need
 coil find FOLDER [GOAL...]                      # a library lemma or a ready set that closes an open goal
+coil run CRATE[:NAME] [WORD...]                 # builds the program as `exe` does, which checks no proof, and runs it with 3 GB
 coil lazy FOLDER [FUNCTION...] [--full]         # whether a contract lets a lazy answer pass
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
 coil build FOLDER [--full] [--again]            # the verdict of a library or a program, as `check build` says it

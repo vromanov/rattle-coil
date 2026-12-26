@@ -52,14 +52,17 @@ fn unmarked(text: &[u8]) -> Option<Vec<u8>> {
 struct Asked<'a> {
     system: &'a str,
     is_plain: bool,
+    /// The compiler's words are printed only if it made no program: for `coil run`, whose output is the program's.
+    is_quiet: bool,
 }
 
 fn asked(words: &[String]) -> Result<Asked<'_>, String> {
-    let mut asked = Asked { system: SYSTEMS[0], is_plain: false };
+    let mut asked = Asked { system: SYSTEMS[0], is_plain: false, is_quiet: false };
     let mut words = words.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--plain" => asked.is_plain = true,
+            "--quiet" => asked.is_quiet = true,
             "--target" => match words.next() {
                 Some(system) if SYSTEMS.contains(&system.as_str()) => asked.system = system,
                 _ => return Err(format!("--target takes {}", SYSTEMS.join(" or "))),
@@ -542,7 +545,9 @@ fn compile(
     }
     let (code, _) = sandbox.run(&program, &words, &stage, &format!("{stage}/tmp"), &log)?;
     let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
-    print!("{said}");
+    if !asked.is_quiet || code != 0 {
+        print!("{said}");
+    }
     match code {
         0 => Ok(Some(format!("{stage}/{output}"))),
         1 => Ok(None),

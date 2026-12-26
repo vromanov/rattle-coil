@@ -26,6 +26,7 @@ mod foreign;
 mod lay;
 mod answers;
 mod pack;
+mod program;
 mod project;
 mod rules;
 mod sandbox;
@@ -42,7 +43,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER]\n       coil find FOLDER [GOAL...]\n       coil lazy FOLDER [FUNCTION...] [--full]\n       coil look WORD...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil authors PORT TOOLCHAIN\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil new FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER]\n       coil find FOLDER [GOAL...]\n       coil lazy FOLDER [FUNCTION...] [--full]\n       coil run CRATE[:NAME] [WORD...]\n       coil look WORD...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil authors PORT TOOLCHAIN\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -156,6 +157,7 @@ fn main() -> ExitCode {
         [command, folder, rest @ ..] if command == "needless" => {
             return answered(search::search(search::Search::Needless, folder, rest));
         }
+        [command, target, rest @ ..] if command == "run" => return answered(program::run(target, rest)),
         [command, folder, rest @ ..] if command == "lazy" => return answered(search::lazy_answers(folder, rest)),
         [command, folder, rest @ ..] if command == "find" => {
             return answered(search::search(search::Search::Find, folder, rest));

@@ -1,0 +1,63 @@
+//! `coil run`: builds the program of a crate as `coil exe` does, runs it with a cap on its memory, and prints what it
+//! printed. Building checks no proof. Nothing here is promised.
+
+use crate::exe;
+use crate::sandbox::{self, Start};
+use crate::store;
+use crate::tool::files;
+use crate::trial;
+use crate::win::{Api, close};
+
+/// The memory that a program that is run has at most.
+const MEMORY_BYTES: u64 = 3 << 30;
+
+/// The name of what ended a program, in brackets, or nothing: the codes of Windows for an end that wasn't the program's.
+fn reason_of(code: u32) -> &'static str {
+    match code {
+        0xC000_0005 => " (access violation)",
+        0xC000_001D => " (illegal instruction)",
+        0xC000_0094 => " (division by zero)",
+        0xC000_00FD => " (stack overflow)",
+        0xC000_0409 => " (abort)",
+        0x8000_0003 => " (breakpoint)",
+        _ => "",
+    }
+}
+
+/// How a status is written: as a number, and an end by Windows in hexadecimal with its name.
+pub fn status_of(code: u32) -> String {
+    let reason = reason_of(code);
+    if reason.is_empty() { format!("{code}") } else { format!("{code:#010x}{reason}") }
+}
+
+/// The answer is whether the program was built and ended with 0.
+pub fn run(target: &str, words: &[String]) -> Result<bool, String> {
+    let folder = format!("{}/run/{}", trial::home(), std::process::id());
+    std::fs::create_dir_all(&folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+    let api = Api::open()?;
+    let done = built_and_run(&api, &folder, target, words);
+    // A run that can't be tidied says what it found all the same.
+    let _ = store::remove(&api, &folder);
+    done
+}
+
+fn built_and_run(api: &Api, folder: &str, target: &str, words: &[String]) -> Result<bool, String> {
+    let program = format!("{folder}/program.exe");
+    if !exe::compiled(target, &program, &[String::from("--quiet")])? {
+        return Ok(false);
+    }
+    let log = format!("{folder}/output");
+    // The program's folder is the one that `coil` was called from. A drive's root needs its `/`.
+    let here = format!("{}/", trial::as_windows(&files::full(".")));
+    let job = sandbox::capped_job(api, MEMORY_BYTES)?;
+    let start = Start { program: &program, words, folder: &here, log: &log, environment: None, job };
+    let code = sandbox::run_with(api, &start);
+    close(api, job);
+    let code = code?;
+    let output = store::read(&log)?;
+    std::io::Write::write_all(&mut std::io::stdout(), &output).map_err(|error| format!("the output can't be printed: {error}"))?;
+    if code != 0 {
+        println!("the program ended with {}", status_of(code));
+    }
+    Ok(code == 0)
+}
