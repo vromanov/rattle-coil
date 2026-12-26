@@ -10,6 +10,7 @@ use crate::sha::hex_digest;
 use crate::win::{Api, IS_FOLDER, IS_LINK, case_sensitive, copy_file, delete_file, delete_folder, hard_link, list, stat};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::path::Path;
 
 pub fn read(path: &str) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|error| format!("{path} can't be read: {error}"))
@@ -132,6 +133,56 @@ pub fn tree_digest(api: &Api, folder: &str) -> Result<String, String> {
     hex_digest(api, listing.as_bytes())
 }
 
+/// The file of a toolchain that has the digest of each of its files, with what tells whether it is still that file.
+const SEALED: &str = "digests";
+
+/// Each file below the toolchain's `external`, by name: its size, the time of its last write and its number.
+fn toolchain_files(api: &Api, toolchain: &str) -> Result<Vec<(String, u64, u64, u64)>, String> {
+    let mut found = Vec::new();
+    let mut waiting = vec![String::from("external")];
+    while let Some(folder) = waiting.pop() {
+        for entry in list(api, &format!("{toolchain}/{folder}"))? {
+            let name = format!("{folder}/{}", entry.name);
+            if entry.attributes & IS_FOLDER != 0 {
+                waiting.push(name);
+            } else {
+                found.push((name, entry.size, entry.written, entry.file));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// What `seal` wrote of the toolchain, or nothing.
+fn sealed(toolchain: &str) -> BTreeMap<String, ((u64, u64, u64), String)> {
+    let text = std::fs::read_to_string(format!("{toolchain}/{SEALED}")).unwrap_or_default();
+    let lines = text.lines().filter_map(|line| {
+        let mut words = line.splitn(5, ' ');
+        let mut number = || words.next()?.parse::<u64>().ok();
+        let noted = (number()?, number()?, number()?);
+        let (digest, name) = (words.next()?, words.next()?);
+        Some((String::from(name), (noted, String::from(digest))))
+    });
+    lines.collect()
+}
+
+/// Reads each file of the toolchain and notes its digest there, so that no later run of any project has to read them all.
+/// Only `prepare` writes this: a toolchain that others use isn't written by anyone else.
+pub fn seal(api: &Api, toolchain: &str) -> Result<(), String> {
+    let mut text = String::new();
+    for (name, size, written, file) in toolchain_files(api, toolchain)? {
+        let digest = hex_digest(api, &read(&format!("{toolchain}/{name}"))?)?;
+        text.push_str(&format!("{size} {written} {file} {digest} {name}\n"));
+    }
+    write(&format!("{toolchain}/{SEALED}"), text.as_bytes())
+}
+
+/// Whether the toolchain has what `seal` writes.
+pub fn is_sealed(toolchain: &str) -> bool {
+    Path::new(&format!("{toolchain}/{SEALED}")).is_file()
+}
+
 impl Store {
     pub fn new(api: Api, toolchain: &str, state: &str, logic: Vec<String>, library: &str) -> Result<Store, String> {
         let mut store = Store {
@@ -244,24 +295,16 @@ impl Store {
         path.strip_prefix(self.toolchain.as_str()).is_some_and(|rest| rest.starts_with("/external/"))
     }
 
-    /// What tells one toolchain from another: the name and the digest of each of its files.
+    /// What tells one toolchain from another: the name and the digest of each of its files. A file whose size, time of
+    /// last write and number are those that `seal` noted isn't read again.
     pub fn toolchain_key(&mut self) -> Result<String, String> {
-        let mut found = Vec::new();
-        let mut waiting = vec![String::from("external")];
-        while let Some(folder) = waiting.pop() {
-            for entry in list(&self.api, &format!("{}/{folder}", self.toolchain))? {
-                let name = format!("{folder}/{}", entry.name);
-                if entry.attributes & IS_FOLDER != 0 {
-                    waiting.push(name);
-                } else {
-                    found.push((name, entry.size, entry.written));
-                }
-            }
-        }
-        found.sort();
+        let sealed = sealed(&self.toolchain);
         let mut listing = String::from_utf8_lossy(&read(&format!("{}/toolchain.txt", self.toolchain))?).into_owned();
-        for (name, size, written) in found {
+        for (name, size, written, file) in toolchain_files(&self.api, &self.toolchain)? {
             let place = format!("{}/{name}", self.toolchain);
+            if let Some((_, digest)) = sealed.get(&name).filter(|(noted, _)| *noted == (size, written, file)) {
+                self.hashed.insert(name.clone(), (size, written, digest.clone()));
+            }
             let digest = self.digest_of(&name, &place, size, written)?;
             listing.push_str(&format!("{name} {digest}\n"));
         }

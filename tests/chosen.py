@@ -90,6 +90,16 @@ try:
     code, said, seconds = run("trial", str(library))
     check(f"a trial passes with it ({seconds:.0f} s)", code == 0, said)
 
+    check("the prepare noted the digest of each file", (pathlib.Path(laid) / "digests").is_file())
+    fresh = scratch / "fresh"
+    for name in ("steps", "buffer", "words"):
+        shutil.copytree(project / name, fresh / name)
+    environment["COIL_TIMES"] = "1"
+    code, said, _ = run("trial", str(fresh / "words"))
+    del environment["COIL_TIMES"]
+    took = [float(line.split()[-2]) for line in said.splitlines() if "the store:" in line]
+    check(f"a new project doesn't read the toolchain whole (the store: {took} s)", code == 0 and took and took[0] < 5.0, said)
+
     for name, is_prepared in (("0old", True), ("0held", True), ("0raw", False)):
         (home / "toolchains" / name / "proved").mkdir(parents=True)
         (home / "toolchains" / name / "toolchain.txt").write_text("")
@@ -103,6 +113,21 @@ try:
         check("one that isn't prepared stays", "0raw" in left and laid.rsplit("/", 1)[1] in left, f"{left} {said}")
     code, said, _ = run("prepare", laid)
     check("it goes once nobody holds it", not (home / "toolchains" / "0held").exists(), said)
+
+    # Somebody changes a file of the toolchain: its size and time give it away, and nothing that was proved for the
+    # old text is taken. The new shared part is made at once, and the run is ended before it proves it.
+    changed = pathlib.Path(laid) / "external" / "rattle+" / "library" / "std" / "BUILD.bazel"
+    changed.write_bytes(changed.read_bytes() + b"\n")
+    before = {path.name for path in (pathlib.Path(laid) / "proved").iterdir() if path.is_dir()}
+    process = start("trial", str(library))
+    new: set[str] = set()
+    until = time.monotonic() + 180
+    while not new and process.poll() is None and time.monotonic() < until:
+        time.sleep(0.5)
+        new = {path.name for path in (pathlib.Path(laid) / "proved").iterdir() if path.is_dir()} - before
+    process.kill()
+    process.communicate()
+    check("a changed file of the toolchain is noticed", bool(new), f"{before}")
 finally:
     # The junction goes first, as itself: what it leads to isn't the test's.
     os.rmdir(home / "toolchain")
