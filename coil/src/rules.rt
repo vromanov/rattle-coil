@@ -18,7 +18,7 @@ pub struct Rule {
 }
 
 /// A value of an attribute.
-enum Value {
+pub enum Value {
     Text(String),
     List(Vec<String>),
     Flag(bool),
@@ -118,6 +118,34 @@ fn attributes(tokens: &[Token], at: usize) -> Result<BTreeMap<String, Value>, St
             _ => return Err(String::from("the rule has something that isn't `name = value`")),
         }
     }
+}
+
+/// Each call of the file, such as `windows_dlls(names = [...])`, with its attributes, in the order of the file.
+#[unconfined]
+pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, String> {
+    let text = fs::read_to_string(file).map_err(|error| format!("{file} can't be read: {error}"))?;
+    let tokens = tokens(&text);
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < tokens.len() {
+        let (Some(Token::Name(function)), Some(Token::Mark('('))) = (tokens.get(at), tokens.get(at + 1)) else {
+            return Err(format!("{file}: only calls such as `rattle_binary(...)` can stand in it"));
+        };
+        let attributes = attributes(&tokens, at + 2).map_err(|problem| format!("{file}: {problem}"))?;
+        // The call ends at the `)` after its attributes.
+        let mut depth = 1;
+        at += 2;
+        while depth > 0 && at < tokens.len() {
+            match tokens[at] {
+                Token::Mark('(') => depth += 1,
+                Token::Mark(')') => depth -= 1,
+                _ => {}
+            }
+            at += 1;
+        }
+        found.push((function.clone(), attributes));
+    }
+    Ok(found)
 }
 
 /// The rule of the file: its first `rattle_library` or `rattle_binary`.

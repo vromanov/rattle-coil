@@ -1,0 +1,383 @@
+//! `coil exe CRATE[:NAME] FILE.exe`: the Windows program of a crate, made by the port's compiler without its proofs, in
+//! the same container as a proving step. It reads what `BUILD.bazel` and `WINDOWS.bazel` of each crate say, copies the
+//! sources, the built standard library and the DLLs into a stage of its own, and runs the compiler there. Which words it
+//! runs with is decided in the proved library `link`. Nothing here is promised.
+//!
+//! `WINDOWS.bazel` holds what `BUILD.bazel` can't say without the proofs failing on it:
+//!
+//! ```text
+//! rattle_binary(name = "hands", deps = [...], root = "src/main.rt")    a program without proofs
+//! rattle_library(name = "driver", deps = [...])                       a library without proofs, with no BUILD.bazel
+//! windows_dlls(names = ["kernel32.dll"])                              the DLLs that the crate's `extern` blocks name
+//! ```
+
+use crate::project;
+use crate::rules::{self, Value};
+use crate::sandbox::Sandbox;
+use crate::sha::hex_digest;
+use crate::store::{self, Store};
+use crate::trial::{self, LONGEST_LINE, library_folder, text};
+use crate::win::{Api, close, wait_lock};
+use link::{Error, Unit};
+use std::path::Path;
+use std::time::Instant;
+
+/// The first line of each root of the copy: the lab's roots name Linux, and Rust's have none.
+const TARGET: &str = "#![targets(\"x86_64-windows\")]\n";
+
+/// Where a crate is.
+#[derive(Clone, PartialEq)]
+enum Place {
+    /// Beside the program's crate.
+    Project(String),
+    /// In the standard library of the toolchain.
+    Standard(String),
+    /// In the port's kit, such as `windows`.
+    Kit(String),
+}
+
+/// A `rattle_binary` or `rattle_library` of a rules file.
+struct Declared {
+    program: bool,
+    name: String,
+    deps: Vec<String>,
+    core: bool,
+    root: Option<String>,
+}
+
+/// What a crate's `WINDOWS.bazel` says.
+#[derive(Default)]
+struct Windows {
+    rules: Vec<Declared>,
+    dlls: Vec<String>,
+}
+
+/// A crate that the program is made of, and where its files are.
+struct Crate {
+    place: Place,
+    name: String,
+    /// Its folder, to read from.
+    folder: String,
+    /// Its root source, from its folder.
+    root: String,
+    deps: Vec<Place>,
+    dlls: Vec<String>,
+}
+
+#[unconfined]
+fn variable(name: &str) -> Option<String> {
+    std::env::var(name).ok().map(|value| value.replace('\\', "/")).filter(|value| !value.is_empty())
+}
+
+#[unconfined]
+fn windows_rules(folder: &str) -> Result<Windows, String> {
+    let file = format!("{folder}/WINDOWS.bazel");
+    let mut found = Windows::default();
+    if !Path::new(&file).is_file() {
+        return Ok(found);
+    }
+    for (function, attributes) in rules::calls(&file)? {
+        let mut declared = Declared { program: function == "rattle_binary", name: String::new(), deps: Vec::new(), core: true, root: None };
+        let mut names = Vec::new();
+        for (key, value) in attributes {
+            match (function.as_str(), key.as_str(), value) {
+                ("rattle_binary" | "rattle_library", "name", Value::Text(name)) => declared.name = name,
+                ("rattle_binary" | "rattle_library", "deps", Value::List(deps)) => declared.deps = deps,
+                ("rattle_binary" | "rattle_library", "uses_core", Value::Flag(flag)) => declared.core = flag,
+                ("rattle_binary", "root", Value::Text(root)) => declared.root = Some(root),
+                ("windows_dlls", "names", Value::List(list)) => names = list,
+                _ => return Err(format!("{file}: coil doesn't know the attribute `{key}` of `{function}`")),
+            }
+        }
+        match function.as_str() {
+            "windows_dlls" => found.dlls.extend(names),
+            "rattle_binary" | "rattle_library" if !declared.name.is_empty() => found.rules.push(declared),
+            _ => return Err(format!("{file}: `{function}` isn't a rule that coil knows, or has no name")),
+        }
+    }
+    Ok(found)
+}
+
+/// The rule of the file `BUILD.bazel` of the folder, if there is one.
+#[unconfined]
+fn build_rules(folder: &str) -> Result<Option<Declared>, String> {
+    let file = format!("{folder}/BUILD.bazel");
+    if !Path::new(&file).is_file() {
+        return Ok(None);
+    }
+    let rule = rules::rule(&file)?;
+    Ok(Some(Declared { program: rule.program, name: rule.name, deps: rule.deps, core: rule.uses_core, root: None }))
+}
+
+#[unconfined]
+fn place_of(label: &str, asking: &str) -> Result<Place, String> {
+    let label = label.split(':').next().unwrap_or(label);
+    // The standard library names its own crates as `//library/NAME`.
+    if let Some(name) = label.strip_prefix("@rattle//library/").or_else(|| label.strip_prefix("//library/")) {
+        Ok(Place::Standard(String::from(name)))
+    } else if let Some(name) = label.strip_prefix("@kit//") {
+        Ok(Place::Kit(String::from(name)))
+    } else if let Some(name) = label.strip_prefix("//crates/") {
+        Ok(Place::Project(String::from(name)))
+    } else {
+        Err(format!("{asking} depends on {label}, which is neither //crates/NAME, @rattle//library/NAME nor @kit//NAME"))
+    }
+}
+
+/// Where the folders of crates are.
+struct Folders {
+    project: String,
+    standard: String,
+    kit: String,
+}
+
+/// The crate at this place. `program` is the program that is asked for, by its name or the first one.
+#[unconfined]
+fn read_crate(folders: &Folders, place: &Place, program: Option<Option<&str>>) -> Result<Crate, String> {
+    let folder = match place {
+        Place::Project(name) => format!("{}/{name}", folders.project),
+        Place::Standard(name) => format!("{}/{name}", folders.standard),
+        Place::Kit(name) => format!("{}/{name}", folders.kit),
+    };
+    let windows = windows_rules(&folder)?;
+    let built = build_rules(&folder)?;
+    let is_wanted = |rule: &Declared| match program {
+        Some(Some(name)) => rule.program && rule.name == name,
+        Some(None) => rule.program,
+        None => !rule.program,
+    };
+    // A rule of `WINDOWS.bazel` goes before that of `BUILD.bazel`: it says what only the Windows program needs.
+    let Some(rule) = windows.rules.into_iter().chain(built).find(|rule| is_wanted(rule)) else {
+        let what = match program {
+            Some(Some(name)) => format!("program {name}"),
+            Some(None) => String::from("program"),
+            None => String::from("library"),
+        };
+        return Err(format!("{folder} declares no {what}, neither in WINDOWS.bazel nor in BUILD.bazel"));
+    };
+    let mut deps = Vec::new();
+    if rule.core {
+        deps.push(Place::Standard(String::from("core")));
+    }
+    for label in &rule.deps {
+        deps.push(place_of(label, &folder)?);
+    }
+    let root = match (rule.root, program) {
+        (Some(root), _) => root,
+        (None, Some(_)) => String::from("src/main.rt"),
+        (None, None) => String::from("src/lib.rt"),
+    };
+    Ok(Crate { place: place.clone(), name: rule.name, folder, root, deps, dlls: windows.dlls })
+}
+
+/// The program and every crate below it, the program first.
+#[unconfined]
+fn read_all(folders: &Folders, name: &str, program: Option<&str>) -> Result<Vec<Crate>, String> {
+    let mut crates = vec![read_crate(folders, &Place::Project(String::from(name)), Some(program))?];
+    let mut next = 0;
+    while next < crates.len() {
+        for place in crates[next].deps.clone() {
+            if !crates.iter().any(|one| one.place == place) {
+                crates.push(read_crate(folders, &place, None)?);
+            }
+        }
+        next += 1;
+    }
+    Ok(crates)
+}
+
+/// The names of the standard library's files that a program's compiler reads.
+const BUILT: [&str; 4] = ["rti", "rtb", "rtc", "rtg"];
+
+/// Where `coil prepare` keeps the standard library's built crates, made now if it isn't there.
+#[unconfined]
+fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate]) -> Result<String, String> {
+    let mut known = Store::new(api, toolchain_folder, state, Vec::new(), "exe")?;
+    let key = known.toolchain_key()?;
+    known.save()?;
+    let built = format!("{}/{}/store/external/rattle+/library", trial::shared_folders(toolchain_folder), &key[..16]);
+    let is_there = |built: &str| {
+        crates.iter().all(|one| match &one.place {
+            Place::Standard(name) => Path::new(&format!("{built}/{name}/{name}.rti")).is_file(),
+            _ => true,
+        })
+    };
+    if !is_there(&built) {
+        println!("the standard library isn't built for this toolchain yet: coil prepare does it once");
+        if !crate::build::prepare(false)? || !is_there(&built) {
+            return Err(String::from("the standard library didn't prove, so there is nothing to build with"));
+        }
+    }
+    Ok(built)
+}
+
+/// The path from the stage of each crate's root, as the compiler and a panic's message name it.
+fn root_in_stage(one: &Crate, project: &str) -> String {
+    match &one.place {
+        Place::Project(name) => format!("{project}/{name}/{}", one.root),
+        Place::Kit(name) => format!("kit/{name}/{}", one.root),
+        Place::Standard(name) => format!("lib/{name}.rti"),
+    }
+}
+
+/// Copies what the compiler reads into the stage. What an earlier run copied of the sources goes first, so that no file
+/// that is gone from the project stays.
+#[unconfined]
+fn fill(api: &Api, stage: &str, project: &str, built: &str, crates: &[Crate]) -> Result<(), String> {
+    for part in [project, "kit", "out"] {
+        store::remove(api, &format!("{stage}/{part}"))?;
+    }
+    for folder in ["out", "tmp", "lib", "dll"] {
+        std::fs::create_dir_all(format!("{stage}/{folder}")).map_err(|error| format!("{stage}/{folder}: {error}"))?;
+    }
+    let copy = |from: &str, to: &str| -> Result<(), String> {
+        let data = store::read(from)?;
+        // The built files and the DLLs stay from run to run, and are written only when they differ.
+        if !Path::new(to).is_file() || store::read(to)? != data {
+            store::write(to, &data)?;
+        }
+        Ok(())
+    };
+    for one in crates {
+        let prefix = match &one.place {
+            Place::Standard(name) => {
+                for ending in BUILT {
+                    copy(&format!("{built}/{name}/{name}.{ending}"), &format!("{stage}/lib/{name}.{ending}"))?;
+                }
+                continue;
+            }
+            Place::Project(name) => format!("{stage}/{project}/{name}"),
+            Place::Kit(name) => format!("{stage}/kit/{name}"),
+        };
+        for file in rules::files(&one.folder, "src", "")? {
+            let data = store::read(&format!("{}/{file}", one.folder))?;
+            let data = if file == one.root && matches!(one.place, Place::Project(_)) {
+                let mut targeted = TARGET.as_bytes().to_vec();
+                for line in data.split_inclusive(|&byte| byte == b'\n') {
+                    if !line.starts_with(b"#![targets") {
+                        targeted.extend_from_slice(line);
+                    }
+                }
+                targeted
+            } else {
+                data
+            };
+            store::write(&format!("{prefix}/{file}"), &data)?;
+        }
+        if !Path::new(&format!("{prefix}/{}", one.root)).is_file() {
+            return Err(format!("{}/{} is named as a root and isn't there", one.folder, one.root));
+        }
+    }
+    let system = variable("SystemRoot").unwrap_or_else(|| String::from("C:/Windows"));
+    for dll in crates.iter().flat_map(|one| &one.dlls) {
+        if dll.contains(['/', '\\', ':']) {
+            return Err(format!("`{dll}` is no name of a DLL: write it as `kernel32.dll`"));
+        }
+        copy(&format!("{system}/System32/{dll}"), &format!("{stage}/dll/{dll}"))?;
+    }
+    Ok(())
+}
+
+/// The crates as `link` takes them.
+#[unconfined]
+fn units(crates: &[Crate], project: &str) -> Vec<Unit> {
+    crates.iter().map(|one| Unit {
+        name: one.name.as_bytes().to_vec(),
+        root: root_in_stage(one, project).into_bytes(),
+        deps: one.deps.iter().filter_map(|dep| crates.iter().position(|other| other.place == *dep)).collect(),
+        dlls: one.dlls.iter().map(|dll| format!("dll/{dll}").into_bytes()).collect(),
+        standard: matches!(one.place, Place::Standard(_)),
+    }).collect()
+}
+
+/// `CRATE` or `CRATE:NAME`. A colon that a path's drive has isn't taken for one.
+fn split(target: &str) -> (&str, Option<&str>) {
+    match target.rsplit_once(':') {
+        Some((folder, name)) if folder.len() > 1 && !name.contains(['/', '\\']) => (folder, Some(name)),
+        _ => (target, None),
+    }
+}
+
+/// Builds the program of the crate into `file`. The answer is whether the compiler made it.
+#[unconfined]
+pub fn exe(target: &str, file: &str) -> Result<bool, String> {
+    let started = Instant::now();
+    let api = Api::open()?;
+    let (folder, program) = split(target);
+    let (project_folder, name) = library_folder(&api, folder)?;
+    let project = project_folder.rsplit_once('/').map_or("project", |(_, last)| last);
+    let toolchain_folder = trial::toolchain_folder();
+    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+    let folders = Folders {
+        project: project_folder.clone(),
+        standard: format!("{toolchain_folder}/{}", toolchain.library),
+        kit: variable("COIL_KIT").unwrap_or_else(|| format!("{toolchain_folder}/kit")),
+    };
+    let crates = read_all(&folders, &name, program)?;
+    let output = format!("out/{}.exe", crates[0].name);
+
+    let state = format!("{}/exe/{}", trial::home(), &hex_digest(&api, project_folder.as_bytes())?[..16]);
+    std::fs::create_dir_all(&state).map_err(|error| format!("{state} can't be made: {error}"))?;
+    let held = wait_lock(&api, &format!("{state}/lock"), "another run builds a program of this project: waiting for it")?;
+    let made = compile(&state, &toolchain_folder, &toolchain.rattle, project, &crates, &output).and_then(|built| {
+        if let Some(built) = &built {
+            std::fs::copy(built, file).map_err(|error| {
+                format!("{file} can't be written: {error}. If the program runs, close it, or name another file")
+            })?;
+        }
+        Ok(built.is_some())
+    });
+    close(&api, held);
+    if made == Ok(true) {
+        println!("{file}: built in {:.2} s", started.elapsed().as_secs_f64());
+    }
+    made
+}
+
+/// Runs the compiler in the stage of this program, and gives the program that it made, or `None` if it refused.
+#[unconfined]
+fn compile(
+    state: &str, toolchain_folder: &str, compiler: &str, project: &str, crates: &[Crate], output: &str,
+) -> Result<Option<String>, String> {
+    let built = standard_built(Api::open()?, toolchain_folder, state, crates)?;
+    let words = match link::command(&units(crates, project), 0, compiler.as_bytes(), output.as_bytes()) {
+        Ok(words) => words,
+        Err(Error::Unknown) => return Err(String::from("a crate depends on one that isn't there")),
+        Err(Error::Circle(circle)) => {
+            let names: Vec<&str> = circle.iter().filter_map(|&at| crates.get(at)).map(|one| one.name.as_str()).collect();
+            return Err(format!("the crates depend on each other in a circle: {}", names.join(" -> ")));
+        }
+    };
+    let mut words: Vec<String> = words.iter().map(|word| text(word)).collect();
+    // What the compiler was asked, a word on each line, to repeat it by hand.
+    store::write(&format!("{state}/{}.words", crates[0].name), format!("{}\n", words.join("\n")).as_bytes())?;
+
+    let api = Api::open()?;
+    let stage = format!("{state}/stage/{}", crates[0].name);
+    let log = format!("{state}/{}.log", crates[0].name);
+    let digest = hex_digest(&api, state.as_bytes())?;
+    let mut sandbox = Sandbox::open(api, &digest, &format!("{state}/granted"))?;
+    let api = Api::open()?;
+    if !sandbox.has(&stage, true) {
+        // A stage gets its grant while it is empty.
+        store::remove(&api, &stage)?;
+        std::fs::create_dir_all(&stage).map_err(|error| format!("{stage} can't be made: {error}"))?;
+        sandbox.grant(&[stage.clone()], true, &format!("{state}/rights"))?;
+    }
+    let program = format!("{toolchain_folder}/{compiler}");
+    let loaded = format!("{}/antt.dll", trial::parent(&program));
+    sandbox.grant(&[program.clone(), loaded], false, &format!("{state}/rights"))?;
+    fill(&api, &stage, project, &built, crates)?;
+    if crate::sandbox::command_line(&words).chars().count() > LONGEST_LINE {
+        store::write(&format!("{stage}/tmp/words"), format!("{}\n", words[1..].join("\n")).as_bytes())?;
+        words = vec![words[0].clone(), String::from("@tmp/words")];
+    }
+    let (code, _) = sandbox.run(&program, &words, &stage, &format!("{stage}/tmp"), &log)?;
+    let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
+    print!("{said}");
+    match code {
+        0 => Ok(Some(format!("{stage}/{output}"))),
+        1 => Ok(None),
+        code => Err(format!("the compiler ended with {code:#x}, which says nothing about the program. Run it again")),
+    }
+}

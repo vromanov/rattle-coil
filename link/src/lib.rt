@@ -13,6 +13,7 @@ ghost { from native.List use drop, get_elem? };
 use plan::order;
 
 /// A crate of the program, as its rules declare it.
+#[derive(Drop)]
 pub struct Unit {
     pub name: Vec<u8>,
     /// Its root source, or for a crate of the standard library its built `.rti`.
@@ -25,6 +26,7 @@ pub struct Unit {
     pub standard: bool,
 }
 
+#[derive(Drop)]
 pub enum Error {
     /// A crate depends on a number that no crate has, or the program is none of the crates.
     Unknown,
