@@ -4,6 +4,7 @@
 
 use crate::clock::Clock;
 use crate::pack;
+use crate::crates::Known;
 use crate::project::{self, Places};
 use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
@@ -747,9 +748,9 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
     let begun = Instant::now();
 
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
-    let places = Places { project: String::from(project_folder), toolchain: toolchain_folder.clone() };
+    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder.clone(), crates: Known::new() };
     // A build proves each library's tests, as Bazel does.
-    let libraries = project::libraries(&[format!("crates/{name}")], "", &toolchain, &places, is_build)?;
+    let libraries = project::libraries(&api, &[format!("crates/{name}")], "", &toolchain, &mut places, is_build)?;
     let processors = "8";
     let tools = project::tools(&toolchain, "", processors, &places)?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();

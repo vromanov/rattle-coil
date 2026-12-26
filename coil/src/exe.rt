@@ -1,9 +1,9 @@
-//! `coil exe CRATE[:NAME] FILE.exe [--crate NAME=FOLDER]...`: the Windows program of a crate, made by the port's compiler without its proofs, in
+//! `coil exe CRATE[:NAME] FILE.exe`: the Windows program of a crate, made by the port's compiler without its proofs, in
 //! the same container as a proving step. It reads what `BUILD.bazel` and `WINDOWS.bazel` of each crate say, copies the
 //! sources, the built standard library and the DLLs into a stage of its own, and runs the compiler there. Which words it
 //! runs with is decided in the proved library `link`. Nothing here is promised.
 //!
-//! `--crate` gives the folder of a crate that doesn't stand beside the program's, such as `coil`'s `judge`.
+//! A crate that doesn't stand beside the one that names it is looked for in the folders of `crates.paths`.
 //! A source is named in the program, in a panic's message, by its path below the repository, so each clone makes the
 //! same bytes.
 //!
@@ -15,6 +15,7 @@
 //! windows_dlls(names = ["kernel32.dll"])                              the DLLs that the crate's `extern` blocks name
 //! ```
 
+use crate::crates::Known;
 use crate::project;
 use crate::rules::{self, Value};
 use crate::sandbox::Sandbox;
@@ -133,16 +134,14 @@ struct Folders {
     project: String,
     standard: String,
     kit: String,
-    /// The crates that stand elsewhere, each by its name.
-    outside: Vec<(String, String)>,
 }
 
 /// The crate at this place. `program` is the program that is asked for, by its name or the first one.
 #[unconfined]
-fn read_crate(folders: &Folders, place: &Place, program: Option<Option<&str>>) -> Result<Crate, String> {
+fn read_crate(folders: &Folders, found: &Known, place: &Place, program: Option<Option<&str>>) -> Result<Crate, String> {
     let folder = match place {
-        Place::Project(name) => match folders.outside.iter().find(|(known, _)| known == name) {
-            Some((_, folder)) => folder.clone(),
+        Place::Project(name) => match found.folder(name) {
+            Some(folder) => String::from(folder),
             None => format!("{}/{name}", folders.project),
         },
         Place::Standard(name) => format!("{}/{name}", folders.standard),
@@ -170,8 +169,7 @@ fn read_crate(folders: &Folders, place: &Place, program: Option<Option<&str>>) -
             Some(None) => String::from("program"),
             None => String::from("library"),
         };
-        let hint = if Path::new(&folder).is_dir() { "" } else { ". If it stands elsewhere, say --crate NAME=FOLDER" };
-        return Err(format!("{folder} declares no {what}, neither in WINDOWS.bazel nor in BUILD.bazel{hint}"));
+        return Err(format!("{folder} declares no {what}, neither in WINDOWS.bazel nor in BUILD.bazel"));
     };
     let mut deps = Vec::new();
     if rule.core {
@@ -190,13 +188,20 @@ fn read_crate(folders: &Folders, place: &Place, program: Option<Option<&str>>) -
 
 /// The program and every crate below it, the program first.
 #[unconfined]
-fn read_all(folders: &Folders, name: &str, program: Option<&str>) -> Result<Vec<Crate>, String> {
-    let mut crates = vec![read_crate(folders, &Place::Project(String::from(name)), Some(program))?];
+fn read_all(api: &Api, folders: &Folders, name: &str, program: Option<&str>) -> Result<Vec<Crate>, String> {
+    let mut found = Known::new();
+    let mut crates = vec![read_crate(folders, &found, &Place::Project(String::from(name)), Some(program))?];
+    found.keep(api, name, &crates[0].folder)?;
     let mut next = 0;
     while next < crates.len() {
         for place in crates[next].deps.clone() {
+            if let Place::Project(other) = &place {
+                // The crate that names it looks from the folder that holds it, wherever it was found.
+                let holder = crates[next].folder.rsplit_once('/').map_or(".", |(holder, _)| holder);
+                found.take(api, holder, &crates[next].name, other, &["BUILD.bazel", "WINDOWS.bazel"])?;
+            }
             if !crates.iter().any(|one| one.place == place) {
-                crates.push(read_crate(folders, &place, None)?);
+                crates.push(read_crate(folders, &found, &place, None)?);
             }
         }
         next += 1;
@@ -345,33 +350,20 @@ fn split(target: &str) -> (&str, Option<&str>) {
 
 /// Builds the program of the crate into `file`. The answer is whether the compiler made it.
 #[unconfined]
-pub fn exe(target: &str, file: &str, given: &[String]) -> Result<bool, String> {
+pub fn exe(target: &str, file: &str) -> Result<bool, String> {
     let started = Instant::now();
     let api = Api::open()?;
     let (folder, program) = split(target);
     let (project_folder, name) = library_folder(&api, folder)?;
     let project = below_repository(&project_folder);
-    let mut outside = Vec::new();
-    for pair in given.chunks(2) {
-        let named = match pair {
-            [flag, named] if flag == "--crate" => named.split_once('='),
-            _ => None,
-        };
-        let Some((name, folder)) = named else {
-            return Err(String::from("after FILE.exe stands --crate NAME=FOLDER, as often as needed"));
-        };
-        let (parent, last) = library_folder(&api, folder)?;
-        outside.push((String::from(name), format!("{parent}/{last}")));
-    }
     let toolchain_folder = trial::toolchain_folder();
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
     let folders = Folders {
         project: project_folder.clone(),
         standard: format!("{toolchain_folder}/{}", toolchain.library),
         kit: variable("COIL_KIT").unwrap_or_else(|| format!("{toolchain_folder}/kit")),
-        outside,
     };
-    let crates = read_all(&folders, &name, program)?;
+    let crates = read_all(&api, &folders, &name, program)?;
     let output = format!("out/{}.exe", crates[0].name);
 
     let state = format!("{}/exe/{}", trial::home(), &hex_digest(&api, project_folder.as_bytes())?[..16]);

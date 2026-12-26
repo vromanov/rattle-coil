@@ -1,0 +1,129 @@
+//! Where the crate that a rule names as `//crates/NAME` lies: the folder NAME beside the crate that names it. If it
+//! isn't there, the file `crates.paths` in the folder that holds that crate names other folders, one path a line, from
+//! that folder, and `#` begins a comment. The rules and the errors are those of the lab's `check`, and the two decisions,
+//! what a line names and which folder holds the crate, are the proved ones of its `judge`. `trial`, `build`, `bugs`,
+//! `all`, `plan` and `exe` all ask here. Nothing here is promised.
+
+use crate::win::{Api, call, close, failed, path_units};
+use judge::paths::{self, Place};
+use std::path::Path;
+
+/// A crate that a run has found.
+struct Found {
+    name: String,
+    folder: String,
+    /// The folder as Windows opens it, so that two ways to it count as one.
+    real: String,
+}
+
+/// The crates that a run has found, each name once.
+pub struct Known {
+    found: Vec<Found>,
+}
+
+/// The folder as Windows opens it: without links and `..`, spelled as the disk has it, and with `/`.
+#[unconfined]
+fn real(api: &Api, folder: &str) -> Result<String, String> {
+    let from = path_units(folder);
+    // Opened only to ask about it (no access), shared with all, the folder itself (FILE_FLAG_BACKUP_SEMANTICS).
+    let handle = call(api.kernel.get("CreateFileW"), &[from.as_ptr() as usize, 0, 7, 0, 3, 0x0200_0000, 0]);
+    if handle == usize::MAX {
+        return Err(failed(&format!("opening {folder}")));
+    }
+    let mut units: Vec<u16> = vec![0; 32_768];
+    let length = call(api.kernel.get("GetFinalPathNameByHandleW"), &[handle, units.as_mut_ptr() as usize, units.len(), 0]) as u32;
+    close(api, handle);
+    if length == 0 || length as usize >= units.len() {
+        return Err(failed(&format!("the path of {folder}")));
+    }
+    let path = String::from_utf16_lossy(&units[..length as usize]);
+    Ok(path.strip_prefix("\\\\?\\").unwrap_or(&path).replace('\\', "/"))
+}
+
+/// The folders that the file `crates.paths` in `holder` names, each as its real path. No file: none.
+#[unconfined]
+fn listed(api: &Api, holder: &str) -> Result<Vec<String>, String> {
+    let file = format!("{holder}/crates.paths");
+    if !Path::new(&file).is_file() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(&file).map_err(|error| format!("{file} can't be read: {error}"))?;
+    let mut folders = Vec::new();
+    for (at, line) in text.lines().enumerate() {
+        let named = String::from_utf8_lossy(&paths::named_folder(line.as_bytes())).into_owned();
+        if named.is_empty() {
+            continue;
+        }
+        let folder = format!("{holder}/{named}");
+        if !Path::new(&folder).is_dir() {
+            return Err(format!("{file} line {}: `{named}` leads to no folder", at + 1));
+        }
+        folders.push(real(api, &folder)?);
+    }
+    Ok(folders)
+}
+
+/// The folder of the crate `name` for a crate that stands in `holder`, or nothing if no folder has it. It looks beside
+/// that crate and in each listed folder, and two places are an error. A folder has the crate if it has one of the files
+/// of `marks`.
+#[unconfined]
+fn find(api: &Api, holder: &str, name: &str, marks: &[&str]) -> Result<Option<String>, String> {
+    let mut folders = vec![String::from(holder)];
+    folders.append(&mut listed(api, holder)?);
+    let mut found = Vec::new();
+    for folder in folders {
+        let there = format!("{folder}/{name}");
+        if marks.iter().any(|mark| Path::new(&format!("{there}/{mark}")).is_file()) {
+            found.push(there);
+        }
+    }
+    let mut real_ones = Vec::new();
+    for folder in &found {
+        real_ones.push(real(api, folder)?.into_bytes());
+    }
+    match paths::resolve(&real_ones) {
+        Place::Found => Ok(found.first().cloned()),
+        Place::Nowhere => Ok(None),
+        Place::Twice(other) => Err(format!(
+            "the crate {name} stands in two places: {} and {}. Delete one, or its line in {holder}/crates.paths",
+            found.first().cloned().unwrap_or_default(),
+            found.get(other).cloned().unwrap_or_default()
+        )),
+    }
+}
+
+impl Known {
+    pub fn new() -> Known {
+        Known { found: Vec::new() }
+    }
+
+    /// The folder of the crate of this name, if a run has found it.
+    pub fn folder(&self, name: &str) -> Option<&str> {
+        self.found.iter().find(|one| one.name == name).map(|one| one.folder.as_str())
+    }
+
+    /// Keeps the folder of a crate. Two crates can't have one name: a run has one folder for each.
+    #[unconfined]
+    pub fn keep(&mut self, api: &Api, name: &str, folder: &str) -> Result<String, String> {
+        let real = real(api, folder)?;
+        match self.found.iter().find(|one| one.name == name) {
+            Some(one) if one.real == real => Ok(one.folder.clone()),
+            Some(one) => Err(format!("two crates are named {name}: {} and {folder}", one.folder)),
+            None => {
+                self.found.push(Found { name: String::from(name), folder: String::from(folder), real });
+                Ok(String::from(folder))
+            }
+        }
+    }
+
+    /// The folder of the crate `name` that the crate `asking`, which stands in `holder`, depends on.
+    #[unconfined]
+    pub fn take(&mut self, api: &Api, holder: &str, asking: &str, name: &str, marks: &[&str]) -> Result<String, String> {
+        let Some(folder) = find(api, holder, name, marks)? else {
+            let is_listing = Path::new(&format!("{holder}/crates.paths")).is_file();
+            let listed = if is_listing { ", nor in a folder of its crates.paths" } else { "" };
+            return Err(format!("{asking} depends on //crates/{name}, and there is no crate {holder}/{name}{listed}"));
+        };
+        self.keep(api, name, &folder)
+    }
+}

@@ -19,7 +19,7 @@ rattle_library(name = "driver", deps = [...])                        # a library
 windows_dlls(names = ["kernel32.dll"])                               # the DLLs that the crate's `extern` blocks name
 ```
 
-A dependency is `//crates/NAME` (beside the program's crate, or where `--crate NAME=FOLDER` says), `@rattle//library/NAME` or
+A dependency is `//crates/NAME` (beside the crate that names it, or through `crates.paths`), `@rattle//library/NAME` or
 `@kit//windows`. Only DLL names
 are written: the compiler reads each DLL's functions from Windows' own file.
 

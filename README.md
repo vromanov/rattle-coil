@@ -65,6 +65,14 @@ after the other, prints a line for each and a summary, prints what isn't as want
 `tests/answers.py` changes a byte, a proof two libraries below, a file name, the line ends and a file in the middle of a
 run, and checks that each asks again.
 
+## Crates in other folders
+
+`//crates/NAME` is the folder NAME beside the crate that names it, or a folder NAME in one of the folders that the file
+`crates.paths` lists. That file lies in the folder that holds the crate: one path a line, from that folder, and `#` begins
+a comment. A name in two places is an error that names both. A crate found elsewhere looks for its own from there.
+`trial`, `build`, `bugs`, `all`, `exe` and `plan` follow it, as the lab's `check` does. A kept answer has each file by
+its path from NAME on, so it doesn't matter where the crates lie.
+
 ## Where coil writes
 
 All of it lies in `coil`: the toolchain, what all projects share, and the states. A step's program gets folders of
@@ -232,7 +240,7 @@ the folder, so `coil` grants it to you where your disk gives less.
 In Git Bash:
 
 ```
-coil exe coil out/coil.exe --crate judge=$HOME/.claude/skills/rattle/tool/judge   # see TOOLS.md
+coil exe coil out/coil.exe                                                     # crates.paths: see TOOLS.md
 ~/.claude/skills/rattle/scripts/check build tmp/rattle-win/plan                       # the proofs
 ~/.claude/skills/rattle/scripts/check bugs  tmp/rattle-win/plan                       # the deliberate bugs
 tests/words.sh C:/some/work/folder                                             # Bazel's words, 4 min
@@ -244,6 +252,7 @@ py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                     #
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                   # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                      # no file is changed by a second name
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                    # a kept answer is of its text alone
+py -I tests/apart.py out/coil.exe SCRATCH TOOLCHAIN                           # crates in other folders, 2 min
 py -I tests/pack.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                       # the pack, 10 min, only with it on
 ```
 

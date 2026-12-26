@@ -67,7 +67,8 @@ MUTATIONS = {
 
 def build(tree: pathlib.Path) -> subprocess.CompletedProcess[str]:
     (tree / "out").mkdir()
-    words = ["exe", str(tree / "coil"), str(tree / "out" / "coil.exe"), "--crate", f"judge={JUDGE.as_posix()}"]
+    shutil.copytree(JUDGE, tree / "judge")
+    words = ["exe", str(tree / "coil"), str(tree / "out" / "coil.exe")]
     return subprocess.run([str(PROJECT / "out" / "coil.exe"), *words], capture_output=True, text=True)
 
 

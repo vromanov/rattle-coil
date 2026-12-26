@@ -3,6 +3,8 @@
 //! A library's folder is a name such as `crates/NAME`, or one of the standard library in the folder that the toolchain
 //! names. `Places` says where each is read from.
 
+use crate::crates::Known;
+use crate::win::Api;
 use crate::rules::{self, Rule};
 use plan::{Library, Tools};
 use std::fs;
@@ -26,11 +28,19 @@ pub struct Toolchain {
 pub struct Places {
     pub project: String,
     pub toolchain: String,
+    /// Where each crate of the project was found: beside another one, or in a folder of its `crates.paths`.
+    pub crates: Known,
 }
 
 impl Places {
     #[unconfined]
     pub fn real(&self, folder: &str) -> String {
+        if let Some(rest) = folder.strip_prefix("crates/") {
+            let (name, below) = rest.split_once('/').map_or((rest, ""), |(name, below)| (name, below));
+            if let Some(found) = self.crates.folder(name) {
+                return if below.is_empty() { String::from(found) } else { format!("{found}/{below}") };
+            }
+        }
         if self.toolchain.is_empty() {
             String::from(folder)
         } else if let Some(rest) = folder.strip_prefix("crates/") {
@@ -155,13 +165,26 @@ fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools
     })
 }
 
+/// The name of the crate in this folder, the part behind its last `/`.
+fn last(folder: &str) -> &str {
+    folder.rsplit_once('/').map_or(folder, |(_, name)| name)
+}
+
 /// The libraries of the folders and of all that they depend on. `every_test`: prove every crate's tests, as Bazel does.
 #[unconfined]
-pub fn libraries(folders: &[String], prefix: &str, tools: &Toolchain, places: &Places, every_test: bool) -> Result<Vec<Library>, String> {
+pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain, places: &mut Places, every_test: bool) -> Result<Vec<Library>, String> {
     let mut known: Vec<String> = Vec::new();
     for folder in folders {
-        if !known.contains(folder) {
-            known.push(folder.clone());
+        // A shell's completion leaves a `/` at the end.
+        let folder = String::from(folder.trim_end_matches('/'));
+        if !known.contains(&folder) {
+            known.push(folder);
+        }
+    }
+    for folder in &known {
+        if folder.starts_with("crates/") {
+            let real = places.real(folder);
+            places.crates.keep(api, last(folder), &real)?;
         }
     }
     let mut rules_of = Vec::new();
@@ -170,11 +193,10 @@ pub fn libraries(folders: &[String], prefix: &str, tools: &Toolchain, places: &P
         let rule = rules::rule(&format!("{}/BUILD.bazel", places.real(&known[next])))?;
         for folder in dependencies(&rule, tools)? {
             if let Some(other) = folder.strip_prefix("crates/") {
-                let real = places.real(&folder);
-                if !std::path::Path::new(&format!("{real}/BUILD.bazel")).is_file() {
-                    let name = known[next].strip_prefix("crates/").unwrap_or(&known[next]);
-                    return Err(format!("{name} depends on //crates/{other}, and there is no crate {real}"));
-                }
+                // The crate that names it looks from the folder that holds it, wherever it was found.
+                let asking = places.real(&known[next]);
+                let holder = asking.rsplit_once('/').map_or(".", |(holder, _)| holder);
+                places.crates.take(api, holder, last(&known[next]), other, &["BUILD.bazel"])?;
             }
             if !known.contains(&folder) {
                 known.push(folder);
