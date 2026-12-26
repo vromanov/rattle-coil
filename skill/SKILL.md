@@ -52,7 +52,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 2. Write the promises before the proofs. [practices.md](references/practices.md) says how to state them.
    Run `promises` until it finds no gap.
 3. Run `trial`. The default tactic answers most goals. For the rest read [proofs.md](references/proofs.md).
-4. Run `build`. Only its verdict counts, `trial` checks less.
+4. Run `build`. Only its verdict counts, `trial` checks less. After a change of a type or a promise, build each crate that uses it too.
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
    A `broken` bug doesn't compile, so it tests nothing: fix its `new` and run `bugs` again.
