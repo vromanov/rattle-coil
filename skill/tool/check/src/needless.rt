@@ -98,12 +98,15 @@ fn declared(line: &str) -> &str {
 
 #[unconfined]
 fn sort_of(path: &str, first: &str, name: &str, text: &str) -> Sort {
-    if starts_any(first, &["from ", "pub from ", "use ", "pub use ", "mod ", "pub mod ", "open "]) {
+    // A block such as `mod _ (x : A) where` holds definitions, so what it uses counts. A header or `pub mod Name` is a
+    // line of its own.
+    let is_block = starts_any(first, &["mod ", "pub mod "]) && text.lines().any(|line| line.starts_with(' ') && !line.trim().is_empty());
+    if !is_block && starts_any(first, &["from ", "pub from ", "use ", "pub use ", "mod ", "pub mod ", "open "]) {
         return Sort::Import;
     }
     // Of `specs`, only the file that other crates take lemmas from has lemmas. The rest are notions of contracts.
     if path.starts_with("specs/") && path != "specs/Lemmas.antt" || path.ends_with("/Invariants.antt") || starts_any(first, &["ruleset ", "pub ruleset ", "instance ", "pub instance ",
-        "data ", "pub data ", "record ", "pub record "]) || name.ends_with("-is_parametric") {
+        "data ", "pub data ", "record ", "pub record "]) || is_block || first.trim() == "mutual" || name.ends_with("-is_parametric") {
         return Sort::Other;
     }
     if decide::answers_goal(text.as_bytes(), name.as_bytes()) {
@@ -128,7 +131,7 @@ fn items_of(source: &Source, file: usize, items: &mut Vec<Item>) {
         let text: Vec<&str> = lines.iter().map(|line| code_of(line)).collect();
         let text = text.join("\n");
         let count = lines.iter().filter(|line| !line.trim().is_empty()).count();
-        let is_import = sort_of(&source.path, first, name, "") == Sort::Import;
+        let is_import = sort_of(&source.path, first, name, &text) == Sort::Import;
         let known = (first_item..items.len()).find(|&i| !is_import && items[i].name == name && items[i].sort != Sort::Import);
         match known {
             Some(i) => {
@@ -244,9 +247,34 @@ fn alias_of(of: &Crate, module: &str) -> Option<String> {
     lib.lines.iter().find_map(|line| line.strip_prefix(start.as_str()).map(|alias| String::from(alias.trim())))
 }
 
+/// Whether `Lib.antt` imports the name of the module by itself, so that the rule set can name it as it is. A list can go
+/// on over indented lines.
+#[unconfined]
+fn imports_name(of: &Crate, module: &str, name: &str) -> bool {
+    let start = format!("from {module} use ");
+    let Some(lib) = of.sources.iter().find(|source| source.path == "proofs/Lib.antt") else {
+        return false;
+    };
+    let mut listed = String::new();
+    let mut inside = false;
+    for line in &lib.lines {
+        if let Some(rest) = line.strip_prefix(start.as_str()) {
+            inside = true;
+            listed.push_str(rest);
+        } else if inside && line.starts_with(' ') {
+            listed.push_str(line);
+        } else {
+            inside = false;
+            continue;
+        }
+        listed.push(',');
+    }
+    listed.split(',').any(|one| one.trim() == name)
+}
+
 /// The public definitions of a lemma file of `specs`, of this crate or of one below.
 #[unconfined]
-fn shared_lemmas(folder: &str, name: &str, known: &mut Vec<Candidate>) {
+fn shared_lemmas(of: &Crate, folder: &str, name: &str, known: &mut Vec<Candidate>) {
     if !is_file(&format!("{folder}/specs/Lemmas.antt")) {
         return;
     }
@@ -255,13 +283,15 @@ fn shared_lemmas(folder: &str, name: &str, known: &mut Vec<Candidate>) {
     items_of(&source, 0, &mut items);
     let alias = format!("{name}_lemmas");
     for item in items.iter().filter(|item| item.sort == Sort::Lemma && item.is_public) {
-        if !known.iter().any(|one| last_part(&one.entry) == item.name) {
-            known.push(Candidate {
-                entry: format!("{alias}.{}", item.name),
-                import: format!("use Rattle.{name}.specs.Lemmas as {alias}"),
-                item: None,
-            });
+        if known.iter().any(|one| last_part(&one.entry) == item.name) {
+            continue;
         }
+        let module = format!("Rattle.{name}.specs.Lemmas");
+        known.push(if imports_name(of, &module, &item.name) {
+            Candidate { entry: item.name.clone(), import: String::new(), item: None }
+        } else {
+            Candidate { entry: format!("{alias}.{}", item.name), import: format!("use {module} as {alias}"), item: None }
+        });
     }
 }
 
@@ -287,6 +317,10 @@ fn candidates(of: &Crate) -> Vec<Candidate> {
         }
         let inside = path.strip_prefix("proofs/").and_then(|path| path.strip_suffix(".antt")).unwrap_or(path);
         let module = format!("Rattle.{}.crate.proofs.{}", of.name, inside.replace("/", "."));
+        if imports_name(of, &module, &item.name) {
+            found.push(Candidate { entry: item.name.clone(), import: String::new(), item: Some(at) });
+            continue;
+        }
         let (alias, import) = match alias_of(of, &module) {
             Some(alias) => (alias, String::new()),
             None => {
@@ -298,7 +332,7 @@ fn candidates(of: &Crate) -> Vec<Candidate> {
         found.push(Candidate { entry: format!("{alias}.{}", item.name), import, item: Some(at) });
     }
     let own = found.len();
-    shared_lemmas(&of.folder, &of.name, &mut found);
+    shared_lemmas(of, &of.folder, &of.name, &mut found);
     // Those of this crate are items here, and one that the rule set takes is of use.
     for one in found.iter_mut().skip(own) {
         one.item = of.items.iter().position(|item| {
@@ -306,7 +340,7 @@ fn candidates(of: &Crate) -> Vec<Candidate> {
         });
     }
     for other in depended_on(&of.folder) {
-        shared_lemmas(&format!("{}/{other}", folder_of(&of.folder)), &other, &mut found);
+        shared_lemmas(of, &format!("{}/{other}", folder_of(&of.folder)), &other, &mut found);
     }
     found
 }
@@ -379,7 +413,7 @@ fn ruled(text: &str, all: &[Candidate], set: &[u8]) -> String {
         let Some(first) = lines[start..end].iter().find(|line| !decide::is_lead(line.as_bytes())) else {
             continue;
         };
-        let is_import = sort_of("", first, "", "") == Sort::Import;
+        let is_import = sort_of("", first, "", &lines[start..end].join("\n")) == Sort::Import;
         if !is_import && start < first_declaration {
             first_declaration = start;
         }
