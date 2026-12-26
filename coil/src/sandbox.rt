@@ -103,9 +103,20 @@ pub struct Running {
     thread: usize,
 }
 
-/// A job for a program that runs outside of a sandbox, with that much memory.
+/// A job for a program that runs outside of a sandbox: with that much memory at most, on each processor that `coil` may
+/// use, as its users run it. It ends all in it when `coil` ends.
 pub fn capped_job(api: &Api, memory: u64) -> Result<usize, String> {
-    new_job(api, memory)
+    let job = new_job(api, 0)?;
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, with JOB_OBJECT_LIMIT_JOB_MEMORY and KILL_ON_JOB_CLOSE.
+    let mut limits: [u64; 18] = [0; 18];
+    limits[2] = 0x200 | 0x2000;
+    limits[15] = memory;
+    if call(api.kernel.get("SetInformationJobObject"), &[job, 9, limits.as_ptr() as usize, 144]) as u32 == 0 {
+        let problem = failed("SetInformationJobObject");
+        close(api, job);
+        return Err(problem);
+    }
+    Ok(job)
 }
 
 /// A job that ends all in it when `coil` ends. With `memory`, all in it together have that much and the first eight
@@ -359,6 +370,18 @@ pub fn own(api: &Api, folder: &str) -> Result<(), String> {
 /// ends.
 pub fn run_beside(api: &Api, program: &str, words: &[String], folder: &str, log: &str) -> Result<u32, String> {
     run_with(api, &Start { program, words, folder, log, environment: None, job: 0 })
+}
+
+/// `run_with` with a limit of time: `None` if the program ran longer, and was ended. The job has to be the program's own.
+pub fn run_within(api: &Api, start: &Start, millis: u32) -> Result<Option<u32>, String> {
+    let started = begin(api, start, 0, &[])?;
+    // 0x102 is WAIT_TIMEOUT.
+    let is_late = call(api.kernel.get("WaitForSingleObject"), &[started.process, millis as usize]) as u32 == 0x102;
+    if is_late {
+        call(api.kernel.get("TerminateJobObject"), &[start.job, 1]);
+    }
+    let code = end(api, started)?.0;
+    Ok(if is_late { None } else { Some(code) })
 }
 
 /// `run_beside` with all that a start can say.

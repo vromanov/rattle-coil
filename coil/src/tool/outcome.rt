@@ -2,6 +2,7 @@
 
 use crate::tool::crates::{bugs, closure, place, place_alone, place_broken, rule_name, Bug};
 use crate::tool::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
+use crate::program::{TOOK_TOO_LONG, status_of};
 use judge::answers::{self, Found};
 use judge::growth::{self, Growth, Taken};
 use judge::text;
@@ -13,23 +14,6 @@ const SIZES: [&str; 4] = ["1,000", "10,000", "100,000", "1,000,000"];
 pub const RESTS_ON: &str = "Rests on AnTT's cache of earlier runs. Only `build` checks from scratch";
 /// The first words of a line that the scripts below print between the parts of the output.
 pub const PART: &str = "=== ";
-/// Each case is a process of its own, so a crash ends only that case. The stack is 1 MB, as in a Windows program:
-/// Linux gives 8 MB and hides a deep recursion. `timeout` ends with 124, and a crash with 128 and the signal's number.
-const EXTREMES: &str = "
-set -o pipefail
-{ \"$binary\" | while read -r case time memory; do
-  [ \"$case\" ] || continue
-  echo \"=== case $case $time $memory\"
-  for size in 1000 10000 100000 1000000; do
-    found=$(prlimit --stack=1048576 timeout 5 \"$binary\" \"$case\" $size </dev/null)
-    status=$?
-    echo \"=== ran $status\" $found
-    [ $status = 0 ] || break
-  done
-done; } 2>/dev/null
-echo \"=== end $?\"
-";
-
 /// The folders in the workspace of the crates below this one.
 pub fn below_of(folder: &str) -> Vec<String> {
     closure(folder, &format!("crates/{}", name_of(folder))).into_iter().skip(1).map(|(_, package)| package).collect()
@@ -71,18 +55,6 @@ fn growth_of(word: &str) -> Growth {
     }
 }
 
-/// The name of the signal that a status stands for, in brackets, or nothing.
-fn signal_of(status: u64) -> String {
-    let signals = [(4, "SIGILL"), (5, "SIGTRAP"), (6, "SIGABRT"), (7, "SIGBUS"), (8, "SIGFPE"), (9, "SIGKILL"), (11, "SIGSEGV")];
-    signals.iter().find(|(signal, _)| status == 128 + signal).map_or(String::new(), |(_, name)| format!(" ({name})"))
-}
-
-/// How a run ended that gave no numbers.
-fn trouble(status: u64) -> String {
-    let signal = signal_of(status);
-    if signal.is_empty() { format!("exit {status}") } else { String::from(signal.trim_matches([' ', '(', ')'])) }
-}
-
 /// Prints the row of a case, and says whether something is wrong with it.
 fn judge_case(case: &str, time: &str, memory: &str, runs: &[&str]) -> bool {
     let (may_time, may_memory) = (growth_of(time), growth_of(memory));
@@ -102,14 +74,13 @@ fn judge_case(case: &str, time: &str, memory: &str, runs: &[&str]) -> bool {
                 row.push(String::from("no numbers"));
                 wrong.push(format!("{size} items: the program printed no three numbers"));
             }
-            Some(124) => {
+            Some(&status) if status == u64::from(TOOK_TOO_LONG) => {
                 row.push(String::from("over 5 s"));
                 wrong.push(format!("{size} items take over 5 s"));
             }
             status => {
-                let how = trouble(status.copied().unwrap_or(1));
-                wrong.push(format!("{size} items: {how}"));
-                row.push(how);
+                wrong.push(format!("{size} items: exit {}", status_of(status.copied().unwrap_or(1) as u32)));
+                row.push(String::from("crashed"));
             }
         }
     }
@@ -134,7 +105,7 @@ fn judge_case(case: &str, time: &str, memory: &str, runs: &[&str]) -> bool {
     !wrong.is_empty()
 }
 
-fn judge_extremes(output: &str) -> bool {
+pub fn judge_extremes(output: &str) -> bool {
     let mut parts = output.split(PART);
     let built = parts.next().unwrap_or("");
     if !lines_of(built).is_empty() {
@@ -168,6 +139,9 @@ fn judge_extremes(output: &str) -> bool {
             cases += 1;
             troubles += judge_case(case, time, memory, &runs) as usize;
         }
+    }
+    if cases > 0 {
+        println!("takes KB: how far the committed memory rose during the work, without its input. keeps KB: what the last rounds left behind");
     }
     if !ended || cases == 0 {
         println!("the program didn't list its cases, or the check was stopped");

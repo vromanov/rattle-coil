@@ -1,15 +1,22 @@
-//! `coil run`: builds the program of a crate as `coil exe` does, runs it with a cap on its memory, and prints what it
-//! printed. Building checks no proof. Nothing here is promised.
+//! `coil run` and `coil extremes`: they build the program of a crate as `coil exe` does, and run it with a cap on its
+//! memory. `run` prints what it printed, and `extremes` judges how its cases grow. Building checks no proof. Nothing here
+//! is promised.
 
 use crate::exe;
 use crate::sandbox::{self, Start};
 use crate::store;
 use crate::tool::files;
+use crate::tool::outcome::{self, PART};
 use crate::trial;
 use crate::win::{Api, close};
 
 /// The memory that a program that is run has at most.
 const MEMORY_BYTES: u64 = 3 << 30;
+/// The items of each case of `extremes`, and the time that one of them has.
+const SIZES: [&str; 4] = ["1000", "10000", "100000", "1000000"];
+const CASE_MILLIS: u32 = 5000;
+/// The status of a case that took longer, as `judge_extremes` reads it.
+pub const TOOK_TOO_LONG: u32 = 124;
 
 /// The name of what ended a program, in brackets, or nothing: the codes of Windows for an end that wasn't the program's.
 fn reason_of(code: u32) -> &'static str {
@@ -19,7 +26,7 @@ fn reason_of(code: u32) -> &'static str {
         0xC000_0094 => " (division by zero)",
         0xC000_00FD => " (stack overflow)",
         0xC000_0409 => " (abort)",
-        0x8000_0003 => " (breakpoint)",
+        0x8000_0003 => " (trap: an abort, such as a full stack)",
         _ => "",
     }
 }
@@ -41,25 +48,70 @@ pub fn run(target: &str, words: &[String]) -> Result<bool, String> {
     done
 }
 
-fn built_and_run(api: &Api, folder: &str, target: &str, words: &[String]) -> Result<bool, String> {
+/// The program of the crate, built into the folder, or `None` if the compiler refused it.
+fn built(folder: &str, target: &str) -> Result<Option<String>, String> {
     let program = format!("{folder}/program.exe");
-    if !exe::compiled(target, &program, &[String::from("--quiet")])? {
-        return Ok(false);
-    }
+    let made = exe::compiled(target, &program, &[String::from("--quiet")])?;
+    Ok(made.then_some(program))
+}
+
+/// Runs the program in the folder that `coil` was called from, and gives how it ended, or `None` if it took longer than
+/// `millis`, and what it printed.
+fn ran(api: &Api, folder: &str, program: &str, words: &[String], millis: u32) -> Result<(Option<u32>, Vec<u8>), String> {
     let log = format!("{folder}/output");
-    // The program's folder is the one that `coil` was called from. A drive's root needs its `/`.
+    // A drive's root needs its `/`.
     let here = format!("{}/", trial::as_windows(&files::full(".")));
-    let job = sandbox::capped_job(api, MEMORY_BYTES)?;
     // The first word of a command line is the program's own name.
-    let line: Vec<String> = std::iter::once(program.clone()).chain(words.iter().cloned()).collect();
-    let start = Start { program: &program, words: &line, folder: &here, log: &log, environment: None, job };
-    let code = sandbox::run_with(api, &start);
+    let line: Vec<String> = std::iter::once(String::from(program)).chain(words.iter().cloned()).collect();
+    let job = sandbox::capped_job(api, MEMORY_BYTES)?;
+    let start = Start { program, words: &line, folder: &here, log: &log, environment: None, job };
+    let code = sandbox::run_within(api, &start, millis);
     close(api, job);
-    let code = code?;
-    let output = store::read(&log)?;
+    Ok((code?, store::read(&log)?))
+}
+
+fn built_and_run(api: &Api, folder: &str, target: &str, words: &[String]) -> Result<bool, String> {
+    let Some(program) = built(folder, target)? else {
+        return Ok(false);
+    };
+    let (code, output) = ran(api, folder, &program, words, u32::MAX)?;
+    let code = code.ok_or_else(|| String::from("the program's end wasn't seen"))?;
     std::io::Write::write_all(&mut std::io::stdout(), &output).map_err(|error| format!("the output can't be printed: {error}"))?;
     if code != 0 {
         println!("the program ended with {}", status_of(code));
     }
     Ok(code == 0)
+}
+
+/// The text that `judge_extremes` reads: each case of the program with how each of its sizes ended.
+fn cases(api: &Api, folder: &str, program: &str) -> Result<String, String> {
+    let (code, listed) = ran(api, folder, program, &[], CASE_MILLIS)?;
+    let mut text = String::new();
+    for case in String::from_utf8_lossy(&listed).lines().filter(|line| !line.trim().is_empty()) {
+        text.push_str(&format!("{PART}case {}\n", case.trim()));
+        let name = String::from(case.split_whitespace().next().unwrap_or(""));
+        for size in SIZES {
+            let words = [name.clone(), String::from(size)];
+            let (code, printed) = ran(api, folder, program, &words, CASE_MILLIS)?;
+            let status = code.unwrap_or(TOOK_TOO_LONG);
+            let found: Vec<String> = String::from_utf8_lossy(&printed).split_whitespace().map(String::from).collect();
+            text.push_str(&format!("{PART}ran {status} {}\n", found.join(" ")));
+            if status != 0 {
+                break;
+            }
+        }
+    }
+    text.push_str(&format!("{PART}end {}\n", code.unwrap_or(TOOK_TOO_LONG)));
+    Ok(text)
+}
+
+/// `coil extremes`: each case of the crate's program on 1,000 to 1,000,000 items, each in a process of its own, with 3 GB
+/// and 5 seconds, and the stack that the program has when its users run it. The answer is whether each case is as it says.
+pub fn extremes(target: &str) -> Result<bool, String> {
+    let folder = format!("{}/run/{}", trial::home(), std::process::id());
+    std::fs::create_dir_all(&folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+    let api = Api::open()?;
+    let text = built(&folder, target).and_then(|program| program.map(|program| cases(&api, &folder, &program)).transpose());
+    let _ = store::remove(&api, &folder);
+    Ok(text?.is_some_and(|text| outcome::judge_extremes(&text)))
 }

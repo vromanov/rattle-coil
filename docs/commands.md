@@ -22,6 +22,7 @@ coil docs [NAME...]                             # the documents about the langua
 coil needless FOLDER [--lemmas] [--write FOLDER] # hand proofs and lemmas that Rattle does not need
 coil find FOLDER [GOAL...]                      # a library lemma or a ready set that closes an open goal
 coil run CRATE[:NAME] [WORD...]                 # builds the program as `exe` does, which checks no proof, and runs it with 3 GB
+coil extremes CRATE[:NAME]                      # its cases on 1,000 to 1,000,000 items: crashes and growth of time and memory
 coil lazy FOLDER [FUNCTION...] [--full]         # whether a contract lets a lazy answer pass
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
 coil build FOLDER [--full] [--again]            # the verdict of a library or a program, as `check build` says it
