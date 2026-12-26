@@ -274,10 +274,10 @@ fn broken(run: &Run, name: &str, bugs: &[Bug], inputs: &[String]) -> Result<Vec<
 /// The bugs of the library in this folder, or those that are named.
 #[unconfined]
 pub fn bugs(folder: &str, asked: &[String], full: bool) -> Result<bool, String> {
-    let all = listed(folder)?;
+    let mut opened = trial::open(folder, "bugs")?;
+    let all = listed(&opened.folder)?;
     let total = all.len();
     let bugs = chosen(all, asked)?;
-    let mut opened = trial::open(folder, "bugs")?;
     let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
     let Some(step) = step else {
         return Err(String::from("the plan has no step of a trial"));

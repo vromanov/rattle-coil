@@ -7,7 +7,7 @@ use crate::project::{self, Places};
 use crate::sandbox::Sandbox;
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
-use crate::win::{Api, close, list, lock, program_path, stat};
+use crate::win::{Api, close, full_path, list, lock, program_path, stat};
 use keep::Read;
 use plan::{Kind, Step, Tools};
 use std::collections::BTreeSet;
@@ -57,7 +57,20 @@ pub fn parent(path: &str) -> &str {
 
 #[unconfined]
 fn variable(name: &str) -> Option<String> {
-    std::env::var(name).ok().map(|value| value.replace('\\', "/")).filter(|value| !value.is_empty())
+    std::env::var(name).ok().map(|value| as_windows(&value)).filter(|value| !value.is_empty())
+}
+
+/// The path with `/` between its parts, and `C:/x` for the `/c/x` that Git Bash writes.
+#[unconfined]
+fn as_windows(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    let mut letters = path.chars();
+    match (letters.next(), letters.next(), letters.next()) {
+        (Some('/'), Some(drive), Some('/')) if drive.is_ascii_alphabetic() => {
+            format!("{}:{}", drive.to_ascii_uppercase(), &path[2..])
+        }
+        _ => path,
+    }
 }
 
 /// One run of `coil`.
@@ -498,14 +511,15 @@ pub struct Opened {
     pub names: Vec<String>,
     /// The library's name, which is its folder's.
     pub name: String,
+    /// Its folder, as a full path.
+    pub folder: String,
 }
 
 /// Opens the state for the library in this folder. The libraries that it depends on as `//crates/NAME` stand beside it.
 #[unconfined]
 pub fn open(folder: &str, command: &str) -> Result<Opened, String> {
     let api = Api::open()?;
-    let folder = std::path::absolute(folder).map_err(|error| format!("{folder}: {error}"))?;
-    let folder = folder.to_string_lossy().replace('\\', "/");
+    let folder = as_windows(&full_path(&api, &as_windows(folder))?);
     let folder = folder.trim_end_matches('/');
     let Some((project_folder, name)) = folder.rsplit_once('/') else {
         return Err(format!("{folder} is no folder of a library"));
@@ -513,7 +527,7 @@ pub fn open(folder: &str, command: &str) -> Result<Opened, String> {
     let toolchain_folder = match variable("COIL_TOOLCHAIN") {
         Some(folder) => folder,
         None => {
-            let exe = program_path(&api)?.replace('\\', "/");
+            let exe = as_windows(&program_path(&api)?);
             format!("{}/toolchain", parent(parent(&exe)))
         }
     };
@@ -554,7 +568,7 @@ pub fn open(folder: &str, command: &str) -> Result<Opened, String> {
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let run = Run { store: kept_files, clock, sandbox: None, state: state.clone(), program, ran: 0, needs_cache: false };
-    Ok(Opened { api, held, run, tools, planned, names, name: String::from(name) })
+    Ok(Opened { api, held, run, tools, planned, names, name: String::from(name), folder: String::from(folder) })
 }
 
 impl Opened {

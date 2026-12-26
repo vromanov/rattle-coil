@@ -169,6 +169,13 @@ pub fn libraries(folders: &[String], prefix: &str, tools: &Toolchain, places: &P
     while next < known.len() {
         let rule = rules::rule(&format!("{}/BUILD.bazel", places.real(&known[next])))?;
         for folder in dependencies(&rule, tools)? {
+            if let Some(other) = folder.strip_prefix("crates/") {
+                let real = places.real(&folder);
+                if !std::path::Path::new(&format!("{real}/BUILD.bazel")).is_file() {
+                    let name = known[next].strip_prefix("crates/").unwrap_or(&known[next]);
+                    return Err(format!("{name} depends on //crates/{other}, and there is no crate {real}"));
+                }
+            }
             if !known.contains(&folder) {
                 known.push(folder);
             }

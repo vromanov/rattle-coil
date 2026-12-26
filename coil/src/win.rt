@@ -84,6 +84,16 @@ pub fn delete_folder(api: &Api, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The full path, as Windows makes it of a relative one, of `.` and `..`, and of one with a drive. The port's
+/// standard library takes `C:/x` for a relative path.
+#[unconfined]
+pub fn full_path(api: &Api, path: &str) -> Result<String, String> {
+    let from = path_units(path);
+    let mut units: Vec<u16> = vec![0; 32_768];
+    let length = call(api.kernel.get("GetFullPathNameW"), &[from.as_ptr() as usize, units.len(), units.as_mut_ptr() as usize, 0]) as u32;
+    if length == 0 { Err(failed(&format!("the full path of {path}"))) } else { Ok(text(&units)) }
+}
+
 /// Where the program that runs is.
 #[unconfined]
 pub fn program_path(api: &Api) -> Result<String, String> {
