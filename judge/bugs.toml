@@ -288,11 +288,11 @@ new = "Answer::Missing }"
 file = "src/source.rt"
 
 [[bug]]
-name = "lazy_counts_are_lost"
-meaning = "the lazy answer beside `Steps` doesn't give them"
-old = "append(&mut out, b\", Steps::none())\");"
-new = "append(&mut out, b\")\");"
+name = "lazy_part_is_lost"
+meaning = "the lazy answer of a tuple leaves a part out"
 file = "src/source.rt"
+old = "            append(&mut out, &codes[i]);"
+new = ""
 
 [[bug]]
 name = "forwarded_steps_need_no_bound"
