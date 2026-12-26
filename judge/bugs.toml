@@ -902,3 +902,80 @@ meaning = "the number of bugs that no promise is named for is too low"
 file = "src/report.rt"
 old = "            Verdict::Invariant(_) | Verdict::OtherCode => {"
 new = "            Verdict::OtherCode => {"
+
+[[bug]]
+name = "functions_bugs_share_a_run"
+meaning = "two bugs of one function go into one run"
+file = "src/group.rt"
+old = "            Some(function) => runs.push(2 * earlier(owners, i, function)),"
+new = "            Some(function) => runs.push(function - function),"
+
+[[bug]]
+name = "lone_bug_joins_the_first_run"
+meaning = "a bug that can't share a run joins the first one"
+file = "src/group.rt"
+old = "            None => runs.push(2 * i + 1),"
+new = "            None => runs.push(0),"
+
+[[bug]]
+name = "place_past_the_end"
+meaning = "an error below a function counts as its own"
+file = "src/group.rt"
+old = "        if begun <= span.first && span.first <= line && line <= span.last && same(&span.file, file) {"
+new = "        if begun <= span.first && span.first <= line && same(&span.file, file) {"
+
+[[bug]]
+name = "place_in_any_file"
+meaning = "an error in another file counts as the function's own"
+file = "src/group.rt"
+old = "line <= span.last && same(&span.file, file) {"
+new = "line <= span.last {"
+
+[[bug]]
+name = "shorter_name_wins"
+meaning = "a proof goes to the function whose name is the start of another's"
+file = "src/group.rt"
+old = "        if longest <= prefixes[i].len() && begins(name, &prefixes[i]) {"
+new = "        if begins(name, &prefixes[i]) && found.is_none() {"
+
+[[bug]]
+name = "io_counts_as_placed"
+meaning = "a shared run says that a bug does IO, though a caller of another one may"
+file = "src/group.rt"
+old = "    let is_placed = is_named && !does_io && is_about;"
+new = "    let is_placed = is_named && is_about;"
+
+[[bug]]
+name = "compile_error_is_placed"
+meaning = "a bug that doesn't compile is not noticed"
+file = "src/group.rt"
+old = "    let is_placed = is_named && !does_io && is_about;"
+new = "    let is_placed = is_named && !does_io;"
+
+[[bug]]
+name = "strangers_go_unnoticed"
+meaning = "an error in a function that the run has no bug in is let pass"
+file = "src/group.rt"
+old = "            if !is_member(members, function) {\n                return true;"
+new = "            if !is_member(members, function) {\n                return false;"
+
+[[bug]]
+name = "every_error_is_mine"
+meaning = "each bug of a run gets the errors of all"
+file = "src/group.rt"
+old = "        if is_of(one, spans, function) {"
+new = "        if function == function {"
+
+[[bug]]
+name = "broken_is_said"
+meaning = "a shared run calls a bug broken"
+file = "src/group.rt"
+old = "    matches!(verdict, Verdict::Goal(_) | Verdict::Invariant(_) | Verdict::OtherCode)"
+new = "    matches!(verdict, Verdict::Goal(_) | Verdict::Invariant(_) | Verdict::OtherCode | Verdict::Broken(_))"
+
+[[bug]]
+name = "run_copies_the_line"
+meaning = "a kept line of an error is kept twice"
+file = "src/group.rt"
+old = "                own.push(line);\n                j += 1;"
+new = "                own.push(line);\n                own.push(Vec::new());\n                j += 1;"
