@@ -7,7 +7,7 @@
 //! A function that calls it adds them to its own. `Steps` has no `Drop`, so code that loses them doesn't compile.
 //!
 //! Nothing here forces a loop to call `one`. With `ensures fast { result.1 ≤ .. }` a loop that never counts is proved too,
-//! so each loop starts with `steps.one()`, and `check promises` looks for it.
+//! so each loop starts with `steps.one()`, and `coil promises` looks for it.
 
 ghost { from Rattle.core.specs.Threads.Algebra.Halves use count as counted };
 

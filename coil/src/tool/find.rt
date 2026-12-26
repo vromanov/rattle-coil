@@ -1,6 +1,6 @@
 //! `find`: which lemma closes a goal that `trial` leaves open. It puts the public lemmas of this crate, of the crates below
 //! it and of the libraries into the default tactic, a few at a time, the most likely first. Each try is a copy of the crate
-//! that differs in `proofs/Lib.antt` alone, so no Bazel runs for it. `judge` says which lemmas are the most likely, and
+//! that differs in `proofs/Lib.antt` alone. `judge` says which lemmas are the most likely, and
 //! the search of `needless` finds the one that a set of them needs. This module reads and prints.
 //!
 //! `plan` copies the crate. Inside the sandbox, `probe` is called again and again, as for `needless`: it goes through the

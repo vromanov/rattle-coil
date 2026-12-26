@@ -1,6 +1,6 @@
 //! Which bugs and lazy answers a run has answered, and what is said about the others and about what can't be run.
 //!
-//! What starts the programs, `scripts/check` or another driver, prints each answer as soon as it has it, between a line
+//! What starts the programs prints each answer as soon as it has it, between a line
 //! `=== name` and a line `=== end name`. If the limit of time stopped the run, it adds a line `=== time N`, with the
 //! limit in seconds. So a run that was stopped still says what it answered.
 
