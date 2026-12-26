@@ -97,6 +97,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
   `examples PATTERN` prints a path and a line, and `show` takes that path as it is printed: `show rattle/tests/programs/allowing/proofs/Lib.antt:1-60`.
 - The tool is written in Rattle too: `tool/judge` decides and is proved, `tool/check` reads and prints, and `scripts/check` starts
   the programs. After a change in `tool/`, the next call proves and builds it first, in about 30 s.
+  A change there or in `scripts/check` makes all kept answers count for nothing. After one of `scripts/check` run `sh tool/tests/kept_answers.sh FOLDER`, 40 s.
 - One compiler does everything: `lab/src/rattle/build/rattle`, built here from the sources of the port `qubitpage/rattle-windows`, commit `31a6c67`. `scripts/check`
   proves with it. `rattle/build.sh` in `../diskmap` makes a Windows `.exe` with the same file, `port-main/kit/rattle`.
   What proves in it is Anthropic's, without a changed line: AnTT, the logic, `compiler/proving` and the Bazel rules. The port changed how code is made.

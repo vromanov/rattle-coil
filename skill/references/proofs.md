@@ -63,6 +63,7 @@ lemma of `buffer` the crate `words` is proved, and without it two goals stay ope
 After a change of a promise, an invariant or a lemma, a goal can close without its old proof. **Run `check needless CRATE --lemmas`** before you
 commit a library: it takes out all hand proofs of goals on a copy, and names those whose goal doesn't come back, the lemmas that nothing uses,
 and the fewest lemmas for the rule set. `--write FOLDER` puts the slim proofs there. It takes no lemma out of a file, and `build` gives the verdict.
+A theorem that is a promise in itself, such as `readable` in `draw` (each text has a contrast of 4.5), is called unused too: keep it, and say above it what it promises.
 A rule set has a price, since each goal tries its lemmas. Two libraries of the disk map, tried on 2026-12-26: in `words` 8 lemmas took 150 of 363 lines away,
 and 12 of 15 bugs were refused by a promise, before 3. In `layout` 4 lemmas took 86 lines away, no more bugs were refused by a promise, and a trial took
 9.0 s, before 2.8 s. So the rule set is right for `words` and wrong for `layout`.
