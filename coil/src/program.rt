@@ -50,7 +50,9 @@ fn built_and_run(api: &Api, folder: &str, target: &str, words: &[String]) -> Res
     // The program's folder is the one that `coil` was called from. A drive's root needs its `/`.
     let here = format!("{}/", trial::as_windows(&files::full(".")));
     let job = sandbox::capped_job(api, MEMORY_BYTES)?;
-    let start = Start { program: &program, words, folder: &here, log: &log, environment: None, job };
+    // The first word of a command line is the program's own name.
+    let line: Vec<String> = std::iter::once(program.clone()).chain(words.iter().cloned()).collect();
+    let start = Start { program: &program, words: &line, folder: &here, log: &log, environment: None, job };
     let code = sandbox::run_with(api, &start);
     close(api, job);
     let code = code?;
