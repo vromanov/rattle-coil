@@ -1,5 +1,5 @@
 //! Writes the steps down, as Bazel's rules of Rattle do. Nothing here is promised but what a caller needs: that the
-//! steps are right is checked by `check` afterwards, and that they are Bazel's by comparing them with `bazel aquery`.
+//! steps are right is checked by a build afterwards, and that they are Bazel's by comparing them with `bazel aquery`.
 
 use crate::{Kind, Library, Step, Tools};
 

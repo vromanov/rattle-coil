@@ -1,6 +1,6 @@
 ---
 name: rattle
-description: "'напиши на раттл', Rattle, AnTT, .rt files, обещания, контракты, доказательства: write, prove, break and measure Rattle code here."
+description: "Write, prove, break and measure Rattle code with coil: .rt and .antt files, promises, contracts, proofs, planted bugs, a new Rattle program."
 ---
 
 # Rattle
@@ -10,7 +10,7 @@ A proof covers every input, and it covers only what the promise says.
 
 ## Commands
 
-One tool checks and builds, on Windows alone: `coil`. WSL and Bazel aren't used.
+One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://github.com/vromanov/rattle-coil). It has to be on `PATH`: see [Get started](https://github.com/vromanov/rattle-coil#get-started).
 
 | Command | Shows | Time |
 |---|---|---|
@@ -21,15 +21,28 @@ One tool checks and builds, on Windows alone: `coil`. WSL and Bazel aren't used.
 | `coil all FOLDER...` | `build` and `bugs` of each crate in the folders: only what changed and what rests on it is checked. One summary, and what failed is printed whole | 2 s if all is known |
 | `coil exe CRATE FILE.exe` | the program, for Windows, or for Linux with `--target x86_64-linux`. This checks no proof | 1 to 20 s |
 
-These commands are being moved into `coil`, and until then nothing replaces them. Don't run `scripts/check`, which needs WSL:
+Before you write, and to find what is there already:
 
-| Command | Shows | Until it is there |
-|---|---|---|
-| `new CRATE` | makes a new crate that passes, with the library `steps` beside it | copy `coil/src/tool/template/new` and `coil/src/tool/template/steps` of Coil's repository, and put the crate's name in place of the template's |
-| `docs`, `look`, `examples`, `show` | the authors' guide, library promises and lemmas, how their tests write something | read and `rg` the authors' sources: `skills/rattle/`, `rattle/docs/`, `rattle/library/`, `rattle/tests/` of the port's checkout, here `native/port` |
-| `promises CRATE`, `lazy CRATE` | functions without a promise that all code keeps. Whether a lazy answer passes | read each contract with the list in promises.md, and write lazy answers into `bugs.toml` |
-| `find CRATE`, `needless CRATE` | which lemma closes an open goal. Which proofs by hand Rattle doesn't need | put the lemma into the rule set, or take the proof out, and run `trial` |
-| `extremes CRATE`, `run CRATE` | a program on its worst inputs, its output | make it with `coil exe` and run it |
+| Command | Shows |
+|---|---|
+| `coil new CRATE` | makes a new crate that passes, with the library `steps` beside it |
+| `coil docs [NAME...]` | the authors' documents. Read `coil docs rattle` once before you write code, and `errors` for a message |
+| `coil look WORD...` | what a function promises, and lemmas with the word: in the authors' library, in the crates here and in those of `crates.paths` |
+| `coil examples PATTERN...` | how the authors' own tests and proofs write something: the lines that a regular expression finds |
+| `coil show FILE:FROM-TO...` | lines of a file that `look`, `examples` or a document named, with the path as it was printed |
+
+To write no needless proof, and to find a weak promise:
+
+| Command | Shows |
+|---|---|
+| `coil find CRATE [GOAL...]` | a lemma of the library, or a ready set of lemmas, that closes an open goal. Run it before you prove by hand |
+| `coil needless CRATE [--lemmas]` | which proofs by hand, or which lemmas of the rule set, Rattle doesn't need. `--write FOLDER` writes the files without those proofs there |
+| `coil promises CRATE` | which functions lack a promise that all code keeps |
+| `coil lazy CRATE [FUNCTION...]` | whether a contract lets a lazy answer pass |
+| `coil run CRATE [WORD...]` | makes the program and runs it with these words. This checks no proof |
+| `coil extremes CRATE` | runs the program's cases on 1,000 to 1,000,000 items: crashes, and time or memory that grows too fast |
+
+`find`, `needless`, `lazy` and `bugs` try copies. They never change the crate.
 
 `CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`.
 A crate can use the one beside it as `deps = ["//crates/NAME"]`. For one that lies in another folder, the folder that holds the
@@ -75,7 +88,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 7. Run `needless`: a hand proof that Rattle doesn't need hides what the promise forbids. Take out what it names, a lemma also from the `use` lines.
    Then `needless --lemmas`. Take its rule set only if a trial gets less than twice as slow, or if `bugs` refuses more bugs by a promise. Run `build` again.
    Commit the code, `specs/`, `proofs/` and `bugs.toml` together.
-8. If this skill lacked something or was wrong, fix it now, with what you ran as the evidence. A subagent changes nothing here and reports it.
+8. If this skill lacked something or was wrong, say so, with what you ran as the evidence.
 
 ## Say it honestly
 
@@ -95,11 +108,11 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 
 - What a trial and `bugs` say rests on AnTT's cache, its weakest part. Only `build` checks from scratch.
 - Never search from `/` or `C:/`: `find /` in Git Bash walks the whole disk for minutes.
-- `coil` with no words says where its home and its toolchain are. Nothing else writes there. Never run `coil prepare` on a toolchain that others use.
+- `coil` with no words says where its home and its toolchain are. Only `coil` writes there.
 - One compiler does everything, the one in the toolchain. It is built from the sources of the port `qubitpage/rattle-windows`, commit `31a6c67`, with the changes in the
   repository `rattle-windows`. What proves in it is Anthropic's: AnTT, the logic and `compiler/proving`. The port changed how code is made.
 - A `.rt` that is built without its proofs checks nothing at run time, not even an index. If a part gets no proofs, start it with
   `#![dialect(Rust)]`, which checks each index and each sum while it runs. `#[unconfined]` means "may read files, print, start programs or end the process": only a proof reads
   that mark, so it says nothing in a program without proofs.
-- No theorem covers the `.exe`, though it comes from the proved source: see `docs/proof-and-exe.md` of the repository `rattle-coil`.
+- No theorem covers the `.exe`, though it comes from the proved source: see [from a proof to an .exe](https://github.com/vromanov/rattle-coil/blob/main/docs/proof-and-exe.md).
 - Run the compiler only through `coil`, which keeps it in a sandbox. Nobody has reviewed all of the port's sources.

@@ -1,4 +1,4 @@
-# Deliberate bugs that the promises have to refuse. `check bugs` runs them.
+# Deliberate bugs that the promises have to refuse. `coil bugs` runs them.
 
 [[bug]]
 name = "lazy_words"

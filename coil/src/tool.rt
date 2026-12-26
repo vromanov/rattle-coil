@@ -1,4 +1,4 @@
-//! The commands of the tool that reads a crate's text and judges outputs: what `check` has beside trial, build and bugs.
+//! The commands of the tool that reads a crate's text and judges outputs: all that `coil` has beside trial, build and bugs.
 
 pub mod audit;
 pub mod calls;

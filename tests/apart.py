@@ -87,9 +87,27 @@ def refuses(name: str, folder: pathlib.Path, *parts: str) -> None:
     check(name, code == 2 and all(part in said for part in parts), f"{code} {said[-400:]}")
 
 
+def homes() -> None:
+    """Where all that `coil` writes lies, without `COIL_HOME`."""
+    copy = scratch / "installed" / "coil.exe"
+    copy.parent.mkdir(parents=True)
+    shutil.copyfile(coil, copy)
+    bare = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
+    bare["LOCALAPPDATA"] = str(scratch / "local")
+
+    def home() -> str:
+        said = subprocess.run([str(copy)], env=bare, capture_output=True, encoding="utf-8")
+        return (said.stdout + said.stderr).split("home: ", 1)[1].split(",", 1)[0]
+
+    check("with no toolchain beside it, the home is in LOCALAPPDATA", home() == (scratch / "local" / "coil").as_posix(), home())
+    (copy.parent / "toolchains").mkdir()
+    check("with a toolchain beside it, the home is its folder", home() == copy.parent.as_posix(), home())
+
+
 def main() -> int:
     scratch.mkdir(parents=True)
     try:
+        homes()
         one = apart("one")
         passes("a trial finds the crate below in another folder", "trial", str(one / "app" / "top"))
         answer("its build", one / "app", known=False)
@@ -105,6 +123,14 @@ def main() -> int:
         passes("`exe` of a program over both folders", "exe", str(one / "app" / "say"), str(scratch / "say.exe"))
         said = subprocess.run([str(scratch / "say.exe")], capture_output=True, encoding="utf-8").stdout
         check("the program answers", said.strip() == "2", repr(said))
+        deep = scratch / "two" / "deep" / "say.exe"
+        passes("`exe` makes the folders of its file", "exe", str(one / "app" / "say"), str(deep))
+        check("and the file is there", deep.is_file())
+        (scratch / "a-file").write_bytes(b"x")
+        under = scratch / "a-file" / "say.exe"
+        code, said = run("exe", str(one / "app" / "say"), str(under))
+        check("`exe` below a file is refused", code == 2 and "can't be made" in said, f"{code} {said[-400:]}")
+        check("and the file is as it was", (scratch / "a-file").read_bytes() == b"x")
 
         twice = apart("twice")
         add_line(twice / "app" / "crates.paths", "../base/../base")

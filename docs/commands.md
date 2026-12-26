@@ -166,8 +166,8 @@ an error that names both. A crate found elsewhere looks for its own from there.
 ## Where `coil` writes
 
 All of it lies in its **home folder**: the toolchain, the proofs that all projects share, and a **state** for each
-project folder with its outputs. The home is the variable `COIL_HOME`. Set it: without it `coil` uses a fixed folder
-on drive `D:`.
+project folder with its outputs. The home is the folder that `COIL_HOME` names, else the folder of `coil.exe` if a
+toolchain lies there, else `%LOCALAPPDATA%\coil`.
 
 | Variable | Meaning |
 |---|---|

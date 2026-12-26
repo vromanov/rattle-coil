@@ -1,7 +1,7 @@
 # Answering open goals
 
 `coil docs rattle` has the syntax, the block of imports and the naming of goals. `docs errors` explains messages.
-This page has only what cost time here.
+This page has only what cost time in practice.
 
 ## Contents
 
@@ -51,7 +51,7 @@ Measured in `words` of rattle-base: of 16 goals answered by hand, Rattle alone c
 proofs shrink from 363 lines to 213.
 **Begin with the authors' own sets.** `docs rattle`, "Answering goals", has a table: which set for which code. `with_elements` and `with_lists` (`Rattle.core.specs.Lemmas.Auto`)
 for slices, lists and `==`, `at_bound` (`Rattle.core.specs.Lemmas.Unsafe.Elements`) for an index inside of a slice, `with_powers` for `1 << k`, `digit_laws` and `bit_laws` (`native.Bits`),
-`with_iterators`, `with_maps`, `lanes` for SIMD, `signed`. It is easy to overlook: 51 files named `at_bound` by hand. With the first three in the
+`with_iterators`, `with_maps`, `lanes` for SIMD, `signed`. It is easy to overlook them and to name `at_bound` by hand. With the first three in the
 set, 19 of 72 hand proofs in six libraries became needless, in `tree` 11 of 14, in `button` and `list` none. What they cost a trial isn't measured yet, so measure it.
 **Before the proofs, the design.** `docs large` is one page: settle the promise, run and time the code before you prove it, write the plain version first, put the mathematics into
 lemmas that cite no goal, and keep guesses out of the proof by a check of their result. It calls proofs redone after a change of design the largest avoidable cost.

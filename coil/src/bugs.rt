@@ -1,7 +1,7 @@
 //! `coil bugs`: puts each bug of `bugs.toml` into a copy of the library and runs its trial, several at once. The healthy
 //! library is checked first, and its libraries below are not built again. A bug is put into the copy that the stage of
 //! its worker holds, so neither the project nor the state of the healthy library changes. What each says is judged by
-//! `judge`, as `check bugs` does it, and printed as that tool prints it. Nothing here is promised.
+//! `judge`. Nothing here is promised.
 
 use crate::variants::{self, Printed, Variant};
 use crate::answers::{Answer, Question};
@@ -36,7 +36,7 @@ fn finished(mut fields: [Option<String>; 5]) -> Result<Bug, String> {
     })
 }
 
-/// The bugs of the folder's `bugs.toml`, read and refused as `check` does it.
+/// The bugs of the folder's `bugs.toml`, read and checked.
 fn listed(folder: &str) -> Result<Vec<Bug>, String> {
     let listed = format!("{folder}/bugs.toml");
     let text = std::fs::read_to_string(&listed).map_err(|_| {
@@ -106,7 +106,7 @@ fn goal_of(output: &str, line: usize) -> Option<&str> {
     Some(goal.split_once(',').map_or(goal, |(name, _)| name))
 }
 
-/// Prints a line for each bug, as `check bugs` does. The answer is whether each of them is refused.
+/// Prints a line for each bug. The answer is whether each of them is refused.
 fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut Answer) -> bool {
     let width = bugs.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();

@@ -1,5 +1,6 @@
 //! The folder of a crate: its name, what it depends on, where that lies, and its copy in a workspace.
 
+use crate::win::{Api, full_path};
 use crate::tool::files::{plain, copy, fail, first_word, folder_of, is_dir, is_file, make_dir, name_of, read, remove, sorted, write};
 use judge::paths::{self, Place};
 use judge::reuse;
@@ -107,11 +108,14 @@ pub fn place(workspace: &str, source: &str, package: &str) {
     }
 }
 
-/// The path without links and `..`.
+/// The path without `..`, as Windows writes it out: `std::fs::canonicalize` fails on Windows in a program of this
+/// compiler. A link stays a link.
 fn real(path: &str) -> String {
-    match std::fs::canonicalize(path) {
-        Ok(real) => plain(&real.to_string_lossy()),
-        Err(error) => fail(&format!("can't follow {path}: {error}")),
+    let full = Api::open().and_then(|api| full_path(&api, &path.replace('/', "\\"))).map(|full| plain(&full));
+    match full {
+        Ok(full) if is_dir(&full) => full,
+        Ok(full) => fail(&format!("can't follow {path}: there is no folder {full}")),
+        Err(problem) => fail(&format!("can't follow {path}: {problem}")),
     }
 }
 

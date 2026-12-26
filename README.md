@@ -63,11 +63,8 @@ lower case don't matter. If they match, choose **More info**, then **Run anyway*
 
 ### Tell it where to work
 
-Put the folder of `coil.exe` on your `PATH`, and name a folder for all that `coil` writes, in PowerShell:
-
-```
-$env:COIL_HOME = "$env:LOCALAPPDATA\coil"
-```
+Put the folder of `coil.exe` on your `PATH`. All that `coil` writes lies in its home: the folder of `coil.exe` if a
+toolchain lies there, else `%LOCALAPPDATA%\coil`. The variable `COIL_HOME` names another one.
 
 `coil` takes the toolchain that `COIL_TOOLCHAIN` names. Without it, it takes the one that `coil prepare` last took
 into use, or else the folder `toolchain` in the home. `coil` without words prints the home and the toolchain.
@@ -107,6 +104,7 @@ takes about 9 minutes and 14 GB of memory.
 | see each command, its options and what it writes | [the commands](docs/commands.md) |
 | decide what to promise | [promises](skill/references/promises.md), [practices](skill/references/practices.md) |
 | close a goal that stays open | [proofs](skill/references/proofs.md) |
+| let a coding agent write Rattle | copy the folder [`skill/`](skill/SKILL.md) to `~/.claude/skills/rattle` |
 | understand a word | [glossary](docs/glossary.md) |
 
 A trial is quick and rests on earlier runs. A build is the proof. An answer of a build that passed is kept: the same

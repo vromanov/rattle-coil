@@ -53,12 +53,12 @@ What `promises` doesn't see:
 - `Steps` that are kept in a struct's field. A function that returns the struct isn't seen as handing them on.
 - Whether a bound says much. `ensures fast { result.1 ≤ 2 ^ 64 }` is true and useless: a person reads the bound.
 
-The last column says who refuses code that breaks the rule. "Tried" means that a deliberate bug was refused here.
+The last column says who refuses code that breaks the rule. "Tried" means that a deliberate bug was refused in a test of it.
 
 | Who | Means |
 |---|---|
 | Rattle, tried | a proof fails. Examples are in `crates/patterns` of [rattle-base](https://github.com/vromanov/rattle-base) |
-| Rattle | it can be stated and proved, and nobody has tried it here |
+| Rattle | it can be stated and proved, and nobody has tried it yet |
 | audit | `coil promises` |
 | test, measure | no proof covers it |
 
@@ -77,7 +77,7 @@ A pure function reads its arguments and returns a result. It changes nothing, an
 **The hole:** Rattle accepts a function that changes a global counter or a `Cell`, even with `no_effects`. So run the audit.
 The audit reads one crate's text. It misses a type from another crate that hides a `Cell`.
 
-**The price**, for one change, measured here:
+**The price**, for one change, measured on one desktop computer:
 
 | How | Rust | Rattle |
 |---|---|---|
@@ -144,7 +144,7 @@ A bound in steps also hides the cost of one step: memory that is far apart, smal
 | No recursion over data. What waits stands in an array of fixed size | `waiting[top] = ...`: Rattle refuses it until `top < 64` is proved | Rattle, tried |
 | A recursion that has to stay has a proved depth | `ensures depth { ... }`. Nothing proves that the stack is enough | audit, Rattle for the depth |
 
-**It happened here.** The layout was proved: no gap, no overlap, it ends. Then 9,999 empty files and one of 1 byte crashed it with
+**An example.** The layout was proved: no gap, no overlap, it ends. Then 9,999 empty files and one of 1 byte crashed it with
 "overflowed its stack". The group weighed 1, `1 / 2` is 0, so each cut split off one file and the recursion got 10,000 deep.
 No promise spoke about the depth, so no proof failed. The same walk as a loop with an array of 64 places is refused at once:
 `goal in_bounds-waiting : top < 64`. So write it as a loop, and the compiler asks the question that a person forgets.

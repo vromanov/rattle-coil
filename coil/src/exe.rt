@@ -467,10 +467,12 @@ pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, Stri
         compile(&state, &toolchain_folder, &toolchain.rattle, project, &crates, &output, &asked)
     }).and_then(|built| {
         if let Some(built) = &built {
+            // The folders of FILE are made if they are missing.
+            let beside = file.replace('\\', "/");
+            let beside = beside.rsplit_once('/').map_or(".", |(folder, _)| folder);
+            std::fs::create_dir_all(beside).map_err(|error| format!("{file} can't be written: {beside} can't be made: {error}"))?;
             // The program finds its stand-in beside itself.
             if let Some(standin) = crates.iter().find_map(|one| one.standin.as_deref()) {
-                let beside = file.replace('\\', "/");
-                let beside = beside.rsplit_once('/').map_or(".", |(folder, _)| folder);
                 std::fs::copy(standin, format!("{beside}/{}", file_name(standin)))
                     .map_err(|error| format!("{standin} can't be copied beside {file}: {error}"))?;
             }
