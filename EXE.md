@@ -19,7 +19,8 @@ rattle_library(name = "driver", deps = [...])                        # a library
 windows_dlls(names = ["kernel32.dll"])                               # the DLLs that the crate's `extern` blocks name
 ```
 
-A dependency is `//crates/NAME` (beside the program's crate), `@rattle//library/NAME` or `@kit//windows`. Only DLL names
+A dependency is `//crates/NAME` (beside the program's crate, or where `--crate NAME=FOLDER` says), `@rattle//library/NAME` or
+`@kit//windows`. Only DLL names
 are written: the compiler reads each DLL's functions from Windows' own file.
 
 ## What runs
@@ -28,10 +29,9 @@ are written: the compiler reads each DLL's functions from Windows' own file.
   library that `coil prepare` built, and the DLLs. Only the program is written outside `coil`.
 - Which crates, in which order, and the compiler's words come from `link/`, which is proved. The order is `plan`'s.
 - `-O3` asks Windows for 9 GiB of address space, which counts as committed memory. The container's limit of 14 GB allows it.
-- The port's `windows` crate comes from the toolchain's `kit/windows`, or from `COIL_KIT`. `tests/toolchain.sh` lays it
-  out. A toolchain that lacks it gets it from the lab's kit:
-  `cp -r ~/lab/port-main/kit/windows/src` and a `BUILD.bazel` as `tests/toolchain.sh` writes it.
+- The port's `windows` crate comes from the toolchain's `kit/windows`, which `coil lay` makes, or from `COIL_KIT`.
 
 ## The names in a panic's message
 
-A program names its source files as they lie below the project's folder's parent, such as `rattle/hands/src/main.rt`.
+A program names its source files as they lie below the repository that holds them, such as `rattle/hands/src/main.rt`,
+so each clone makes the same bytes. Without a repository, the name starts with the project's folder.

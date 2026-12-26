@@ -1,0 +1,164 @@
+//! `coil lay LINES PORT PROGRAMS FOLDER`: the toolchain folder, from a checkout of the port and the two programs.
+//! LINES is `toolchain.txt`, PORT the checkout, PROGRAMS the folder with `rattle.exe` and `antt.dll`. It runs none of
+//! them. FOLDER gets the logic, the standard library, the call table that is made of the port's model of x86, the two
+//! programs, the port's `windows` crate and `toolchain.txt`. Then `coil prepare` proves what all projects share.
+//! No file of it says where it was laid out. The call table's two decisions about texts are in the proved library
+//! `table`. Nothing here is promised.
+
+use crate::sha::hex_digest;
+use crate::store;
+use crate::win::{Api, copy_file};
+use std::fs;
+use std::path::Path;
+
+/// The crates of the standard library.
+const STANDARD: [&str; 7] = ["core", "os", "access", "global", "alloc", "heap", "std"];
+/// What the toolchain takes of each of them.
+const PARTS: [&str; 5] = ["BUILD.bazel", "src", "specs", "lemmas", "proofs"];
+/// Where the toolchain has the port's `rattle` folder, and the call table.
+const RATTLE: &str = "external/rattle+";
+const TABLE: &str = "external/rattle++call_table+call_table/src";
+const KIT_RULES: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\nrattle_library(name = \"windows\", deps = [\"@rattle//library/std\"])\n";
+
+/// Copies the file, or the folder with all in it. A link of the checkout gives what it leads to.
+#[unconfined]
+fn copy(api: &Api, from: &str, to: &str) -> Result<(), String> {
+    let mut waiting = vec![(String::from(from), String::from(to))];
+    while let Some((from, to)) = waiting.pop() {
+        if Path::new(&from).is_dir() {
+            fs::create_dir_all(&to).map_err(|error| format!("{to} can't be made: {error}"))?;
+            let entries = fs::read_dir(&from).map_err(|error| format!("{from} can't be listed: {error}"))?;
+            for entry in entries {
+                let entry = entry.map_err(|error| format!("{from} can't be listed: {error}"))?;
+                let Ok(name) = entry.file_name().into_string() else {
+                    return Err(format!("{from} has a name that isn't Unicode"));
+                };
+                waiting.push((format!("{from}/{name}"), format!("{to}/{name}")));
+            }
+        } else {
+            if let Some((folder, _)) = to.rsplit_once('/') {
+                fs::create_dir_all(folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+            }
+            copy_file(api, &from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Where the text of a model's file begins, behind the comment that says its license, or 0 if it has none. The hash
+/// of `model.lock` is of what follows, so a wrong place is seen.
+fn header(file: &[u8]) -> usize {
+    let mut at = 0;
+    for line in file.split_inclusive(|&byte| byte == b'\n') {
+        let is_comment = line.starts_with(b"-- ") || line == b"--\n";
+        if !is_comment || (at == 0 && !line.starts_with(b"-- Copyright ")) {
+            return 0;
+        }
+        at += line.len();
+        if line.starts_with(b"-- SPDX-License-Identifier: ") || line.starts_with(b"-- Modified by ") {
+            return at;
+        }
+    }
+    0
+}
+
+/// Writes the call table below `to`: each module of the port's model that `model.lock` names, under the table's name,
+/// and the files that list the modules of each folder.
+#[unconfined]
+fn call_table(api: &Api, port: &str, to: &str) -> Result<(), String> {
+    let lock = format!("{port}/rattle/logic/linux/table/model.lock");
+    let lines = fs::read_to_string(&lock).map_err(|error| format!("{lock} can't be read: {error}"))?;
+    let mut modules: Vec<Vec<u8>> = Vec::new();
+    for line in lines.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let [sum, path] = words.as_slice() else {
+            return Err(format!("{lock}: a line is a hash and a path, not {line:?}"));
+        };
+        // Such as `x86/antt/X86/Base/Bits.antt`: the module is what follows the library's folder.
+        let Some(module) = path.splitn(4, '/').nth(3).and_then(|module| module.strip_suffix(".antt")) else {
+            return Err(format!("{lock}: {path} names no module"));
+        };
+        let from = format!("{port}/x86-model/{path}");
+        let file = fs::read(&from).map_err(|error| format!("{from} can't be read: {error}"))?;
+        let body = &file[header(&file)..];
+        if hex_digest(api, body)? != *sum {
+            return Err(format!("{from} differs from what model.lock says: is the checkout changed, or its line ends?"));
+        }
+        store::write(&format!("{to}/{module}.antt"), &table::renamed(body))?;
+        modules.push(module.as_bytes().to_vec());
+    }
+    let mut lists: Vec<(String, String)> = Vec::new();
+    for child in table::children(&modules) {
+        let folder = String::from_utf8_lossy(&child.folder).into_owned();
+        let line = format!("pub mod {}\n", String::from_utf8_lossy(&child.name));
+        match lists.iter_mut().find(|(known, _)| *known == folder) {
+            Some((_, list)) => list.push_str(&line),
+            None => lists.push((folder, line)),
+        }
+    }
+    for (folder, list) in lists {
+        let file = if folder.is_empty() { format!("{to}/Lib.antt") } else { format!("{to}/{folder}/Lib.antt") };
+        store::write(&file, list.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Lays the toolchain out in `to`, which is made.
+#[unconfined]
+fn fill(api: &Api, lines: &str, port: &str, programs: &str, to: &str) -> Result<(), String> {
+    let text = fs::read_to_string(lines).map_err(|error| format!("{lines} can't be read: {error}"))?;
+    let rattle = format!("{to}/{RATTLE}");
+    let mut written = String::new();
+    for line in text.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words.as_slice() {
+            ["rattle", _] => written.push_str(&format!("rattle {RATTLE}/rattle.exe\n")),
+            [kind, named] => {
+                // The logic's folders are those that the lines name, below `rattle` of the port.
+                if let Some(folder) = named.split_once("=external/rattle+/").map(|(_, folder)| folder) {
+                    if *kind == "logic" || *kind == "linux" {
+                        let target = format!("{rattle}/{folder}");
+                        if !Path::new(&target).exists() {
+                            copy(api, &format!("{port}/rattle/{folder}"), &target)?;
+                        }
+                    }
+                }
+                written.push_str(&format!("{line}\n"));
+            }
+            _ => written.push_str(&format!("{line}\n")),
+        }
+    }
+    for library in STANDARD {
+        for part in PARTS {
+            let from = format!("{port}/rattle/library/{library}/{part}");
+            if Path::new(&from).exists() {
+                copy(api, &from, &format!("{rattle}/library/{library}/{part}"))?;
+            }
+        }
+    }
+    call_table(api, port, &format!("{to}/{TABLE}"))?;
+    for program in ["rattle.exe", "antt.dll"] {
+        copy(api, &format!("{programs}/{program}"), &format!("{rattle}/{program}"))?;
+    }
+    // The port's `windows` crate, for `coil exe`. It lies outside `external`, so it changes the key of no proof.
+    copy(api, &format!("{port}/rattle/library/windows/src"), &format!("{to}/kit/windows/src"))?;
+    store::write(&format!("{to}/kit/windows/BUILD.bazel"), KIT_RULES.as_bytes())?;
+    store::write(&format!("{to}/toolchain.txt"), written.as_bytes())
+}
+
+#[unconfined]
+pub fn lay(lines: &str, port: &str, programs: &str, folder: &str) -> Result<bool, String> {
+    let api = Api::open()?;
+    let folder = folder.replace('\\', "/");
+    let folder = folder.trim_end_matches('/');
+    if Path::new(folder).exists() {
+        return Err(format!("{folder} is there already: name a new folder, or move this one away"));
+    }
+    // Beside its place, and moved there when it is whole.
+    let whole = format!("{folder}.partial");
+    store::remove(&api, &whole)?;
+    fill(&api, lines, &port.replace('\\', "/"), &programs.replace('\\', "/"), &whole)?;
+    fs::rename(&whole, folder).map_err(|error| format!("{whole} can't be moved to {folder}: {error}"))?;
+    println!("laid out in {folder}. Now: set COIL_TOOLCHAIN to it and run `coil prepare`");
+    Ok(true)
+}

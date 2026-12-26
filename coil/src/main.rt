@@ -21,6 +21,7 @@ mod build;
 mod clock;
 mod all;
 mod exe;
+mod lay;
 mod answers;
 mod pack;
 mod project;
@@ -36,7 +37,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE.exe\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE.exe [--crate NAME=FOLDER]...\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
 #[unconfined]
 fn text(bytes: &[u8]) -> String {
@@ -150,7 +151,10 @@ fn main() -> ExitCode {
         [command, rest @ ..] if command == "prepare" && rest.iter().all(|word| word == "--full") => {
             return answered(build::prepare(!rest.is_empty()));
         }
-        [command, target, file] if command == "exe" => return answered(exe::exe(target, file)),
+        [command, target, file, rest @ ..] if command == "exe" => return answered(exe::exe(target, file, rest)),
+        [command, lines, port, programs, folder] if command == "lay" => {
+            return answered(lay::lay(lines, port, programs, folder));
+        }
         [command, folder, rest @ ..] if command == "bugs" => {
             let asked: Vec<String> = rest.iter().filter(|word| !is_flag(word)).cloned().collect();
             return answered(bugs::bugs(folder, &asked, has(rest, "--full"), has(rest, "--again")));

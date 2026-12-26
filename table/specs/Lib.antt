@@ -1,0 +1,80 @@
+-- What the call table's texts are.
+
+from Prim.Native.Nat use suc, zero, ◌-◌
+from RattleGenerated.Prelude use
+  Bool, List, [], cond, drop, eqb, false, leb, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌
+from Rattle.table.types use Child
+
+abbrev pub x86 : List ℕ
+x86 = [ 88, 56, 54, 46 ]
+
+abbrev pub x86_user : List ℕ
+x86_user = [ 88, 56, 54, 85, 115, 101, 114, 46 ]
+
+-- `RattleCallTable.`
+abbrev pub table : List ℕ
+table = [ 82, 97, 116, 116, 108, 101, 67, 97, 108, 108, 84, 97, 98, 108, 101, 46 ]
+
+abbrev pub is_word : ℕ → Bool
+is_word x = (leb 97 x && leb x 122) || ((leb 65 x && leb x 90) || ((leb 48 x && leb x 57) || eqb x 95))
+
+-- The second text begins with the first.
+abbrev pub begins : List ℕ → List ℕ → Bool
+begins [] text = true
+begins (x ∷ start) [] = false
+begins (x ∷ start) (y ∷ text) = eqb x y && begins start text
+
+abbrev pub capital : List ℕ → Bool
+capital [] = false
+capital (c ∷ rest) = leb 65 c && leb c 90
+
+-- How long the start of a path of the model is, at the start of the text.
+abbrev pub model_path : List ℕ → ℕ
+model_path text =
+  cond (begins x86 text && capital (drop 4 text)) 4 (cond (begins x86_user text && capital (drop 8 text)) 8 0)
+
+-- The text under the table's name. The first number is how much of a renamed start is left, the flag whether the byte
+-- before is a part of a name.
+abbrev pub under_table : ℕ → Bool → List ℕ → List ℕ
+under_table skip inside [] = []
+under_table (suc k) inside (c ∷ rest) = under_table k (is_word c) rest
+under_table zero inside (c ∷ rest) =
+  cond (not inside && ltb 0 (model_path (c ∷ rest)))
+    (table ++ under_table (model_path (c ∷ rest) - 1) (is_word c) rest)
+    (c ∷ under_table zero (is_word c) rest)
+
+abbrev pub equal : List ℕ → List ℕ → Bool
+equal [] [] = true
+equal [] (y ∷ ys) = false
+equal (x ∷ xs) [] = false
+equal (x ∷ xs) (y ∷ ys) = eqb x y && equal xs ys
+
+abbrev pub among : List (List ℕ) → List ℕ → Bool
+among [] name = false
+among (one ∷ rest) name = equal one name || among rest name
+
+abbrev pub listed : List Child → List ℕ → List ℕ → Bool
+listed [] folder name = false
+listed (c ∷ rest) folder name = (equal c.folder folder && equal c.name name) || listed rest folder name
+
+abbrev pub add_child : List (List ℕ) → List ℕ → List ℕ → List Child → List Child
+add_child modules folder name found =
+  cond (among modules folder || listed found folder name) found
+    (found ++ [ record { folder = folder; name = name } ])
+
+-- A folder's path with the name below it (47 is `/`).
+abbrev pub join : List ℕ → List ℕ → List ℕ
+join [] name = name
+join (x ∷ folder) name = (x ∷ folder) ++ (47 ∷ name)
+
+-- The list after the rest of one module's path: the folder so far, the name so far, the bytes left.
+abbrev pub walk : List (List ℕ) → List ℕ → List ℕ → List ℕ → List Child → List Child
+walk modules folder name [] found = add_child modules folder name found
+walk modules folder name (c ∷ rest) found =
+  cond (eqb c 47)
+    (walk modules (join folder name) [] rest (add_child modules folder name found))
+    (walk modules folder (name ++ [ c ]) rest found)
+
+abbrev pub gathered : List (List ℕ) → List (List ℕ) → List Child → List Child
+gathered modules [] found = found
+gathered modules (m ∷ rest) found = gathered modules rest (walk modules [] [] m found)

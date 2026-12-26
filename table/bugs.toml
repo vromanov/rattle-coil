@@ -1,0 +1,61 @@
+# Deliberate bugs that the promises have to refuse. `check bugs` runs them.
+
+[[bug]]
+name = "lazy_text"
+meaning = "a lazy answer: the model's text as it is"
+old = "    let mut out = Vec::new();\n    let mut skip = 0;"
+new = "    if !text.is_empty() {\n        return copy(text);\n    }\n    let mut out = Vec::new();\n    let mut skip = 0;"
+
+[[bug]]
+name = "name_inside_a_word"
+meaning = "a longer name that ends in X86 is renamed too"
+old = "if is_inside { 0 } else { model_path(&text[at..]) }"
+new = "model_path(&text[at..])"
+
+[[bug]]
+name = "no_capital"
+meaning = "a start is renamed before any byte, such as `X86.antt` in a comment"
+old = "if is_at(rest, 0, b\"X86.\") && is_capital(rest, 4) {"
+new = "if is_at(rest, 0, b\"X86.\") {"
+
+[[bug]]
+name = "user_left_out"
+meaning = "the second library keeps its name"
+old = "    } else if is_at(rest, 0, b\"X86User.\") && is_capital(rest, 8) {\n        8"
+new = "    } else if is_at(rest, 0, b\"X86User.\") && is_capital(rest, 8) {\n        0"
+
+[[bug]]
+name = "one_byte_kept"
+meaning = "the dot of the old name stays behind the new one"
+old = "                skip = length - 1;"
+new = "                skip = length - 2;"
+
+[[bug]]
+name = "module_listed"
+meaning = "a folder that is a module lists the modules below it, and its file is written over"
+old = "if !holds(modules, folder) && !is_listed(found, folder, name) {"
+new = "if !is_listed(found, folder, name) {"
+
+[[bug]]
+name = "listed_twice"
+meaning = "a folder is listed once for each module below it"
+old = "if !holds(modules, folder) && !is_listed(found, folder, name) {"
+new = "if !holds(modules, folder) {"
+
+[[bug]]
+name = "any_folder"
+meaning = "a name under one folder hides the same name under another"
+old = "if same(&child.folder, folder) && same(&child.name, name) {"
+new = "if same(&child.name, name) {"
+
+[[bug]]
+name = "last_part_left_out"
+meaning = "the module itself is not listed in its folder"
+old = "    }\n    add_child(found, modules, &folder, &name);\n}"
+new = "    }\n}"
+
+[[bug]]
+name = "slash_kept"
+meaning = "the folders are joined without their slash"
+old = "                folder.push(b'/');\n"
+new = ""

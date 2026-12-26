@@ -3,10 +3,13 @@ makes it forget one thing, builds coil with it and asks for a plan.
 
 usage: py -I forgets.py WORK ROOT [NAME...]
 
+It builds with out/coil.exe, by `coil exe`. JUDGE names the folder of the `judge` crate.
+
 ROOT is a folder that `make_root.sh` laid out, WORK a new folder outside the repository, which this script fills and
 deletes. The exit code is 0 if every mutated coil refuses to give the plan.
 """
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -14,6 +17,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 PROJECT = HERE.parent
+JUDGE = pathlib.Path(os.environ.get("JUDGE", pathlib.Path.home() / ".claude/skills/rattle/tool/judge"))
 # name: (what is forgotten, the text in plan/src/make.rt, what stands for it, the command that asks)
 MUTATIONS = {
     "proof_file": (
@@ -61,9 +65,10 @@ MUTATIONS = {
 }
 
 
-def in_wsl(path: pathlib.Path) -> str:
-    drive, rest = path.resolve().as_posix().split(":", 1)
-    return f"/mnt/{drive.lower()}{rest}"
+def build(tree: pathlib.Path) -> subprocess.CompletedProcess[str]:
+    (tree / "out").mkdir()
+    words = ["exe", str(tree / "coil"), str(tree / "out" / "coil.exe"), "--crate", f"judge={JUDGE.as_posix()}"]
+    return subprocess.run([str(PROJECT / "out" / "coil.exe"), *words], capture_output=True, text=True)
 
 
 def ask(coil: pathlib.Path, command: str, root: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -81,9 +86,8 @@ def main() -> int:
         for name in names:
             meaning, old, new, command = MUTATIONS[name]
             tree = work / name
-            for part in ("plan", "keep", "coil"):
+            for part in ("plan", "keep", "link", "table", "coil"):
                 shutil.copytree(PROJECT / part, tree / part)
-            shutil.copy(PROJECT / "build.sh", tree)
             source = tree / "plan" / "src" / "make.rt"
             text = source.read_text(encoding="utf-8")
             if text.count(old) != 1:
@@ -91,12 +95,9 @@ def main() -> int:
                 failed += 1
                 continue
             source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
-            built = subprocess.run(
-                ["wsl.exe", "-d", "Ubuntu-24.04", "-u", "root", "--", "bash", in_wsl(tree / "build.sh")],
-                capture_output=True,
-            )
+            built = build(tree)
             if built.returncode:
-                print(f"{name}: broken, it doesn't build: {built.stderr.decode(errors='replace')[-300:]}")
+                print(f"{name}: broken, it doesn't build: {(built.stdout + built.stderr)[-300:]}")
                 failed += 1
                 continue
             done = ask(tree / "out" / "coil.exe", command, root)

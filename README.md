@@ -40,7 +40,7 @@ healthy cache's digest is taken before and after all bugs: if it changed, the ca
 | `PREFIX` | put before each path that a step writes, such as `out/` |
 | `THREADS` | threads of a proving step |
 | `COIL_HOME` | the folder of all that `coil` writes. Without it: `coil` |
-| `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` in `COIL_HOME`. `tests/toolchain.sh FOLDER` lays one out |
+| `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` in `COIL_HOME`. `coil lay` makes one, see `TOOLS.md` |
 | `COIL_STATE` | the folder that keeps outputs and AnTT's cache. Without it: `states/<hash of the project folder>` in `COIL_HOME` |
 | `COIL_SHARED` | the folder with what all projects share. Without it: `proved` in the toolchain's folder. It has to be on the toolchain's disk |
 | `COIL_LIMIT_GB` | what all states may take, in GB of 10⁹ bytes. Without it: 10 |
@@ -232,7 +232,7 @@ the folder, so `coil` grants it to you where your disk gives less.
 In Git Bash:
 
 ```
-MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -u root -- bash tmp/rattle-win/build.sh   # out/coil.exe
+coil exe coil out/coil.exe --crate judge=$HOME/.claude/skills/rattle/tool/judge   # see TOOLS.md
 ~/.claude/skills/rattle/scripts/check build tmp/rattle-win/plan                       # the proofs
 ~/.claude/skills/rattle/scripts/check bugs  tmp/rattle-win/plan                       # the deliberate bugs
 tests/words.sh C:/some/work/folder                                             # Bazel's words, 4 min
