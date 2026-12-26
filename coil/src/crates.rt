@@ -22,7 +22,6 @@ pub struct Known {
 }
 
 /// The folder as Windows opens it: without links and `..`, spelled as the disk has it, and with `/`.
-#[unconfined]
 fn real(api: &Api, folder: &str) -> Result<String, String> {
     let from = path_units(folder);
     // Opened only to ask about it (no access), shared with all, the folder itself (FILE_FLAG_BACKUP_SEMANTICS).
@@ -41,7 +40,6 @@ fn real(api: &Api, folder: &str) -> Result<String, String> {
 }
 
 /// The folders that the file `crates.paths` in `holder` names, each as its real path. No file: none.
-#[unconfined]
 fn listed(api: &Api, holder: &str) -> Result<Vec<String>, String> {
     let file = format!("{holder}/crates.paths");
     if !Path::new(&file).is_file() {
@@ -66,7 +64,6 @@ fn listed(api: &Api, holder: &str) -> Result<Vec<String>, String> {
 /// The folder of the crate `name` for a crate that stands in `holder`, or nothing if no folder has it. It looks beside
 /// that crate and in each listed folder, and two places are an error. A folder has the crate if it has one of the files
 /// of `marks`.
-#[unconfined]
 fn find(api: &Api, holder: &str, name: &str, marks: &[&str]) -> Result<Option<String>, String> {
     let mut folders = vec![String::from(holder)];
     folders.append(&mut listed(api, holder)?);
@@ -103,7 +100,6 @@ impl Known {
     }
 
     /// Keeps the folder of a crate. Two crates can't have one name: a run has one folder for each.
-    #[unconfined]
     pub fn keep(&mut self, api: &Api, name: &str, folder: &str) -> Result<String, String> {
         let real = real(api, folder)?;
         match self.found.iter().find(|one| one.name == name) {
@@ -117,7 +113,6 @@ impl Known {
     }
 
     /// The folder of the crate `name` that the crate `asking`, which stands in `holder`, depends on.
-    #[unconfined]
     pub fn take(&mut self, api: &Api, holder: &str, asking: &str, name: &str, marks: &[&str]) -> Result<String, String> {
         let Some(folder) = find(api, holder, name, marks)? else {
             let is_listing = Path::new(&format!("{holder}/crates.paths")).is_file();

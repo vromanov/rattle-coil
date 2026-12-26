@@ -116,12 +116,10 @@ struct Crate {
     standin: Option<String>,
 }
 
-#[unconfined]
 fn variable(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|value| value.replace('\\', "/")).filter(|value| !value.is_empty())
 }
 
-#[unconfined]
 fn windows_rules(folder: &str) -> Result<Windows, String> {
     let file = format!("{folder}/WINDOWS.bazel");
     let mut found = Windows::default();
@@ -153,7 +151,6 @@ fn windows_rules(folder: &str) -> Result<Windows, String> {
 }
 
 /// The rule of the file `BUILD.bazel` of the folder, if there is one.
-#[unconfined]
 fn build_rules(folder: &str) -> Result<Option<Declared>, String> {
     let file = format!("{folder}/BUILD.bazel");
     if !Path::new(&file).is_file() {
@@ -164,7 +161,6 @@ fn build_rules(folder: &str) -> Result<Option<Declared>, String> {
     Ok(Some(Declared { program: rule.program, name: rule.name, deps: rule.deps, core: rule.uses_core, root: None, sources }))
 }
 
-#[unconfined]
 fn place_of(label: &str, asking: &str) -> Result<Place, String> {
     let label = label.split(':').next().unwrap_or(label);
     // The standard library names its own crates as `//library/NAME`.
@@ -188,7 +184,6 @@ struct Folders {
 }
 
 /// The crate at this place. `program` is the program that is asked for, by its name or the first one.
-#[unconfined]
 fn read_crate(folders: &Folders, found: &Known, place: &Place, program: Option<Option<&str>>) -> Result<Crate, String> {
     let folder = match place {
         Place::Project(name) => match found.folder(name) {
@@ -243,7 +238,6 @@ fn read_crate(folders: &Folders, found: &Known, place: &Place, program: Option<O
 }
 
 /// The program and every crate below it, the program first.
-#[unconfined]
 fn read_all(api: &Api, folders: &Folders, name: &str, program: Option<&str>) -> Result<Vec<Crate>, String> {
     let mut found = Known::new();
     let mut crates = vec![read_crate(folders, &found, &Place::Project(String::from(name)), Some(program))?];
@@ -270,7 +264,6 @@ const BUILT: [&str; 4] = ["rti", "rtb", "rtc", "rtg"];
 
 /// Where `coil prepare` keeps the standard library's built crates. If they aren't there, a `prepare` that is at work is
 /// waited for: this command writes none of them.
-#[unconfined]
 fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate]) -> Result<String, String> {
     let mut known = Store::new(api, toolchain_folder, state, Vec::new(), "exe")?;
     let key = known.toolchain_key()?;
@@ -326,7 +319,6 @@ fn root_in_stage(one: &Crate, project: &str) -> String {
 
 /// Copies what the compiler reads into the stage. What an earlier run copied of the sources goes first, so that no file
 /// that is gone from the project stays.
-#[unconfined]
 fn fill(api: &Api, stage: &str, project: &str, built: &str, crates: &[Crate], asked: &Asked) -> Result<(), String> {
     let system = asked.system;
     for part in ["kit", "out"] {
@@ -412,7 +404,6 @@ fn file_name(path: &str) -> &str {
 
 /// The crates as `link` takes them. A program with a stand-in has it as its only DLL, so that an `extern` item that the
 /// stand-in lacks stops the build instead of reaching Windows.
-#[unconfined]
 fn units(crates: &[Crate], project: &str) -> Vec<Unit> {
     let standin = crates.iter().find_map(|one| one.standin.as_deref()).map(file_name);
     crates.iter().map(|one| Unit {
@@ -437,7 +428,6 @@ fn split(target: &str) -> (&str, Option<&str>) {
 }
 
 /// Builds the program of the crate into `file`. The answer is whether the compiler made it.
-#[unconfined]
 pub fn exe(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
     let started = Instant::now();
     let made = compiled(target, file, words)?;
@@ -448,7 +438,6 @@ pub fn exe(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
 }
 
 /// `exe` without its last line.
-#[unconfined]
 pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
     let asked = asked(words)?;
     let system = asked.system;
@@ -493,7 +482,6 @@ pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, Stri
 }
 
 /// Makes the stand-in of a program that calls foreign code, if it has one.
-#[unconfined]
 fn stand_in(api: &Api, state: &str, system: &str, crates: &mut [Crate]) -> Result<(), String> {
     let Some(program) = crates.first_mut().filter(|one| !one.sources.is_empty()) else { return Ok(()) };
     if system != SYSTEMS[0] {
@@ -505,7 +493,6 @@ fn stand_in(api: &Api, state: &str, system: &str, crates: &mut [Crate]) -> Resul
 }
 
 /// Runs the compiler in the stage of this program, and gives the program that it made, or `None` if it refused.
-#[unconfined]
 fn compile(
     state: &str, toolchain_folder: &str, compiler: &str, project: &str, crates: &[Crate], output: &str, asked: &Asked,
 ) -> Result<Option<String>, String> {

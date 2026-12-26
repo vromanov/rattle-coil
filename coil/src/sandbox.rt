@@ -42,7 +42,6 @@ const TO_READ: u32 = 0x12_00A9;
 const TO_CHANGE: u32 = 0x13_01BF;
 
 /// A string of Windows that was made for the caller, as text.
-#[unconfined]
 fn read_wide(api: &Api, address: usize) -> String {
     let length = call(api.kernel.get("lstrlenW"), &[address]) as u32 as usize;
     let mut units: Vec<u16> = vec![0; length + 1];
@@ -51,7 +50,6 @@ fn read_wide(api: &Api, address: usize) -> String {
 }
 
 /// The words as one command line, quoted as Windows' C programs read them.
-#[unconfined]
 pub fn command_line(words: &[String]) -> String {
     let mut line = String::new();
     for word in words {
@@ -107,7 +105,6 @@ pub struct Running {
 
 /// A job that ends all in it when `coil` ends. With `memory`, all in it together have that much and the first eight
 /// processors, and with 0 it has no cap.
-#[unconfined]
 fn new_job(api: &Api, memory: u64) -> Result<usize, String> {
     let job = call(api.kernel.get("CreateJobObjectW"), &[0, 0]);
     if job == 0 {
@@ -134,7 +131,6 @@ fn new_job(api: &Api, memory: u64) -> Result<usize, String> {
 }
 
 /// Waits for the program's end, and gives its exit code and the seconds that it was on a processor.
-#[unconfined]
 fn end(api: &Api, running: Running) -> Result<(u32, f64), String> {
     let kernel = &api.kernel;
     call(kernel.get("WaitForSingleObject"), &[running.process, 0xffff_ffff]);
@@ -158,7 +154,6 @@ fn end(api: &Api, running: Running) -> Result<(u32, f64), String> {
 }
 
 /// Starts it. `sid`, if not zero, is the container that it runs in, with the capability `shared`.
-#[unconfined]
 fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result<Running, String> {
     let kernel = &api.kernel;
     let job = if start.job != 0 { start.job } else { new_job(api, if sid != 0 { MEMORY_BYTES } else { 0 })? };
@@ -258,7 +253,6 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
 }
 
 /// Changes the rights of each folder, all at once: each change walks all that the folder holds.
-#[unconfined]
 fn icacls(api: &Api, changes: &[(String, [String; 2])], log: &str) -> Result<(), String> {
     let system = std::env::var("SystemRoot").unwrap_or_else(|_| String::from("C:\\Windows"));
     let program = format!("{system}\\System32\\icacls.exe");
@@ -288,7 +282,6 @@ fn icacls(api: &Api, changes: &[(String, [String; 2])], log: &str) -> Result<(),
 }
 
 /// The SID of a capability of `coil`'s own, from a digest of 64 hex digits: eight numbers of 32 bits.
-#[unconfined]
 fn capability(digest: &str) -> Result<String, String> {
     let mut written = String::from("S-1-15-3-1024");
     for part in 0..8 {
@@ -300,7 +293,6 @@ fn capability(digest: &str) -> Result<String, String> {
 }
 
 /// The SID that is written like this. It is freed with the process.
-#[unconfined]
 fn sid_of(api: &Api, written: &str) -> Result<usize, String> {
     let units = wide(written);
     let mut sid: [usize; 1] = [0];
@@ -311,7 +303,6 @@ fn sid_of(api: &Api, written: &str) -> Result<usize, String> {
 }
 
 /// Whether the folder or file has a grant of these rights to this SID, which its new files would take too.
-#[unconfined]
 fn allows(api: &Api, sid: usize, path: &str, rights: u32) -> bool {
     let units = path_units(path);
     let mut acl: [usize; 1] = [0];
@@ -351,7 +342,6 @@ fn allows(api: &Api, sid: usize, path: &str, rights: u32) -> bool {
 /// Gives the user full control of a folder of their own and of all made in it. On a drive that is not Windows' a new
 /// folder lets its owner change files and not delete what is in it, which Windows asks of one that makes a folder
 /// case-sensitive.
-#[unconfined]
 pub fn own(api: &Api, folder: &str) -> Result<(), String> {
     let name = |variable: &str| std::env::var(variable).map_err(|_| format!("{variable} isn't set"));
     let user = format!("{}\\{}", name("USERDOMAIN")?, name("USERNAME")?);
@@ -362,20 +352,17 @@ pub fn own(api: &Api, folder: &str) -> Result<(), String> {
 
 /// Runs a program outside every container, with what it prints in the log, and gives its exit code. It ends if this one
 /// ends.
-#[unconfined]
 pub fn run_beside(api: &Api, program: &str, words: &[String], folder: &str, log: &str) -> Result<u32, String> {
     run_with(api, &Start { program, words, folder, log, environment: None, job: 0 })
 }
 
 /// `run_beside` with all that a start can say.
-#[unconfined]
 pub fn run_with(api: &Api, start: &Start) -> Result<u32, String> {
     let started = begin(api, start, 0, &[])?;
     Ok(end(api, started)?.0)
 }
 
 /// Lets each container of `coil` read the folder and all that is made in it from now on, and nothing more.
-#[unconfined]
 pub fn share(api: &Api, folder: &str, log: &str) -> Result<(), String> {
     if !allows(api, sid_of(api, SHARED)?, folder, TO_READ) {
         icacls(api, &[(String::from(folder), [String::from("/grant"), format!("*{SHARED}:(OI)(CI)(RX)")])], log)?;
@@ -385,7 +372,6 @@ pub fn share(api: &Api, folder: &str, log: &str) -> Result<(), String> {
 
 impl Sandbox {
     /// The container, with the capability that the digest of the state's folder names.
-    #[unconfined]
     pub fn open(api: Api, digest: &str, marks: &str) -> Result<Sandbox, String> {
         let profile = path_units(PROFILE);
         let mut sid: [usize; 1] = [0];
@@ -421,7 +407,6 @@ impl Sandbox {
     }
 
     /// Whether the grant of this path was finished, and is still there.
-    #[unconfined]
     pub fn has(&self, path: &str, write: bool) -> bool {
         let (sid, rights) = if write { (self.state, TO_CHANGE) } else { (self.sid, TO_READ) };
         self.marked.contains(path) && allows(&self.api, sid, path, rights)
@@ -429,7 +414,6 @@ impl Sandbox {
 
     /// Lets the container read each folder or file and all in it, and with `write` change it, from now on: a path that
     /// has its grant is left as it is, for a change of rights walks all that a folder holds.
-    #[unconfined]
     pub fn grant(&mut self, paths: &[String], write: bool, log: &str) -> Result<(), String> {
         let (to, rights) = if write { (&self.state_text, "M") } else { (&self.sid_text, "RX") };
         let mut changes = Vec::new();
@@ -458,7 +442,6 @@ impl Sandbox {
 
     /// Runs the program inside the container, in `folder`, with an environment that says nothing of the user but where
     /// Windows keeps the container's own folder.
-    #[unconfined]
     pub fn run(
         &self,
         program: &str,
@@ -472,7 +455,6 @@ impl Sandbox {
     }
 
     /// The same without waiting for the end: `job` is one of `shared_job`, or 0 for one of its own.
-    #[unconfined]
     pub fn begin(
         &self,
         program: &str,
@@ -505,13 +487,11 @@ impl Sandbox {
         begin(&self.api, &start, self.sid, &[self.shared, self.state])
     }
 
-    #[unconfined]
     pub fn finish(&self, running: Running) -> Result<(u32, f64), String> {
         end(&self.api, running)
     }
 
     /// Waits until one of the programs ends, and says which. At most 64.
-    #[unconfined]
     pub fn wait_any(&self, running: &[&Running]) -> Result<usize, String> {
         let handles: Vec<usize> = running.iter().map(|one| one.process).collect();
         let at = call(self.api.kernel.get("WaitForMultipleObjects"), &[handles.len(), handles.as_ptr() as usize, 0, 0xffff_ffff]);
@@ -520,13 +500,11 @@ impl Sandbox {
     }
 
     /// A job for programs that run at once: together they have the memory and the processors of one step.
-    #[unconfined]
     pub fn shared_job(&self, memory: u64) -> Result<usize, String> {
         new_job(&self.api, memory)
     }
 
     /// The most memory that the programs of the job had together, in bytes.
-    #[unconfined]
     pub fn peak(&self, job: usize) -> u64 {
         let mut limits: [u64; 18] = [0; 18];
         call(self.api.kernel.get("QueryInformationJobObject"), &[job, 9, limits.as_mut_ptr() as usize, 144, 0]);

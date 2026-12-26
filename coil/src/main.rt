@@ -41,12 +41,10 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: coil trial FOLDER [--full]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again]\n       coil all FOLDER... [--full] [--again]\n       coil prepare [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
 
-#[unconfined]
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-#[unconfined]
 fn kind_name(kind: &Kind) -> &'static str {
     match kind {
         Kind::Hashes => "hashes",
@@ -62,7 +60,6 @@ fn kind_name(kind: &Kind) -> &'static str {
     }
 }
 
-#[unconfined]
 fn shown(steps: &[Step], names: &[String]) -> String {
     let mut out = String::new();
     for step in steps {
@@ -82,7 +79,6 @@ fn shown(steps: &[Step], names: &[String]) -> String {
 }
 
 /// Why there is no plan, in words.
-#[unconfined]
 fn refusal(error: &Error, names: &[String]) -> String {
     let name = |number: usize| names.get(number).map_or("?", |name| name.as_str());
     match error {
@@ -100,7 +96,6 @@ fn refusal(error: &Error, names: &[String]) -> String {
 }
 
 /// `trial` gives the steps of a trial of the first folder's library, and not those of the whole project.
-#[unconfined]
 fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String], trial: bool) -> Result<(), String> {
     let toolchain = project::toolchain(toolchain)?;
     let mut places = project::Places { project: String::new(), toolchain: String::new(), crates: crates::Known::new() };
@@ -118,13 +113,11 @@ fn is_flag(word: &str) -> bool {
     word == "--full" || word == "--again"
 }
 
-#[unconfined]
 fn has(words: &[String], flag: &str) -> bool {
     words.iter().any(|word| word == flag)
 }
 
 /// 0 for a yes, 1 for a no, and 2 if `coil` can't tell.
-#[unconfined]
 fn answered(answer: Result<bool, String>) -> ExitCode {
     match answer {
         Ok(true) => ExitCode::SUCCESS,
@@ -136,7 +129,6 @@ fn answered(answer: Result<bool, String>) -> ExitCode {
     }
 }
 
-#[unconfined]
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let done = match words.as_slice() {
