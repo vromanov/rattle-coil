@@ -64,14 +64,16 @@ output and its record is not caught.
 
 ## The limit of the states
 
-The states take at most 10 GB in all, and one that no run used for 14 days is deleted. `coil` looks after each build,
-and otherwise once a day. It deletes the states used longest ago first, and says each, with its project and size.
+The states take at most 10 GB in all, and one that no run used for 14 days is deleted. `coil` looks after each run
+that ran a step, and otherwise once a day. It deletes the states used longest ago first, and says each, with its project and size.
 
 - A file counts once, however many names it has. The toolchain's files don't count: a stage only names them.
 - The state of the run stays, and so does one that another run holds.
 - If the state of the run alone is over the limit, its stages of other libraries and its earlier outputs go. What a
   build rests on stays, and `coil` says how much that is.
 - With `COIL_STATE`, only that state is looked at, and nothing beside it.
+
+The state of a project with 34 libraries and programs takes about 4 GB, most of it the standard library's proofs.
 
 `tests/tidy.py` tries this on made-up states in a scratch folder.
 
@@ -157,6 +159,9 @@ MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -u root -- bash tmp/rattle-win/build.sh  
 ~/.claude/skills/rattle/scripts/check bugs  tmp/rattle-win/plan                       # the deliberate bugs
 tests/words.sh C:/some/work/folder                                             # Bazel's words, 4 min
 py -I tests/forgets.py C:/some/new/folder C:/some/work/folder/root             # a forgetful builder is refused, 4 min
+py -I tests/edits.py out/coil.exe SCRATCH STATE TOOLCHAIN [BASH CHECK]         # each edit is seen, as the lab sees it
+py -I tests/planted.py out/coil.exe SCRATCH STATE TOOLCHAIN                    # no changed output is believed
+py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                       # the limit of the states
 ```
 
 `keep/` is checked as `plan/` is.

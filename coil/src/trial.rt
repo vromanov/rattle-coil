@@ -557,7 +557,6 @@ pub struct Opened {
     pub folder: String,
     /// The folder of all states, unless `COIL_STATE` named this one.
     root: Option<String>,
-    is_build: bool,
 }
 
 /// Opens the state for the library in this folder, for a trial of it, or with `is_build` for its build. The libraries
@@ -624,18 +623,19 @@ pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, Strin
     let run = Run { store: kept_files, clock, sandbox: None, state: state.clone(), program, ran: 0, needs_cache: false };
     let name = String::from(name);
     let folder = String::from(folder);
-    Ok(Opened { api, held, run, tools, planned, names, libraries, name, folder, root, is_build })
+    Ok(Opened { api, held, run, tools, planned, names, libraries, name, folder, root })
 }
 
 impl Opened {
-    /// Keeps the states within their limits, after a build, and otherwise if that was a day ago.
+    /// Keeps the states within their limits, after a run that ran a step, which may have made the state grow, and
+    /// otherwise if that was a day ago: a look at a state takes seconds.
     #[unconfined]
     fn tidy(&self) -> Result<(), String> {
         let marker = format!("{}/tidied", self.run.state);
         let last = stat(&self.api, &marker).map(|(_, _, written)| written);
         store::write(&marker, b"")?;
         let now = stat(&self.api, &marker).map_or(0, |(_, _, written)| written);
-        if !self.is_build && last.is_some_and(|last| now.saturating_sub(last) < A_DAY) {
+        if self.run.ran == 0 && last.is_some_and(|last| now.saturating_sub(last) < A_DAY) {
             return Ok(());
         }
         let started = Instant::now();

@@ -48,7 +48,9 @@ code, said, ran = run("build")
 check("nothing runs a second time", code == 0 and not ran, str(ran))
 
 store = state / "store"
-checked = next(path for path in sorted((state / "checked").rglob("*")) if path.is_file() and path.stat().st_size > 1000)
+# Of the logic that a library reads. A program's verdict has another beside it, `checked_linux_logic`.
+logic = state / "checked/external/rattle+/bazel/checked_logic"
+checked = next(path for path in sorted(logic.rglob("*")) if path.is_file() and path.stat().st_size > 1000)
 planted = {
     "the theorem": (store / "crates/steps/steps.theorem", "steps.theorem"),
     "the interface": (store / "crates/steps/steps.rti", "steps.interface"),
