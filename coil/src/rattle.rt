@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! `coil dll PORT SOURCES FOLDER` and `coil rattle PORT SOURCES FOLDER`: the two programs of a toolchain, from sources.
 //! PORT is a checkout of the port at `COMMIT`, SOURCES the repository with our patches to it, and FOLDER the output.
 //! `dll` makes `FOLDER/antt.dll` with Cargo. `rattle` then makes `FOLDER/rattle.exe` and, beside it, the names of its
