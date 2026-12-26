@@ -442,6 +442,36 @@ impl Store {
         Ok(())
     }
 
+    /// Makes the folder `to` hold what `from` holds, and copies only the files that differ in size or in the time of
+    /// their last write: a copy has both of its source. For a cache that a step changed some files of.
+    #[unconfined]
+    pub fn mirror_folder(&self, from: &str, to: &str) -> Result<(), String> {
+        let mut waiting = vec![String::new()];
+        while let Some(folder) = waiting.pop() {
+            let [source, target] = [format!("{from}{folder}"), format!("{to}{folder}")];
+            fs::create_dir_all(&target).map_err(|error| format!("{target} can't be made: {error}"))?;
+            let mut old = BTreeMap::new();
+            for entry in list(&self.api, &target)? {
+                old.insert(entry.name, (entry.attributes & IS_FOLDER != 0, entry.size, entry.written));
+            }
+            for entry in list(&self.api, &source)? {
+                let is_folder = entry.attributes & IS_FOLDER != 0;
+                let same = old.remove(&entry.name) == Some((is_folder, entry.size, entry.written));
+                if is_folder {
+                    waiting.push(format!("{folder}/{}", entry.name));
+                } else if !same {
+                    let file = format!("{target}/{}", entry.name);
+                    self.remove(&file)?;
+                    copy_file(&self.api, &format!("{source}/{}", entry.name), &file)?;
+                }
+            }
+            for name in old.keys() {
+                self.remove(&format!("{target}/{name}"))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Takes a copy of the file or folder, where a step wrote it in the stage, to where it is kept.
     #[unconfined]
     pub fn keep_output(&mut self, name: &str) -> Result<(), String> {

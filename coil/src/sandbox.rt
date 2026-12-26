@@ -79,14 +79,40 @@ pub struct Start<'a> {
     pub folder: &'a str,
     pub log: &'a str,
     pub environment: Option<Vec<u16>>,
+    /// The job that it runs in with others, or 0 for one of its own.
+    pub job: usize,
 }
 
-/// A program that was started: its job, the file that takes its output, its process and its first thread.
-struct Running {
+/// A program that was started: its own job or 0, the file that takes its output, its process and its first thread.
+pub struct Running {
     job: usize,
     log: usize,
     process: usize,
     thread: usize,
+}
+
+/// A job that ends all in it when `coil` ends. With `memory`, all in it together have that much and the first eight
+/// processors, and with 0 it has no cap.
+#[unconfined]
+fn new_job(api: &Api, memory: u64) -> Result<usize, String> {
+    let job = call(api.kernel.get("CreateJobObjectW"), &[0, 0]);
+    if job == 0 {
+        return Err(failed("CreateJobObjectW"));
+    }
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    let mut limits: [u64; 18] = [0; 18];
+    limits[2] = 0x2000;
+    if memory != 0 {
+        limits[2] = 0x10 | 0x200 | 0x2000;
+        limits[6] = (1 << PROCESSORS) - 1;
+        limits[15] = memory;
+    }
+    if call(api.kernel.get("SetInformationJobObject"), &[job, 9, limits.as_ptr() as usize, 144]) as u32 == 0 {
+        let problem = failed("SetInformationJobObject");
+        close(api, job);
+        return Err(problem);
+    }
+    Ok(job)
 }
 
 /// Starts it, waits for its end and gives its exit code. `sid`, if not zero, is the container that it runs in.
@@ -114,30 +140,18 @@ fn end(api: &Api, running: Running) -> Result<(u32, f64), String> {
     close(api, running.thread);
     close(api, running.process);
     close(api, running.log);
-    close(api, running.job);
+    if running.job != 0 {
+        close(api, running.job);
+    }
     done
 }
 
 #[unconfined]
 fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
     let kernel = &api.kernel;
-    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION: processors, the job's memory, and all die when the handle closes.
-    let job = call(kernel.get("CreateJobObjectW"), &[0, 0]);
-    if job == 0 {
-        return Err(failed("CreateJobObjectW"));
-    }
-    let mut limits: [u64; 18] = [0; 18];
-    limits[2] = 0x2000;
-    if sid != 0 {
-        limits[2] = 0x10 | 0x200 | 0x2000;
-        limits[6] = (1 << PROCESSORS) - 1;
-        limits[15] = MEMORY_BYTES;
-    }
-    if call(kernel.get("SetInformationJobObject"), &[job, 9, limits.as_ptr() as usize, 144]) as u32 == 0 {
-        let problem = failed("SetInformationJobObject");
-        close(api, job);
-        return Err(problem);
-    }
+    let job = if start.job != 0 { start.job } else { new_job(api, if sid != 0 { MEMORY_BYTES } else { 0 })? };
+    // What a failure closes: a job that is shared stays.
+    let own = if start.job != 0 { 0 } else { job };
     // SECURITY_ATTRIBUTES, so that the program gets the log's handle.
     let inherit: [u64; 3] = [24, 0, 1];
     let log_units = path_units(start.log);
@@ -147,7 +161,7 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
     );
     if log == usize::MAX {
         let problem = failed(&format!("creating {}", start.log));
-        close(api, job);
+        close(api, own);
         return Err(problem);
     }
     // STARTUPINFOEXW
@@ -177,7 +191,7 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
         if made as u32 == 0 || set as u32 == 0 {
             let problem = failed("setting up the container of a process");
             close(api, log);
-            close(api, job);
+            close(api, own);
             return Err(problem);
         }
         startup[0] = 112;
@@ -202,10 +216,10 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
     if started as u32 == 0 {
         let problem = failed(&format!("starting {}", start.program));
         close(api, log);
-        close(api, job);
+        close(api, own);
         return Err(problem);
     }
-    let running = Running { job, log, process: process[0] as usize, thread: process[1] as usize };
+    let running = Running { job: own, log, process: process[0] as usize, thread: process[1] as usize };
     if call(kernel.get("AssignProcessToJobObject"), &[job, running.process]) as u32 == 0 {
         let problem = failed("AssignProcessToJobObject");
         call(kernel.get("TerminateProcess"), &[running.process, 1]);
@@ -253,7 +267,7 @@ impl Sandbox {
         for (number, (folder, rest)) in changes.iter().enumerate() {
             let words = [String::from("icacls.exe"), folder.replace('/', "\\"), rest[0].clone(), rest[1].clone()];
             let said = format!("{log}.{number}");
-            let start = Start { program: &program, words: &words, folder: &system, log: &said, environment: None };
+            let start = Start { program: &program, words: &words, folder: &system, log: &said, environment: None, job: 0 };
             match begin(&self.api, &start, 0) {
                 Ok(started) => running.push((folder.clone(), said, started)),
                 Err(problem) => first = first.and(Err(problem)),
@@ -357,6 +371,21 @@ impl Sandbox {
         scratch: &str,
         log: &str,
     ) -> Result<(u32, f64), String> {
+        let running = self.begin(program, words, folder, scratch, log, 0)?;
+        self.finish(running)
+    }
+
+    /// The same without waiting for the end: `job` is one of `shared_job`, or 0 for one of its own.
+    #[unconfined]
+    pub fn begin(
+        &self,
+        program: &str,
+        words: &[String],
+        folder: &str,
+        scratch: &str,
+        log: &str,
+        job: usize,
+    ) -> Result<Running, String> {
         let system = std::env::var("SystemRoot").unwrap_or_else(|_| String::from("C:\\Windows"));
         // Without LOCALAPPDATA, CreateProcessW fails.
         let local = std::env::var("LOCALAPPDATA").map_err(|_| String::from("LOCALAPPDATA isn't set"))?;
@@ -373,8 +402,36 @@ impl Sandbox {
             block.extend_from_slice(&wide(variable));
         }
         block.push(0);
-        let start = Start { program, words, folder, log, environment: Some(block) };
-        run(&self.api, &start, self.sid)
+        let start = Start { program, words, folder, log, environment: Some(block), job };
+        begin(&self.api, &start, self.sid)
+    }
+
+    #[unconfined]
+    pub fn finish(&self, running: Running) -> Result<(u32, f64), String> {
+        end(&self.api, running)
+    }
+
+    /// Waits until one of the programs ends, and says which. At most 64.
+    #[unconfined]
+    pub fn wait_any(&self, running: &[&Running]) -> Result<usize, String> {
+        let handles: Vec<usize> = running.iter().map(|one| one.process).collect();
+        let at = call(self.api.kernel.get("WaitForMultipleObjects"), &[handles.len(), handles.as_ptr() as usize, 0, 0xffff_ffff]);
+        let at = at as u32 as usize;
+        if at < handles.len() { Ok(at) } else { Err(failed("WaitForMultipleObjects")) }
+    }
+
+    /// A job for programs that run at once: together they have the memory and the processors of one step.
+    #[unconfined]
+    pub fn shared_job(&self, memory: u64) -> Result<usize, String> {
+        new_job(&self.api, memory)
+    }
+
+    /// The most memory that the programs of the job had together, in bytes.
+    #[unconfined]
+    pub fn peak(&self, job: usize) -> u64 {
+        let mut limits: [u64; 18] = [0; 18];
+        call(self.api.kernel.get("QueryInformationJobObject"), &[job, 9, limits.as_mut_ptr() as usize, 144, 0]);
+        limits[17]
     }
 
     /// Deletes the container. What was granted to it stays for the next one of its name.

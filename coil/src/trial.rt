@@ -1,4 +1,4 @@
-//! `coil trial`: asks the proved `plan` which steps check a library's trial, runs those that the proved `keep` does not
+//! `coil trial`, and the healthy library of `coil bugs`: asks the proved `plan` which steps check a library's trial, runs those that the proved `keep` does not
 //! let it skip, each in the sandbox with its inputs alone, and prints what `check trial` prints. Nothing here is
 //! promised.
 
@@ -15,33 +15,33 @@ use std::io::Write;
 use std::time::Instant;
 
 /// What `check` says under each trial.
-const RESTS_ON: &str = "Rests on AnTT's cache of earlier runs. Only `build` checks from scratch";
+pub const RESTS_ON: &str = "Rests on AnTT's cache of earlier runs. Only `build` checks from scratch";
 
 /// How many sets of outputs of one step of the project are kept, the last one among them.
 const REMEMBERED: usize = 4;
 
 /// The longest command line that goes to a program as it is. Windows takes 32,767 characters.
-const LONGEST_LINE: usize = 30_000;
+pub const LONGEST_LINE: usize = 30_000;
 
 #[unconfined]
-fn text(bytes: &[u8]) -> String {
+pub fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
 #[unconfined]
-fn texts(all: &[Vec<u8>]) -> Vec<String> {
+pub fn texts(all: &[Vec<u8>]) -> Vec<String> {
     all.iter().map(|one| text(one)).collect()
 }
 
 /// The first `count` characters.
 #[unconfined]
-fn cut(line: &str, count: usize) -> &str {
+pub fn cut(line: &str, count: usize) -> &str {
     line.char_indices().nth(count).map_or(line, |(end, _)| &line[..end])
 }
 
 /// The errors, and each open goal without what is known there, as `check` shows them: `judge` chooses the lines.
 #[unconfined]
-fn show(output: &str, full: bool) {
+pub fn show(output: &str, full: bool) {
     let lines: Vec<Vec<u8>> = output.lines().map(|line| line.as_bytes().to_vec()).collect();
     let chosen = judge::report::choose(&lines, full);
     let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
@@ -51,7 +51,7 @@ fn show(output: &str, full: bool) {
 
 /// The part of the path before its last `/`.
 #[unconfined]
-fn parent(path: &str) -> &str {
+pub fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or(".", |(folder, _)| folder)
 }
 
@@ -61,20 +61,23 @@ fn variable(name: &str) -> Option<String> {
 }
 
 /// One run of `coil`.
-struct Run {
-    store: Store,
-    clock: Clock,
+pub struct Run {
+    pub store: Store,
+    pub clock: Clock,
     /// Made when the first step has to run.
-    sandbox: Option<Sandbox>,
-    state: String,
+    pub sandbox: Option<Sandbox>,
+    pub state: String,
     /// The digests of the compiler and of its library, which each step's text begins with.
     program: Vec<Vec<u8>>,
     ran: usize,
+    /// The trial runs even if its answer is kept, when its stage has no cache of AnTT: what is checked after it starts
+    /// from that cache.
+    pub needs_cache: bool,
 }
 
 impl Run {
     #[unconfined]
-    fn log(&self, name: &str) -> String {
+    pub fn log(&self, name: &str) -> String {
         format!("{}/logs/{name}.log", self.state)
     }
 
@@ -98,7 +101,7 @@ impl Run {
     /// Takes the stage of this kind of step, and makes it if it isn't there with its grant. A stage gets the grant while
     /// it is empty: later, the grant would change the rights of the files that it links.
     #[unconfined]
-    fn open_stage(&mut self, kind: &str) -> Result<(), String> {
+    pub fn open_stage(&mut self, kind: &str) -> Result<(), String> {
         self.open_sandbox()?;
         self.store.use_stage(kind);
         let log = self.log("rights");
@@ -117,7 +120,7 @@ impl Run {
     /// folders of the logic and of the standard library that hold one of its inputs. The toolchain is public code, and
     /// the grant stays.
     #[unconfined]
-    fn grant_toolchain(&mut self, step: &Step) -> Result<(), String> {
+    pub fn grant_toolchain(&mut self, step: &Step) -> Result<(), String> {
         let started = Instant::now();
         let log = self.log("rights");
         let toolchain = self.store.toolchain.clone();
@@ -205,6 +208,26 @@ impl Run {
         let stage = self.store.stage.clone();
         self.clock.phase("the stage", staged);
         let scratch = format!("{stage}/tmp");
+        let (program, words) = self.command(step, name)?;
+        let log = self.log(name);
+        let Some(sandbox) = &self.sandbox else {
+            return Err(String::from("there is no sandbox"));
+        };
+        let ran = Instant::now();
+        let (code, busy) = sandbox.run(&program, &words, &stage, &scratch, &log)?;
+        // Much less time on a processor than in all means that it waited, for a processor or for the disk.
+        let took = ran.elapsed().as_secs_f64();
+        self.clock.say(&format!("  the program of {name}: {took:.2} s, {busy:.2} s on a processor"));
+        self.ran += 1;
+        Ok((code, said_in(&log)?))
+    }
+
+    /// Makes the folders that the step writes to in the stage, and gives its program's file and words. Words that are
+    /// too long for Windows go into a file of the stage.
+    #[unconfined]
+    pub fn command(&self, step: &Step, name: &str) -> Result<(String, Vec<String>), String> {
+        let stage = self.store.stage.clone();
+        let scratch = format!("{stage}/tmp");
         store::write(&format!("{scratch}/unused"), b"")?;
         for output in &step.outputs {
             let folder = format!("{stage}/{}", parent(&text(output)));
@@ -219,19 +242,7 @@ impl Run {
             store::write(&format!("{scratch}/words"), file.as_bytes())?;
             words = vec![first.clone(), String::from("@tmp/words")];
         }
-        let program = format!("{}/{first}", self.store.toolchain);
-        let log = self.log(name);
-        let Some(sandbox) = &self.sandbox else {
-            return Err(String::from("there is no sandbox"));
-        };
-        let ran = Instant::now();
-        let (code, busy) = sandbox.run(&program, &words, &stage, &scratch, &log)?;
-        // Much less time on a processor than in all means that it waited, for a processor or for the disk.
-        let took = ran.elapsed().as_secs_f64();
-        self.clock.say(&format!("  the program of {name}: {took:.2} s, {busy:.2} s on a processor"));
-        let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
-        self.ran += 1;
-        Ok((code, said))
+        Ok((format!("{}/{first}", self.store.toolchain), words))
     }
 
     /// Where the outputs that the step had with this text are kept, or would be.
@@ -323,14 +334,18 @@ impl Run {
         let kept = format!("{}/kept/{theorem}", self.state);
         let said_before = format!("{}/said/{theorem}", self.state);
         let now = self.text_of(step, name)?;
-        if self.store.exists(&kept) && self.store.exists(&said_before)
+        let is_answered = !self.needs_cache || {
+            self.open_stage(crate::kind_name(&step.kind))?;
+            self.store.exists(&format!("{}/{cache}", self.store.stage))
+        };
+        if is_answered && self.store.exists(&kept) && self.store.exists(&said_before)
             && !keep::has_to_run(&store::read(&kept)?, &now)
         {
             return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
         }
         self.store.remove(&kept)?;
         let earlier = self.earlier(theorem, &now)?;
-        if self.has_outputs_of(&earlier, &now)? {
+        if is_answered && self.has_outputs_of(&earlier, &now)? {
             self.store.copy(&format!("{earlier}/0"), &said_before)?;
             store::write(&kept, &now)?;
             return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
@@ -345,17 +360,30 @@ impl Run {
         store::write(&mark, b"")?;
         let (code, mut said) = self.start(step, name, Some(cache))?;
         self.store.remove(&mark)?;
-        if code == 0 && self.store.exists(&format!("{}/{theorem}", self.store.stage)) {
-            said.push_str(&format!("{name} has no tests to prove.\n"));
-        } else if code == 0 {
-            said.push_str(&format!(
-                "{name} passes its trial. Only a build checks the rest, and gives a verdict.\n"
-            ));
+        let has_theorem = self.store.exists(&format!("{}/{theorem}", self.store.stage));
+        conclude(&mut said, code, has_theorem, name);
+        if code == 0 && !has_theorem {
             store::write(&said_before, said.as_bytes())?;
             store::write(&kept, &now)?;
             self.remember(&earlier, &now, &[said_before.clone()])?;
         }
         Ok((code, said))
+    }
+}
+
+/// What the step printed, from its log.
+#[unconfined]
+pub fn said_in(log: &str) -> Result<String, String> {
+    Ok(String::from_utf8_lossy(&store::read(log)?).replace("\r\n", "\n"))
+}
+
+/// Adds what a trial that ended well says: its theorem's file is there only if it had nothing to prove.
+#[unconfined]
+pub fn conclude(said: &mut String, code: u32, has_theorem: bool, name: &str) {
+    if code == 0 && has_theorem {
+        said.push_str(&format!("{name} has no tests to prove.\n"));
+    } else if code == 0 {
+        said.push_str(&format!("{name} passes its trial. Only a build checks the rest, and gives a verdict.\n"));
     }
 }
 
@@ -386,9 +414,10 @@ fn mirror(store: &mut Store, places: &Places, libraries: &[plan::Library]) -> Re
     Ok(())
 }
 
-/// The steps in the order of the plan. The answer is whether the trial passes.
+/// The steps in the order of the plan. The answer is whether the trial passes, and what it printed: of a step of a
+/// library below that failed, or of the trial's own.
 #[unconfined]
-fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String], full: bool) -> Result<bool, String> {
+pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) -> Result<(bool, String), String> {
     let mut logic_changed = false;
     for step in &plan.steps {
         let library = step.library.and_then(|number| names.get(number)).map_or("logic", |name| name.as_str());
@@ -414,21 +443,17 @@ fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String], full
                 }
                 let (code, said) = run.check(step, library)?;
                 progress(run, before, library, "trial", started);
-                show(&said, full);
-                println!("{RESTS_ON}");
-                return Ok(code == 0 && said.contains("passes its trial"));
+                return Ok((code == 0 && said.contains("passes its trial"), said));
             }
             _ => {
                 let name = format!("{library}.{}", crate::kind_name(&step.kind));
                 if let Err((code, said)) = run.make(step, &name)? {
                     // A step of a library below failed: its errors are the answer. Without a message the program was
                     // ended, by the cap on memory above all, which says nothing of the library.
-                    show(&said, full);
-                    println!("{RESTS_ON}");
                     if said.trim().is_empty() {
                         return Err(format!("{name} ended with code {code:#x} and no message: that is no answer"));
                     }
-                    return Ok(false);
+                    return Ok((false, said));
                 }
                 progress(run, before, library, crate::kind_name(&step.kind), started);
             }
@@ -463,9 +488,21 @@ fn forget_old(api: &Api, state: &str, named: &str) -> Result<(), String> {
     store::write(&marker, named.as_bytes())
 }
 
-/// The trial of the library in this folder. The libraries that it depends on as `//crates/NAME` stand beside it.
+/// A state that is opened for one library: its project is read into the store, and its trial is planned.
+pub struct Opened {
+    api: Api,
+    held: usize,
+    pub run: Run,
+    pub tools: Tools,
+    pub planned: plan::Plan,
+    pub names: Vec<String>,
+    /// The library's name, which is its folder's.
+    pub name: String,
+}
+
+/// Opens the state for the library in this folder. The libraries that it depends on as `//crates/NAME` stand beside it.
 #[unconfined]
-pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
+pub fn open(folder: &str, command: &str) -> Result<Opened, String> {
     let api = Api::open()?;
     let folder = std::path::absolute(folder).map_err(|error| format!("{folder}: {error}"))?;
     let folder = folder.to_string_lossy().replace('\\', "/");
@@ -490,7 +527,7 @@ pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
     std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
     let held = lock(&api, &format!("{state}/lock"))?;
     let is_loud = variable("COIL_TIMES").is_some();
-    let clock = Clock::open(&api, format!("{state}/logs/times.log"), is_loud, &format!("trial {folder}"));
+    let clock = Clock::open(&api, format!("{state}/logs/times.log"), is_loud, &format!("{command} {folder}"));
     let begun = Instant::now();
 
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
@@ -516,18 +553,35 @@ pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
     let mut kept_files = Store::new(api, &toolchain_folder, &state, texts(&tools.logic_files), name)?;
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
-    let mut run = Run { store: kept_files, clock, sandbox: None, state: state.clone(), program, ran: 0 };
-    let done = steps(&mut run, &tools, &planned, &names, full);
+    let run = Run { store: kept_files, clock, sandbox: None, state: state.clone(), program, ran: 0, needs_cache: false };
+    Ok(Opened { api, held, run, tools, planned, names, name: String::from(name) })
+}
 
-    // The stage and the grants stay for the next run.
-    let ending = Instant::now();
-    let saved = run.store.save();
-    if let Some(sandbox) = run.sandbox.take() {
-        sandbox.close();
+impl Opened {
+    /// Ends the run: the digests are written down, the container goes, and the state is free. The stages and the grants
+    /// stay for the next run.
+    #[unconfined]
+    pub fn close(mut self) -> Result<(), String> {
+        let ending = Instant::now();
+        let saved = self.run.store.save();
+        if let Some(sandbox) = self.run.sandbox.take() {
+            sandbox.close();
+        }
+        self.run.clock.phase("the end", ending);
+        close(&self.api, self.held);
+        saved
     }
-    run.clock.phase("the end", ending);
-    close(&api, held);
-    let passes = done?;
-    saved?;
+}
+
+/// The trial of the library in this folder.
+#[unconfined]
+pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
+    let mut opened = open(folder, "trial")?;
+    let done = steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
+    let closed = opened.close();
+    let (passes, said) = done?;
+    show(&said, full);
+    println!("{RESTS_ON}");
+    closed?;
     Ok(passes)
 }

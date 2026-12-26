@@ -1,0 +1,298 @@
+//! `coil bugs`: puts each bug of `bugs.toml` into a copy of the library and runs its trial, several at once. The healthy
+//! library is checked first, and its libraries below are not built again. A bug is put into the copy that the stage of
+//! its worker holds, so neither the project nor the state of the healthy library changes. What each says is judged by
+//! `judge`, as `check bugs` does it, and printed as that tool prints it. Nothing here is promised.
+
+use crate::sandbox::Running;
+use crate::store;
+use crate::trial::{self, RESTS_ON, Run, conclude, cut, said_in, show, text, texts};
+use judge::answers::{self, Found};
+use judge::report::{self, Verdict};
+use plan::{Kind, Step};
+use std::io::Write;
+use std::time::Instant;
+
+/// How many bugs are checked at once. Each takes about 1.5 GB, and all together have this much.
+const WORKERS: usize = 4;
+const MEMORY_BYTES: u64 = 16 << 30;
+
+/// A deliberate bug, as `bugs.toml` has it.
+struct Bug {
+    name: String,
+    meaning: String,
+    old: String,
+    new: String,
+    file: String,
+}
+
+#[unconfined]
+fn taken(field: Option<String>, key: &str, bug: &str) -> Result<String, String> {
+    field.ok_or_else(|| format!("bugs.toml: the bug {bug} has no `{key}`"))
+}
+
+#[unconfined]
+fn finished(mut fields: [Option<String>; 5]) -> Result<Bug, String> {
+    let name = taken(fields[0].take(), "name", "without a name")?;
+    Ok(Bug {
+        meaning: taken(fields[1].take(), "meaning", &name)?,
+        old: taken(fields[2].take(), "old", &name)?,
+        new: taken(fields[3].take(), "new", &name)?,
+        file: fields[4].take().unwrap_or(String::from("src/lib.rt")),
+        name,
+    })
+}
+
+/// The bugs of the folder's `bugs.toml`, read and refused as `check` does it.
+#[unconfined]
+fn listed(folder: &str) -> Result<Vec<Bug>, String> {
+    let listed = format!("{folder}/bugs.toml");
+    let text = std::fs::read_to_string(&listed).map_err(|_| {
+        format!("{listed} is missing: it lists the bugs as [[bug]] tables with name, meaning, old and new")
+    })?;
+    let items = judge::toml::read(text.as_bytes()).map_err(|at| {
+        let line = text.as_bytes()[..at].iter().filter(|&&byte| byte == b'\n').count() + 1;
+        format!("{listed}:{line}: only comments, [[bug]] and key = \"text\" can stand here")
+    })?;
+    let mut bugs = Vec::new();
+    let mut open: Option<[Option<String>; 5]> = None;
+    for item in items {
+        match item {
+            judge::toml::Item::Table => {
+                if let Some(fields) = open.take() {
+                    bugs.push(finished(fields)?);
+                }
+                open = Some([None, None, None, None, None]);
+            }
+            judge::toml::Item::Pair { key, value } => {
+                let key = String::from_utf8_lossy(&key).into_owned();
+                let Some(at) = ["name", "meaning", "old", "new", "file"].iter().position(|&known| known == key) else {
+                    return Err(format!("bugs.toml: a bug has no `{key}`, only name, meaning, old, new and file"));
+                };
+                let Some(fields) = open.as_mut() else {
+                    return Err(format!("bugs.toml: `{key}` stands before the first [[bug]]"));
+                };
+                if fields[at].is_some() {
+                    return Err(format!("bugs.toml: `{key}` stands twice in one bug"));
+                }
+                fields[at] = Some(String::from_utf8_lossy(&value).into_owned());
+            }
+        }
+    }
+    if let Some(fields) = open.take() {
+        bugs.push(finished(fields)?);
+    }
+    if bugs.is_empty() {
+        return Err(format!("{listed} has no [[bug]]"));
+    }
+    Ok(bugs)
+}
+
+/// The bugs that were asked for by name, or all.
+#[unconfined]
+fn chosen(all: Vec<Bug>, asked: &[String]) -> Result<Vec<Bug>, String> {
+    for word in asked {
+        if !all.iter().any(|bug| bug.name == *word) {
+            let names: Vec<&str> = all.iter().map(|bug| bug.name.as_str()).collect();
+            return Err(format!("no bug {word} in bugs.toml. There are: {}", names.join(", ")));
+        }
+    }
+    Ok(all.into_iter().filter(|bug| asked.is_empty() || asked.contains(&bug.name)).collect())
+}
+
+/// A bug that runs: which, in which worker's stage, and since when.
+struct Trying {
+    running: Running,
+    bug: usize,
+    worker: usize,
+    since: Instant,
+}
+
+/// Runs each bug's trial. It gives what each printed, in the order of the bugs.
+#[unconfined]
+fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]) -> Result<Vec<String>, String> {
+    let outputs = texts(&step.outputs);
+    let [theorem, cache] = outputs.as_slice() else {
+        return Err(String::from("a trial's step has no output and cache"));
+    };
+    run.open_stage(crate::kind_name(&step.kind))?;
+    let healthy = format!("{}/{cache}", run.store.stage);
+    let Some(sandbox) = &run.sandbox else {
+        return Err(String::from("there is no sandbox"));
+    };
+    let job = sandbox.shared_job(MEMORY_BYTES)?;
+    let mut said = vec![String::new(); bugs.len()];
+    let mut idle: Vec<usize> = (0..WORKERS).rev().collect();
+    let mut trying: Vec<Trying> = Vec::new();
+    let mut next = 0;
+    let mut done = 0;
+    while next < bugs.len() || !trying.is_empty() {
+        while next < bugs.len() {
+            let Some(worker) = idle.pop() else {
+                break;
+            };
+            let bug = &bugs[next];
+            let since = Instant::now();
+            run.open_stage(&format!("bug{worker}"))?;
+            run.grant_toolchain(step)?;
+            run.store.stage_inputs(&texts(&step.inputs), Some(cache))?;
+            let stage = run.store.stage.clone();
+            // Each bug starts from the healthy library's cache, so that it says what it would say alone.
+            if run.store.exists(&healthy) {
+                run.store.mirror_folder(&healthy, &format!("{stage}/{cache}"))?;
+            }
+            // The copy in the stage is this run's own: the bug goes into it, and into nothing else.
+            store::write(&format!("{stage}/crates/{name}/{}", bug.file), &files[next])?;
+            let (program, words) = run.command(step, name)?;
+            let log = run.log(&format!("bug{worker}"));
+            let Some(sandbox) = &run.sandbox else {
+                return Err(String::from("there is no sandbox"));
+            };
+            let running = sandbox.begin(&program, &words, &stage, &format!("{stage}/tmp"), &log, job)?;
+            trying.push(Trying { running, bug: next, worker, since });
+            next += 1;
+        }
+        let Some(sandbox) = &run.sandbox else {
+            return Err(String::from("there is no sandbox"));
+        };
+        let waited: Vec<&Running> = trying.iter().map(|one| &one.running).collect();
+        let at = sandbox.wait_any(&waited)?;
+        let one = trying.remove(at);
+        let (code, busy) = sandbox.finish(one.running)?;
+        let mut printed = said_in(&run.log(&format!("bug{}", one.worker)))?;
+        let has_theorem = run.store.exists(&format!("{}/bug{}/{theorem}", trial::parent(&run.store.stage), one.worker));
+        conclude(&mut printed, code, has_theorem, name);
+        run.clock.say(&format!(
+            "  the bug {}: {:.2} s, {busy:.2} s on a processor, ended with {code}",
+            bugs[one.bug].name, one.since.elapsed().as_secs_f64()
+        ));
+        said[one.bug] = printed;
+        idle.push(one.worker);
+        done += 1;
+        eprint!("\rcoil: {done} of {} bugs", bugs.len());
+    }
+    eprintln!();
+    // The copies of the cache are of no use to another run, and a large library's takes 100 MB.
+    for worker in 0..WORKERS {
+        run.store.remove(&format!("{}/bug{worker}/{cache}", trial::parent(&run.store.stage)))?;
+    }
+    if let Some(sandbox) = &run.sandbox {
+        run.clock.say(&format!("  the bugs had {:.1} GB at most", sandbox.peak(job) as f64 / 1e9));
+    }
+    Ok(said)
+}
+
+/// The text with spaces behind it, up to `width` characters.
+#[unconfined]
+fn pad(text: &str, width: usize) -> String {
+    let mut padded = String::from(text);
+    for _ in text.chars().count()..width {
+        padded.push(' ');
+    }
+    padded
+}
+
+/// Prints a line for each bug, as `check bugs` does. The answer is whether each of them is refused.
+#[unconfined]
+fn judged(bugs: &[Bug], said: &[String], total: usize, full: bool) -> bool {
+    let width = bugs.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
+    let mut verdicts = Vec::new();
+    for (bug, part) in bugs.iter().zip(said) {
+        let lines: Vec<Vec<u8>> = part.lines().map(|line| line.as_bytes().to_vec()).collect();
+        let verdict = report::verdict(&lines, bug.file.as_bytes());
+        let text = match verdict {
+            Verdict::Missed => String::from("MISSED"),
+            Verdict::Goal(line) => match part.lines().nth(line).unwrap_or("").trim_start().strip_prefix("goal ") {
+                Some(goal) => format!("refused: {}", goal.split_once(',').map_or(goal, |(name, _)| name)),
+                None => String::from("refused: open goals"),
+            },
+            Verdict::DoesIo => String::from("refused: does IO"),
+            Verdict::OtherCode => String::from("refused: the proof doesn't fit"),
+            Verdict::Broken(_) => String::from("broken: the bug doesn't compile"),
+            Verdict::Unknown => String::from("unknown: no goal and no known message"),
+        };
+        println!("{}{}{}", pad(&bug.name, width), pad(cut(&text, 45), 46), bug.meaning);
+        // What the compiler said first, so that the bug can be fixed without `--full`.
+        let first = match verdict {
+            Verdict::Broken(line) => part.lines().nth(line),
+            Verdict::Unknown => part.lines().find(|line| line.starts_with("ERROR")),
+            _ => None,
+        };
+        if let Some(first) = first {
+            println!("    {}", cut(first, 150));
+        }
+        if full {
+            show(part, false);
+        }
+        verdicts.push(verdict);
+    }
+    let tally = report::tally(&verdicts);
+    println!("{} of {} bugs are refused", tally.refused, verdicts.len());
+    if tally.by_other_code > 0 {
+        println!("{} of them only because the proof is for other code: read whether a promise forbids each", tally.by_other_code);
+    }
+    if tally.broken > 0 {
+        println!("broken: {}. The changed crate doesn't compile, so the bug tests nothing: fix its `new`", tally.broken);
+    }
+    if tally.unknown > 0 {
+        println!("unknown: {}. Nothing says that the bug is refused: `bugs --full` shows the output", tally.unknown);
+    }
+    println!("{RESTS_ON}");
+    if verdicts.len() == total {
+        println!("all {total} bugs were run");
+    } else {
+        println!("ONLY {} of {total} bugs were run. Run all of them before you finish", verdicts.len());
+    }
+    tally.refused == bugs.len()
+}
+
+/// The text of each bug's file with the bug in it, from the copy of the project in the store.
+#[unconfined]
+fn broken(run: &Run, name: &str, bugs: &[Bug], inputs: &[String]) -> Result<Vec<Vec<u8>>, String> {
+    let mut found = Vec::new();
+    let mut files = Vec::new();
+    for bug in bugs {
+        let input = format!("crates/{name}/{}", bug.file);
+        if !inputs.contains(&input) {
+            return Err(format!("bugs.toml: the bug {} changes {}, which a trial doesn't read", bug.name, bug.file));
+        }
+        let file = store::read(&format!("{}/{input}", run.store.store))?;
+        match judge::text::replace_once(&file, bug.old.as_bytes(), bug.new.as_bytes()) {
+            Ok(text) => files.push(text),
+            Err(_) => {
+                let places = judge::text::places(&file, bug.old.as_bytes());
+                found.push(Found { name: bug.name.as_bytes().to_vec(), file: bug.file.as_bytes().to_vec(), places });
+            }
+        }
+    }
+    let wrong = answers::misplaced(&found);
+    if !wrong.is_empty() {
+        return Err(format!("bugs.toml has bugs that can't be put in:\n{}", text(&wrong).trim_end()));
+    }
+    Ok(files)
+}
+
+/// The bugs of the library in this folder, or those that are named.
+#[unconfined]
+pub fn bugs(folder: &str, asked: &[String], full: bool) -> Result<bool, String> {
+    let all = listed(folder)?;
+    let total = all.len();
+    let bugs = chosen(all, asked)?;
+    let mut opened = trial::open(folder, "bugs")?;
+    let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
+    let Some(step) = step else {
+        return Err(String::from("the plan has no step of a trial"));
+    };
+    // All that can't be put in are named at once, before anything runs.
+    let files = broken(&opened.run, &opened.name, &bugs, &texts(&step.inputs))?;
+    opened.run.needs_cache = true;
+    let (passes, printed) = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names)?;
+    if !passes {
+        show(&printed, full);
+        return Err(String::from("the unbroken crate doesn't pass, so the bugs say nothing"));
+    }
+    let said = tried(&mut opened.run, &opened.name, step, &bugs, &files)?;
+    opened.close()?;
+    let all_refused = judged(&bugs, &said, total, full);
+    std::io::stdout().flush().map_err(|error| format!("the answer can't be printed: {error}"))?;
+    Ok(all_refused)
+}

@@ -2,18 +2,24 @@
 
 `coil` checks Rattle libraries on Windows, without WSL and without Bazel.
 
-**State: `coil trial` and `coil plan` work.** `coil build` and `coil bugs` come next.
+**State: `coil trial`, `coil bugs` and `coil plan` work.** `coil build` comes next.
 
 ## Use
 
 ```
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
+coil bugs FOLDER [NAME...] [--full]             # which bugs of `bugs.toml` a trial refuses, as `check bugs` says
 coil plan TOOLCHAIN PREFIX THREADS FOLDER...    # the steps that `check build` needs, printed
 coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER # the steps of a trial, printed
 ```
 
 `coil trial` ends with 0 if the library passes, with 1 if it doesn't, and with 2 if `coil` can't tell. A passing trial is
 no verdict: only a build checks the rest.
+
+`coil bugs` ends with 0 if each bug is refused. It checks the healthy library first, and stops if that doesn't pass.
+Each bug goes into a copy of the library in a stage of its own, with a copy of the healthy library's cache of AnTT, so
+only the library's trial runs again. Four run at once, on eight processors and with 16 GB together. Neither the project
+nor what the state keeps of the healthy library changes.
 
 | Name | Meaning |
 |---|---|
