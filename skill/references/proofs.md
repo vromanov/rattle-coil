@@ -56,8 +56,12 @@ A new lemma can also break a goal that was closed, as `append_assoc` did in `dra
 **A lemma can serve other crates too.** `proofs` can't be imported by them, `specs` can. Put the lemma into `specs/Lemmas.antt` (`mod Lemmas where`, and
 `pub mod Lemmas` at the top of `specs/Lib.antt`). The other crate writes `from Rattle.CRATE.specs.Lemmas use NAME` above its rule set. Tried: with a
 lemma of `buffer` the crate `words` is proved, and without it two goals stay open.
-After a change of a promise, an invariant or a lemma, a goal can close without its old proof. Take the proof out, run `trial`, and leave it out if
-the goal doesn't come back.
+After a change of a promise, an invariant or a lemma, a goal can close without its old proof. **Run `check needless CRATE --lemmas`** before you
+commit a library: it takes out all hand proofs of goals on a copy, and names those whose goal doesn't come back, the lemmas that nothing uses,
+and the fewest lemmas for the rule set. `--write FOLDER` puts the slim proofs there. It takes no lemma out of a file, and `build` gives the verdict.
+A rule set has a price, since each goal tries its lemmas. Two libraries of the disk map, tried on 2026-12-26: in `words` 8 lemmas took 150 of 363 lines away,
+and 12 of 15 bugs were refused by a promise, before 3. In `layout` 4 lemmas took 86 lines away, no more bugs were refused by a promise, and a trial took
+9.0 s, before 2.8 s. So the rule set is right for `words` and wrong for `layout`.
 
 1. Read the goal's name: `place-returns`, `tile-loop-size-preserved`. It says which function and which step.
 2. If the goal can be false, change the code, the invariant or the contract. `omega` prints numbers for which it fails.

@@ -6,13 +6,13 @@ from RattleGenerated.Prelude use
 from Rattle.judge.specs.Words use
   ANALYZING, ANTT_PLACE, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
   FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
-  ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
+  ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, GOAL_END, FOUND_LINE, RULESET, MOD, USE, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
   CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
   CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
   STEPS_BEHIND, UNDROPPED, LET_MUT, CRATE_WORD, SELF_WORD, SUPER_WORD, CODE_SAME, SHOWN_SAME, CODE_LAYER_CALLS, SHOWN_LAYER_CALLS, CODE_LAYER, SHOWN_LAYER, CODE_DIFFERENT, SHOWN_DIFFERENT, LINUX_SAME, COMPARED, NONE_DIFFERENT, LISTED_AXIOM, AXIOM_WORD, LISTED_THIS, THIS_WORD, ADAPTER_MARK, FOREIGN_CONTRACT, ENDED_MARK, NEW_VEC, NONE, OK_UNIT, OPEN, OPTION, PUB, PUB_FROM, TIME_PART, TIME_RAN, SECONDS, STOPPED, NO_ANSWER, BY_NAME, OLD_OF, NOT_IN, MORE_THAN_ONCE,
   DIALECT, ENUM_WORD, PUB_START, CLOSE_BRACE, ENDED_PART, RECORD, TOP, TRUE, U128, U16, U32, U64, U8, UNFOLDABLE, UNIT, UNFOLDING, USIZE, VEC, ZERO
 from Rattle.judge.types use answers-Found, growth-Growth, report-Lazy, report-MOST_LINES, report-Verdict, source-Body, source-Returns, source-Answer, source-Stands, steps-Call, steps-Deep, steps-Facts, steps-Loop, steps-Measure, steps-State, text-Kind, toml-Item, toml-Quoted, toml-Step
-from native.List use drop, take
+from native.List use drop, set, take
 from std.Option use none, some
 from std.Path use ◌≡◌
 
@@ -838,3 +838,135 @@ ended_line name = ENDED_PART ++ name
 
 abbrev pub variant_path : List ℕ → List ℕ → List ℕ
 variant_path path name = path ++ (PATH_MARK ++ name)
+
+-- ---- what `needless` decides
+
+-- The name stands in the text as a whole word. The flag: the byte before is one of a name.
+abbrev pub names : List ℕ → Bool → List ℕ → Bool
+names name inside [] = false
+names name inside (x ∷ rest) =
+  (not inside && (begins name (x ∷ rest) && not (starts text-Kind.Name (drop (length name) (x ∷ rest)))))
+  || names name (belongs text-Kind.Name x) rest
+
+-- What a definition names that answers the goal `name`.
+abbrev pub goal_of : List ℕ → List ℕ
+goal_of name = name ++ GOAL_END
+
+abbrev pub whole_of : Bool → Bool → Bool → Bool
+whole_of passed counted other = passed || (counted && not other)
+
+-- An error that is no function with open goals.
+abbrev pub is_foreign : List ℕ → Bool
+is_foreign line = begins ERROR line && not (begins ERROR_IN line && has HAS_GOALS line)
+
+abbrev pub is_whole : Bool → Bool → Bool → List (List ℕ) → Bool
+is_whole passed counted other [] = whole_of passed counted other
+is_whole passed counted other (line ∷ rest) =
+  is_whole (passed || has PASSES line) (counted || begins FOUND_LINE line) (other || is_foreign line) rest
+
+-- error: `NAME` has goals
+abbrev pub function_of : List ℕ → List ℕ
+function_of line = cond (begins ERROR_IN line && has HAS_GOALS line) (front text-Kind.Name (drop 8 line)) []
+
+-- The goal that a line names, behind its function. The line has no blanks at its start.
+abbrev pub goal_in : List ℕ → List ℕ → List (List ℕ)
+goal_in function line =
+  cond (begins GOAL line && not (empty function)) [ function ++ (45 ∷ front text-Kind.Word (drop 5 line)) ] []
+
+abbrev pub opened : List ℕ → List (List ℕ) → List (List ℕ)
+opened function [] = []
+opened function (line ∷ rest) =
+  cond (begins ERROR line) (opened (function_of line) rest)
+    (goal_in function (skip text-Kind.Blank line) ++ opened function rest)
+
+-- Each name of the second list is in the first.
+abbrev pub within : List (List ℕ) → List (List ℕ) → Bool
+within target [] = true
+within target (name ∷ rest) = has_line name target && within target rest
+
+abbrev pub tried_answer : List ℕ → List (List ℕ) → List Bool → Option Bool
+tried_answer wanted [] closes = none
+tried_answer wanted (one ∷ tried) [] = none
+tried_answer wanted (one ∷ tried) (answer ∷ closes) =
+  cond (same_line one wanted) (some answer) (tried_answer wanted tried closes)
+
+abbrev pub without_member : ℕ → List ℕ → List ℕ
+without_member at wanted = set wanted at 48
+
+abbrev pub is_no : Option Bool → Bool
+is_no none = false
+is_no (some answer) = not answer
+
+-- Each member from the place `i` on is one that the set can't do without. The list is what is left of the set from there.
+abbrev pub is_least : List ℕ → List (List ℕ) → List Bool → ℕ → List ℕ → Bool
+is_least wanted tried closes i [] = true
+is_least wanted tried closes i (x ∷ rest) =
+  cond (eqb x 49) (is_no (tried_answer (without_member i wanted) tried closes)) true
+  && is_least wanted tried closes (suc i) rest
+
+abbrev pub marked_at : List Bool → ℕ → Bool
+marked_at [] i = false
+marked_at (mark ∷ marks) zero = mark
+marked_at (mark ∷ marks) (suc i) = marked_at marks i
+
+abbrev pub is_open_edge : List Bool → ℕ × ℕ → Bool
+is_open_edge marks edge = marked_at marks edge.0 && (ltb edge.1 (length marks) && not (marked_at marks edge.1))
+
+abbrev pub is_open : List Bool → List (ℕ × ℕ) → ℕ → Bool
+is_open marks [] k = false
+is_open marks (edge ∷ edges) zero = is_open_edge marks edge
+is_open marks (edge ∷ edges) (suc k) = is_open marks edges k
+
+-- No marked item uses an item that isn't marked.
+abbrev pub closed : List Bool → List (ℕ × ℕ) → Bool
+closed marks [] = true
+closed marks (edge ∷ edges) = not (is_open_edge marks edge) && closed marks edges
+
+-- Each item of the second list is marked in the first.
+abbrev pub covers : List Bool → List Bool → Bool
+covers marks [] = true
+covers [] (one ∷ start) = false
+covers (mark ∷ marks) (one ∷ start) = (not one || mark) && covers marks start
+
+abbrev pub used_by : List Bool → List (ℕ × ℕ) → ℕ → Bool
+used_by marks [] i = false
+used_by marks (edge ∷ edges) i = (marked_at marks edge.0 && eqb edge.1 i) || used_by marks edges i
+
+-- Each mark from the place `i` on is one of `start`, or has a marked item that uses it.
+abbrev pub grounded : List Bool → List (ℕ × ℕ) → List Bool → ℕ → List Bool → Bool
+grounded start edges marks i [] = true
+grounded start edges marks i (mark ∷ rest) =
+  (not mark || (marked_at start i || used_by marks edges i)) && grounded start edges marks (suc i) rest
+
+abbrev pub unmarked : List Bool → ℕ
+unmarked [] = 0
+unmarked (mark ∷ marks) = cond mark 0 1 + unmarked marks
+
+abbrev pub is_lead : List ℕ → Bool
+is_lead line = empty line || begins DASHES line
+
+abbrev pub next_starts : List (List ℕ) → Bool
+next_starts [] = false
+next_starts (line ∷ rest) = cond (is_lead line) (next_starts rest) (starts_block line)
+
+abbrev pub heads : Bool → List (List ℕ) → List Bool
+heads led [] = []
+heads led (line ∷ rest) =
+  (not led && (starts_block line || (is_lead line && next_starts rest))) ∷ heads (is_lead line) rest
+
+-- The lines of the parts that stay, if the part of the line before has the number `part`.
+abbrev pub without_parts : List Bool → ℕ → List Bool → List (List ℕ) → List ℕ
+without_parts gone part [] lines = []
+without_parts gone part (head ∷ heads) [] = []
+without_parts gone part (head ∷ heads) (line ∷ lines) =
+  cond (marked_at gone (cond head (suc part) part)) [] (line ++ [ 10 ])
+  ++ without_parts gone (cond head (suc part) part) heads lines
+
+-- The text begins with none of the words.
+abbrev pub not_any_of : List ℕ → List (List ℕ) → Bool
+not_any_of text [] = true
+not_any_of text (word ∷ words) = not (begins word text) && not_any_of text words
+
+abbrev pub is_public : List ℕ → Bool
+is_public line =
+  begins PUB line && not_any_of (drop 4 line) [ ABBREV, DATA, RECORD, RULESET, MOD, FROM, USE, INSTANCE ]

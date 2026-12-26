@@ -10,7 +10,8 @@
 //! plan ACTION CRATE WORKSPACE                         copies the crate there and prints what to run in the sandbox
 //! judge ACTION CRATE OUTPUT [--full]                  says what the sandbox's output means
 //!
-//! dev ACTION NOTES STATE [built]                     writes what the sandbox runs for `trial`, `bugs` and `lazy`
+//! dev ACTION NOTES STATE [built]                     writes what the sandbox runs for `trial`, `bugs`, `lazy` and `needless`
+//! probe WORKSPACE NAME NOTES                         in the sandbox: the copies that `needless` tries next, or its report
 //!
 //! For `lazy` both take the names of functions behind these words, and for `bugs` the names of bugs.
 
@@ -21,6 +22,7 @@ mod dev;
 mod files;
 mod lazy;
 mod library;
+mod needless;
 mod outcome;
 mod rounds;
 mod traits;
@@ -43,6 +45,11 @@ const HELP: &str = "Checks a Rattle crate on this machine.
 ~/.claude/skills/rattle/scripts/check extremes CRATE_FOLDER runs a rattle_binary on its worst inputs, up to a million items, each on a stack of 1 MB
 ~/.claude/skills/rattle/scripts/check bugs  CRATE_FOLDER [NAME...]
                                                             breaks the crate as its bugs.toml says, and shows which bugs are refused
+~/.claude/skills/rattle/scripts/check needless CRATE_FOLDER [--lemmas] [--write FOLDER]
+                                                            which hand proofs of goals Rattle doesn't need, and which lemmas
+                                                            nothing uses. It works on copies. --lemmas also finds the lemmas to
+                                                            put into the default tactic: it halves their set, side by side,
+                                                            until none can be left out. --write puts the slim proofs into FOLDER
 ~/.claude/skills/rattle/scripts/check lazy  CRATE_FOLDER [FUNCTION...]
                                                             gives each function a lazy body without its proofs: HOLE if proved
 
@@ -80,6 +87,9 @@ fn main() -> u8 {
             let asked: Vec<&str> = asked.iter().copied().filter(|&word| word != "--full").collect();
             return !outcome::judge_bugs(folder, output, &asked, full) as u8;
         }
+        ["plan", "needless", folder, workspace, words @ ..] => needless::plan(folder, workspace, words),
+        ["probe", workspace, name, notes] => needless::probe(workspace, name, notes),
+        ["judge", "needless", folder, output, words @ ..] => return !needless::judge(folder, output, words) as u8,
         ["dev", action, notes, state] => dev::scripts(action, notes, state, false),
         ["dev", action, notes, state, "built"] => dev::scripts(action, notes, state, true),
         ["plan", "exe", folder, workspace, out] => outcome::plan_exe(folder, workspace, out),

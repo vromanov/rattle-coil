@@ -497,3 +497,23 @@ PUB_START = [ 112, 117, 98 ]
 -- '}'
 abbrev pub CLOSE_BRACE : List ℕ
 CLOSE_BRACE = [ 125 ]
+
+-- '-goal'
+abbrev pub GOAL_END : List ℕ
+GOAL_END = [ 45, 103, 111, 97, 108 ]
+
+-- 'found '
+abbrev pub FOUND_LINE : List ℕ
+FOUND_LINE = [ 102, 111, 117, 110, 100, 32 ]
+
+-- 'ruleset '
+abbrev pub RULESET : List ℕ
+RULESET = [ 114, 117, 108, 101, 115, 101, 116, 32 ]
+
+-- 'mod '
+abbrev pub MOD : List ℕ
+MOD = [ 109, 111, 100, 32 ]
+
+-- 'use '
+abbrev pub USE : List ℕ
+USE = [ 117, 115, 101, 32 ]

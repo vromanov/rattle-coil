@@ -678,3 +678,80 @@ meaning = "an enum whose name only begins so is read"
 file = "src/source.rt"
 old = "&& mentions(line, word)"
 new = "&& has(line, word)"
+
+[[bug]]
+name = "names_part_of_word"
+meaning = "a name counts inside a longer name"
+file = "src/needless.rt"
+old = " && !stands(&text[i..], name.len(), Kind::Name) {"
+new = " {"
+
+[[bug]]
+name = "stopped_trial_is_whole"
+meaning = "a trial that was stopped counts as a whole answer"
+file = "src/needless.rt"
+old = "passed || counted && !other"
+new = "passed || !other"
+
+[[bug]]
+name = "other_error_is_whole"
+meaning = "a trial with a compile error counts as a whole answer"
+file = "src/needless.rt"
+old = "passed || counted && !other"
+new = "passed || counted"
+
+[[bug]]
+name = "goal_without_function"
+meaning = "a goal line outside a function is taken as open"
+file = "src/needless.rt"
+old = " && function.len() > 0 {"
+new = " {"
+
+[[bug]]
+name = "all_within"
+meaning = "a set that leaves a goal open counts as closing it"
+file = "src/needless.rt"
+old = "            return false;\n        }\n        i += 1;\n    }\n    true\n}\n\n/// Whether a set of lemmas"
+new = "        }\n        i += 1;\n    }\n    true\n}\n\n/// Whether a set of lemmas"
+
+[[bug]]
+name = "everything_is_used"
+meaning = "each item counts as used, so nothing is needless"
+file = "src/needless.rt"
+old = "marked.push(start[i]);"
+new = "marked.push(true);"
+
+[[bug]]
+name = "last_use_forgotten"
+meaning = "the last use of the list is not followed"
+file = "src/needless.rt"
+old = "while k < edges.len() {"
+new = "while k + 1 < edges.len() {"
+
+[[bug]]
+name = "untried_is_least"
+meaning = "a lemma that was never left out counts as needed"
+file = "src/needless.rt"
+old = "Some(false) => {}"
+new = "Some(false) | None => {}"
+
+[[bug]]
+name = "next_part_gone"
+meaning = "the part behind a needless proof is taken out"
+file = "src/needless.rt"
+old = "if !(part < gone.len() && gone[part]) {"
+new = "if !(part + 1 < gone.len() && gone[part + 1]) {"
+
+[[bug]]
+name = "comment_stays_behind"
+meaning = "the comment above a definition goes with the one before it"
+file = "src/needless.rt"
+old = "!led && (starts_block(&lines[i]) || lead && next_starts(lines, i + 1))"
+new = "starts_block(&lines[i])"
+
+[[bug]]
+name = "notion_is_lemma"
+meaning = "a notion counts as a lemma for the rule set"
+file = "src/needless.rt"
+old = "!begins(rest, b\"abbrev \") && "
+new = ""

@@ -1,0 +1,252 @@
+-- What the notions of `needless` say of the rest of a list, and of a list with one mark more.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.judge.specs use belongs, closed, covers, front, grounded, is_open, is_open_edge, marked_at, skip, tried_answer, unmarked, used_by,
+  without_parts
+from Rattle.judge.types use text-Kind
+from Rattle.judge.crate.proofs.Tomls use skip_is_shorter
+from RattleGenerated.Prelude use Bool, eqb, ltb
+from native.List use drop, get_elem?, length, set, take
+from std.Bool use cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- So many bytes as `skip` passes are what stands in front.
+pub front_is_take : (kind : text-Kind) (text : List ℕ) (n : ℕ) → n + length (skip kind text) ≡ length text
+  → take n text ≡ front kind text
+front_is_take kind [] zero count = refl
+front_is_take kind [] (suc n) count = refl
+front_is_take kind (x ∷ rest) zero count =
+  let cases : (belongs kind x ≡ true) ⊎ (belongs kind x ≡ false) = grind in
+  elim cases [
+    | inl passed ↦
+      let goes : skip kind (x ∷ rest) ≡ skip kind rest = grind (auto, passed) in
+      absurd (omega (ap length goes, count, skip_is_shorter kind rest))
+    | inr stays ↦ grind (auto, stays)
+  ]
+front_is_take kind (x ∷ rest) (suc n) count =
+  let cases : (belongs kind x ≡ true) ⊎ (belongs kind x ≡ false) = grind in
+  elim cases [
+    | inl passed ↦
+      let goes : skip kind (x ∷ rest) ≡ skip kind rest = grind (auto, passed) in
+      let behind = front_is_take kind rest n (omega (ap length goes, count)) in
+      grind (auto, passed, behind)
+    | inr stays ↦
+      let same : skip kind (x ∷ rest) ≡ x ∷ rest = grind (auto, stays) in
+      absurd (omega (ap length same, count))
+  ]
+
+pub tried_no_answers : (wanted : List ℕ) (tried : List (List ℕ)) → tried_answer wanted tried [] ≡ none
+tried_no_answers wanted [] = refl
+tried_no_answers wanted (one ∷ tried) = refl
+
+pub marked_here : (marks : List Bool) (i : ℕ) (mark : Bool) → get_elem? marks i ≡ some mark → marked_at marks i ≡ mark
+marked_here [] i mark found = absurd (grind only found)
+marked_here (first ∷ marks) zero mark found = grind
+marked_here (first ∷ marks) (suc i) mark found = marked_here marks i mark found
+
+pub marked_past : (marks : List Bool) (i : ℕ) → length marks ≤ i → marked_at marks i ≡ false
+marked_past [] i past = refl
+marked_past (first ∷ marks) zero past = absurd omega
+marked_past (first ∷ marks) (suc i) past = marked_past marks i omega
+
+pub open_at : (marks : List Bool) (edges : List (ℕ × ℕ)) (k : ℕ) (edge : ℕ × ℕ) → get_elem? edges k ≡ some edge
+  → is_open marks edges k ≡ is_open_edge marks edge
+open_at marks [] k edge found = absurd (grind only found)
+open_at marks (first ∷ edges) zero edge found =
+  let same : first ≡ edge = grind in ap (is_open_edge marks) same
+open_at marks (first ∷ edges) (suc k) edge found = open_at marks edges k edge found
+
+pub open_below : (marks : List Bool) (edges : List (ℕ × ℕ)) (k : ℕ) → is_open marks edges k ≡ true → k < length edges
+open_below marks [] k is_one = absurd (grind only is_one)
+open_below marks (first ∷ edges) zero is_one = omega
+open_below marks (first ∷ edges) (suc k) is_one = omega (open_below marks edges k is_one)
+
+pub closed_next : (marks : List Bool) (edges : List (ℕ × ℕ)) (k : ℕ) (edge : ℕ × ℕ) → get_elem? edges k ≡ some edge
+  → is_open_edge marks edge ≡ false → closed marks (drop k edges) ≡ closed marks (drop (suc k) edges)
+closed_next marks [] k edge found shut = absurd (grind only found)
+closed_next marks (first ∷ edges) zero edge found shut =
+  let same : first ≡ edge = grind in
+  let still : is_open_edge marks first ≡ false = ap (is_open_edge marks) same ∙ shut in
+  ap (λ one. not one && closed marks edges) still
+closed_next marks (first ∷ edges) (suc k) edge found shut = closed_next marks edges k edge found shut
+
+pub take_one_more : (marks : List Bool) (i : ℕ) (mark : Bool) → get_elem? marks i ≡ some mark
+  → take i marks ++ [ mark ] ≡ take (suc i) marks
+take_one_more [] i mark found = absurd (grind only found)
+take_one_more (first ∷ marks) zero mark found =
+  let same : first ≡ mark = grind in ap (λ one. [ one ]) (sym same)
+take_one_more (first ∷ marks) (suc i) mark found = ap (λ rest. first ∷ rest) (take_one_more marks i mark found)
+
+pub take_all : (marks : List Bool) (i : ℕ) → length marks ≤ i → take i marks ≡ marks
+take_all [] zero all = refl
+take_all [] (suc i) all = refl
+take_all (first ∷ marks) zero all = absurd omega
+take_all (first ∷ marks) (suc i) all = ap (λ rest. first ∷ rest) (take_all marks i omega)
+
+pub covers_itself : (marks : List Bool) → covers marks marks ≡ true
+covers_itself [] = refl
+covers_itself (mark ∷ marks) = grind (auto, covers_itself marks)
+
+pub covers_set : (marks start : List Bool) (at : ℕ) → covers marks start ≡ true → covers (set marks at true) start ≡ true
+covers_set marks [] at held = refl
+covers_set [] (one ∷ start) at held = absurd (grind only held)
+covers_set (mark ∷ marks) (one ∷ start) zero held = grind auto
+covers_set (mark ∷ marks) (one ∷ start) (suc at) held =
+  let rest : covers marks start ≡ true = grind auto in
+  grind (auto, covers_set marks start at rest)
+
+pub set_keeps : (marks : List Bool) (at j : ℕ) → marked_at marks j ≡ true → marked_at (set marks at true) j ≡ true
+set_keeps [] at j held = absurd (grind only held)
+set_keeps (mark ∷ marks) zero zero held = refl
+set_keeps (mark ∷ marks) zero (suc j) held = held
+set_keeps (mark ∷ marks) (suc at) zero held = held
+set_keeps (mark ∷ marks) (suc at) (suc j) held = set_keeps marks at j held
+
+-- A mark after one more was set is that one, or was there before.
+pub set_other : (marks : List Bool) (at j : ℕ) → marked_at (set marks at true) j ≡ true
+  → (j ≡ at) ⊎ (marked_at marks j ≡ true)
+set_other [] at j held = inr held
+set_other (mark ∷ marks) zero zero held = inl refl
+set_other (mark ∷ marks) zero (suc j) held = inr held
+set_other (mark ∷ marks) (suc at) zero held = inr held
+set_other (mark ∷ marks) (suc at) (suc j) held = elim (set_other marks at j held) [
+    | inl same ↦ inl (ap suc same)
+    | inr before ↦ inr before
+  ]
+
+pub unmarked_set : (marks : List Bool) (at : ℕ) → at < length marks → marked_at marks at ≡ false
+  → suc (unmarked (set marks at true)) ≡ unmarked marks
+unmarked_set [] at inside clear = absurd omega
+unmarked_set (mark ∷ marks) zero inside clear =
+  let is : mark ≡ false = clear in grind (auto, is)
+unmarked_set (mark ∷ marks) (suc at) inside clear =
+  let rest = unmarked_set marks at omega clear in
+  omega (rest)
+
+pub either : (one other : Bool) → one ≡ true → (one || other) ≡ true
+either one other held = ap (λ first. first || other) held
+
+pub used_by_edge : (marks : List Bool) (edges : List (ℕ × ℕ)) (k : ℕ) (edge : ℕ × ℕ) → get_elem? edges k ≡ some edge
+  → marked_at marks edge.0 ≡ true → used_by marks edges edge.1 ≡ true
+used_by_edge marks [] k edge found held = absurd (grind only found)
+used_by_edge marks (first ∷ edges) zero edge found held =
+  let same : first ≡ edge = grind in
+  grind (auto, ap (λ one. marked_at marks one.0) same, ap (λ one. one.1) same, held)
+used_by_edge marks (first ∷ edges) (suc k) edge found held =
+  grind (auto, used_by_edge marks edges k edge found held)
+
+pub used_by_more : (marks : List Bool) (edges : List (ℕ × ℕ)) (at i : ℕ) → used_by marks edges i ≡ true
+  → used_by (set marks at true) edges i ≡ true
+used_by_more marks [] at i used = absurd (grind only used)
+used_by_more marks (edge ∷ edges) at i used =
+  let cases : (marked_at marks edge.0 ≡ true) ⊎ (marked_at marks edge.0 ≡ false) = grind in
+  elim cases [
+    | inl here ↦
+      let still = set_keeps marks at edge.0 here in
+      let after : (used_by marks edges i ≡ true) ⊎ (eqb edge.1 i ≡ true) = grind auto in
+      elim after [
+        | inl later ↦ grind (auto, used_by_more marks edges at i later)
+        | inr this ↦ grind (auto, still, this)
+      ]
+    | inr away ↦
+      let later : used_by marks edges i ≡ true = grind auto in
+      grind (auto, used_by_more marks edges at i later)
+  ]
+
+pub grounded_of : (start : List Bool) (edges : List (ℕ × ℕ)) (marks : List Bool) (i : ℕ) (rest : List Bool)
+  → ((j : ℕ) → marked_at rest j ≡ true → (marked_at start (i + j) || used_by marks edges (i + j)) ≡ true)
+  → grounded start edges marks i rest ≡ true
+grounded_of start edges marks i [] each = refl
+grounded_of start edges marks i (mark ∷ rest) each =
+  let behind = grounded_of start edges marks (suc i) rest
+    (λ j held. subst (λ n. (marked_at start n || used_by marks edges n) ≡ true) omega (each (suc j) held)) in
+  let cases : (mark ≡ true) ⊎ (mark ≡ false) = grind in
+  elim cases [
+    | inl set ↦
+      let why : (marked_at start i || used_by marks edges i) ≡ true =
+        subst (λ n. (marked_at start n || used_by marks edges n) ≡ true) omega (each 0 set) in
+      grind (auto, why, behind)
+    | inr clear ↦ grind (auto, clear, behind)
+  ]
+
+pub grounded_at : (start : List Bool) (edges : List (ℕ × ℕ)) (marks : List Bool) (i : ℕ) (rest : List Bool)
+  → grounded start edges marks i rest ≡ true → (j : ℕ) → marked_at rest j ≡ true
+  → (marked_at start (i + j) || used_by marks edges (i + j)) ≡ true
+grounded_at start edges marks i [] held j marked = absurd (grind only marked)
+grounded_at start edges marks i (mark ∷ rest) held zero marked =
+  let set : mark ≡ true = marked in
+  let why : (marked_at start i || used_by marks edges i) ≡ true = grind (auto, held, set) in
+  subst (λ n. (marked_at start n || used_by marks edges n) ≡ true) omega why
+grounded_at start edges marks i (mark ∷ rest) held (suc j) marked =
+  let behind : grounded start edges marks (suc i) rest ≡ true = grind auto in
+  subst (λ n. (marked_at start n || used_by marks edges n) ≡ true) omega
+    (grounded_at start edges marks (suc i) rest behind j marked)
+
+pub grounded_start : (start : List Bool) (edges : List (ℕ × ℕ)) → grounded start edges start 0 start ≡ true
+grounded_start start edges = grounded_of start edges start 0 start
+  (λ j held. either (marked_at start (0 + j)) (used_by start edges (0 + j))
+    (subst (λ n. marked_at start n ≡ true) omega held))
+
+-- One more mark, of an item that a marked one uses, keeps each mark with a reason.
+pub grounded_set : (start : List Bool) (edges : List (ℕ × ℕ)) (marks : List Bool) (k : ℕ) (edge : ℕ × ℕ)
+  → get_elem? edges k ≡ some edge → marked_at marks edge.0 ≡ true → grounded start edges marks 0 marks ≡ true
+  → grounded start edges (set marks edge.1 true) 0 (set marks edge.1 true) ≡ true
+grounded_set start edges marks k edge found uses held =
+  let more = set marks edge.1 true in
+  grounded_of start edges more 0 more (λ j marked. elim (set_other marks edge.1 j marked) [
+      | inl this ↦
+        let used : used_by more edges edge.1 ≡ true =
+          used_by_edge more edges k edge found (set_keeps marks edge.1 edge.0 uses) in
+        let same : 0 + j ≡ edge.1 = omega this in
+        grind (ap (used_by more edges) same, used)
+      | inr before ↦
+        let why = grounded_at start edges marks 0 marks held j before in
+        let cases : (marked_at start (0 + j) ≡ true) ⊎ (marked_at start (0 + j) ≡ false) = grind in
+        elim cases [
+          | inl first ↦ either (marked_at start (0 + j)) (used_by more edges (0 + j)) first
+          | inr other ↦
+            let used : used_by marks edges (0 + j) ≡ true = grind (why, other) in
+            grind (used_by_more marks edges edge.1 (0 + j) used, other)
+        ]
+    ])
+
+-- What `without_parts` takes of the line at `i`, and what it reads behind it.
+pub without_next : (gone : List Bool) (part : ℕ) (heads : List Bool) (lines : List (List ℕ)) (i : ℕ) (head : Bool)
+  (line : List ℕ) → get_elem? heads i ≡ some head → get_elem? lines i ≡ some line
+  → without_parts gone part (drop i heads) (drop i lines)
+    ≡ cond (marked_at gone (cond head (suc part) part)) [] (line ++ [ 10 ])
+      ++ without_parts gone (cond head (suc part) part) (drop (suc i) heads) (drop (suc i) lines)
+without_next gone part [] lines i head line at_head at_line = absurd (grind only at_head)
+without_next gone part (one ∷ heads) [] i head line at_head at_line = absurd (grind only at_line)
+without_next gone part (one ∷ heads) (first ∷ lines) zero head line at_head at_line =
+  let same_head : one ≡ head = grind in
+  let same_line : first ≡ line = grind in
+  ap (λ h. cond (marked_at gone (cond h (suc part) part)) [] (first ++ [ 10 ])
+      ++ without_parts gone (cond h (suc part) part) heads lines) same_head
+    ∙ ap (λ l. cond (marked_at gone (cond head (suc part) part)) [] (l ++ [ 10 ])
+      ++ without_parts gone (cond head (suc part) part) heads lines) same_line
+without_next gone part (one ∷ heads) (first ∷ lines) (suc i) head line at_head at_line =
+  without_next gone part heads lines i head line at_head at_line
+
+pub open_parts : (marks : List Bool) (edge : ℕ × ℕ) → is_open_edge marks edge ≡ true
+  → (marked_at marks edge.0 ≡ true) × (edge.1 < length marks) × (marked_at marks edge.1 ≡ false)
+open_parts marks edge is_one = (grind auto, grind auto, grind auto)
+
+-- A line of a part that is gone is passed over, whatever it says.
+pub without_gone : (gone : List Bool) (part : ℕ) (heads : List Bool) (lines : List (List ℕ)) (i : ℕ) (head : Bool)
+  → get_elem? heads i ≡ some head → i < length lines → marked_at gone (cond head (suc part) part) ≡ true
+  → without_parts gone part (drop i heads) (drop i lines)
+    ≡ without_parts gone (cond head (suc part) part) (drop (suc i) heads) (drop (suc i) lines)
+without_gone gone part [] lines i head at_head inside goes = absurd (grind only at_head)
+without_gone gone part (one ∷ heads) [] i head at_head inside goes = absurd omega
+without_gone gone part (one ∷ heads) (first ∷ lines) zero head at_head inside goes =
+  let same : one ≡ head = grind in
+  let still : marked_at gone (cond one (suc part) part) ≡ true =
+    ap (λ h. marked_at gone (cond h (suc part) part)) same ∙ goes in
+  ap (λ skipped. cond skipped [] (first ++ [ 10 ]) ++ without_parts gone (cond one (suc part) part) heads lines) still
+    ∙ ap (λ h. without_parts gone (cond h (suc part) part) heads lines) same
+without_gone gone part (one ∷ heads) (first ∷ lines) (suc i) head at_head inside goes =
+  without_gone gone part heads lines i head at_head omega goes
