@@ -79,8 +79,8 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 - **Say "nothing changed" about the whole value.** A part that asks for no new picture promises `self.new ≡ self.old`, not only that it looks the same.
   Then a program made of parts can promise the same about itself.
 - **Give a method of an `impl Trait` its own `spec ... no_effects`.** It may stand there though the trait has none. Without it a `view` that allocates passes.
-- **Prove how the program uses the system.** A trait with contracts, as `Folders` in `rattle/scan` of the disk map: the proof then holds for
-  every answer of the disk. Or declare the system's function in an `unsafe extern "C"` block with a contract, as `rattle/listing` of the disk map
+- **Prove how the program uses the system.** A trait with contracts, as `Folders` in `crates/scan` of the [disk map](https://github.com/vromanov/diskmap): the proof then holds for
+  every answer of the disk. Or declare the system's function in an `unsafe extern "C"` block with a contract, as `crates/listing` of the disk map
   does. The verdict takes it as an axiom and prints it. One false axiom makes the whole verdict worthless,
   so test each one on the real system: a probe made 195,207 calls. Claim only what the vendor's documents promise.
   A raw pointer without a starred clause is taken as "touches nothing there": take a `&mut`.
@@ -106,8 +106,8 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 
 A contract speaks of the result, not of the time. So a function with a loop returns how many rounds it made, as a `Steps` that exists only in the proof.
 The library is `library/steps` of this skill. A crate has it as a crate beside its own, and depends on `//crates/steps`. `coil new` puts it
-there as `../steps`, unless a folder of that name exists. For a crate that exists, copy the library's folder beside it. The disk map has
-the same library in `../diskmap/rattle/steps`, and `rattle/bisect` there uses it.
+there as `../steps`, unless a folder of that name exists. For a crate that exists, copy the library's folder beside it. [rattle-base](https://github.com/vromanov/rattle-base)
+has the same library in `crates/steps`, and `crates/bisect` there uses it.
 
 ```rattle
 let mut steps = Steps::none();
@@ -137,7 +137,7 @@ for &item in items {
 
 ## Speed and memory
 
-Measured against the same program in Rust with `-O3` and AVX2 on this machine:
+Measured against the same program in Rust with `-O3` and AVX2 on one desktop computer:
 
 | Work | Rust | Rattle |
 |---|---|---|
@@ -150,7 +150,7 @@ Measured against the same program in Rust with `-O3` and AVX2 on this machine:
 - **Run the worst inputs for real, with `coil extremes CRATE`.** Proofs say nothing about the stack or the seconds.
   The crate is a `rattle_binary`. Without arguments it prints one line for each case, with how its time and its
   memory may grow: `tile:zeros nlog 0`. Time is `1`, `log`, `n` or `nlog`, memory is `0`, `1` or `n`. With `CASE N` it builds that
-  input and calls `probe::measure`. Copy `probe.rt` from the example, `rattle/extremes` in `../diskmap`.
+  input and calls `probe::measure`. Copy `probe.rt` from the example, `crates/extremes` of the disk map.
   - A Windows program of ours has about 63 MiB of stack: its start takes 64 MiB, and the 1 MB in the `.exe` header isn't used.
     `extremes` tries each case with 1 MB, in a copy of the program that it patches, and says so. With 63 MiB a recursion of 100,000
     levels with 256-byte frames passes, and it fails only later, on larger data or on a thread, which has 2 MiB. Each case is a

@@ -1,0 +1,75 @@
+# How `coil` avoids work, and how it runs the compiler
+
+This page is about the design that spans several parts. What a single part does stands at the top of its source file.
+
+The order of the steps comes from the crate `plan`, and whether a step has to run from `keep`. Both are proved.
+`plan` promises of each list of steps that:
+
+- each input is a source or an output of an earlier step, and no file is written twice,
+- the libraries come each after those below it, and the number of steps has a bound,
+- nothing is forgotten: each library has its steps, and the last step has each file of the sources, specs and proofs.
+
+`keep` promises that a step is skipped only if the program's digests, all words, and the name and digest of each
+input are those with which its outputs were made. Two different steps never have the same text. No promise says that
+the words are the ones that the compiler needs: a test compares them with those of Rattle's own build.
+
+## What a build takes over
+
+A step's record holds the digests of the compiler and of each input, all words, and the digest of each file that the
+step wrote. A build takes an output of an earlier run only while it holds what its step wrote, and reads each of
+these files anew. A trial trusts their size and time of last write. No build reads a trial's cache of the prover.
+
+The records are trusted: only `coil` writes them, and the sandbox can't. Someone with your rights who changes both
+an output and its record is not caught.
+
+## What all projects share
+
+The check of the logic and the steps of the standard library read the toolchain alone. So they are done once for each
+toolchain, and every project takes them. `coil prepare` proves them from nothing. Of two runs at once, one proves and
+the other waits. A run that is stopped leaves no record of the step that it was at, so that step runs again.
+
+A toolchain that others use is never changed: a new one has a folder of its own, and the file `current` in the home
+names it only when its prepare ended well.
+
+For a trial, `coil` also packs the files that a prover reads into one file, which the prover maps into memory instead
+of opening thousands of them. A build reads the files themselves.
+
+## What a state keeps
+
+- A state belongs to one project folder, so two copies of a repository have their own.
+- Of each step of a library, the outputs of its last 4 texts are kept. Going back to one of them, as `git switch`
+  does, runs no step.
+- A new compiler or prover empties the state.
+
+The states and the shared parts take at most 10 GB together, and one that no run used for 14 days is deleted. `coil`
+deletes the states that were used longest ago first, and says each, with its project and size. The state of the
+current run stays. The shared part takes about 3 GB.
+
+## The sandbox
+
+A step's program runs in a Windows AppContainer without network, with at most 8 processors and 14 GB, in a folder of
+its own, the **stage**. If `coil` ends, its programs end.
+
+Before a step, the stage is made to hold the step's declared inputs and nothing else. So a step that reads anything
+else by name fails at once.
+
+| The sandbox may | Where |
+|---|---|
+| read | the toolchain and the shared part |
+| change | the stages of its own project |
+| nothing else | your project is copied into the stage, and is never changed |
+
+A folder of the prover's outputs has to tell upper from lower case. Windows sets that only for someone with full
+control of the folder, so `coil` grants it to you where your disk gives less.
+
+## The object-code step is left out
+
+Rattle's own build also compiles each library to object code. `coil` doesn't: no proof rests on that code, and a
+program is compiled whole when it gets its verdict. That step can refuse a library with a type that is too large,
+such as an array of 2⁴⁰ bytes in a struct. The other steps refused each such case that was tried. If there is one
+that they take, `coil` says `proved` where Rattle's own build fails, and no program can use that part.
+
+## A slow run
+
+Each run writes the seconds of each part into `logs/times.log` of its state. A step that was much shorter on a
+processor than in all waited, for a processor or for the disk.
