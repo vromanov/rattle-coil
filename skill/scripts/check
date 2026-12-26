@@ -2,7 +2,7 @@
 # Checks a Rattle crate on this machine. `check help` shows the commands.
 # This part only starts programs. The Rattle program in ../tool decides and prints, and it is built here when it changed.
 set -u
-skill=$(cd "$(dirname "$0")/.." && pwd)
+skill=${RATTLE_SKILL:-$(cd "$(dirname "$0")/.." && pwd)}
 export RATTLE_LAB="${RATTLE_LAB:-~/lab/lab}"
 
 if [ "$(uname -s)" != Linux ]; then
@@ -15,6 +15,13 @@ fi
 
 export RATTLE_SKILL="$skill" LC_ALL=C.UTF-8
 lab=$RATTLE_LAB
+# A shell reads its script while it runs, and Windows lets nobody replace a file that is read. So a run reads a copy in the lab.
+case $0 in "$lab"/bin/run-*) ;; *)
+  mkdir -p "$lab/bin" && copy=$lab/bin/run-$(sha256sum <"$0" | cut -c1-16) &&
+    { [ -s "$copy" ] || { find "$lab/bin" -name 'run-*' -mtime +7 -delete; cp "$0" "$copy.$$" && mv "$copy.$$" "$copy"; }; } && exec sh "$copy" "$@"
+  echo "error: can't write below $lab/bin" >&2
+  exit 2 ;;
+esac
 program=$lab/bin/check
 
 fail() {
@@ -32,12 +39,14 @@ folder() {
 }
 
 # Takes the first free workspace. Two checks in one would share a Bazel server, and the end of one would kill the other's.
-# A whole verdict can have to prove the standard library, which takes 8 GB, so only one `build` runs at a time.
+# The first verdict after a new compiler proves the standard library, which takes 8 GB. So a `build` runs alone until one has passed with
+# this compiler, whose digest is in $std, and behind that they run side by side.
 # The locks end with this script: the programs below don't get the files 8 and 9.
 take_place() {
   if [ "$1" = build ]; then
     exec 9>"$lab/whole.lock"
-    flock -n 9 || { echo "another build is running, this one waits for its end" >&2; flock 9; }
+    if [ "${std:-}" ] && [ -f "$lab/answers/std-$std" ]; then alone=-s; else alone=-x; fi
+    flock $alone -n 9 || { echo "a build that needs the machine for itself is running or waits, this one waits for its end" >&2; flock $alone 9; }
   fi
   waits=
   while :; do
@@ -98,7 +107,7 @@ compiler() {
 # What this run is made of, for the copies that `plan` listed in the notes.
 stamp_run() {
   rm -rf "$state/now" && mkdir -p "$state/now/own" || fail "can't write below $state"
-  { sha256sum <"$program"; sha256sum <"$skill/scripts/check"; cat "$notes/compiler"; } >"$state/now/shared"
+  { sha256sum <"$program"; sha256sum <"$0"; cat "$notes/compiler"; } >"$state/now/shared"
   {
     read -r name _
     read -r below
@@ -182,8 +191,9 @@ prepare() {
 # files in the notes' `inputs`, by their paths below $1. So the same text has the same name in each worktree. `all` reads the
 # compiler once for all that it asks, and each answer that is kept reads it again.
 name_answer() {
-  { printf '%s\n' "$asked"; sha256sum <"$program"; sha256sum <"$skill/scripts/check"; } >"$notes/question-$2" &&
-    if [ "$2" = before ] && [ "${same_compiler:-}" ]; then cat "$same_compiler"; else compiler; fi >>"$notes/question-$2" && (
+  { printf '%s\n' "$asked"; sha256sum <"$program"; sha256sum <"$0"; } >"$notes/question-$2" &&
+    if [ "$2" = before ] && [ "${same_compiler:-}" ]; then cat "$same_compiler"; else compiler; fi >"$notes/compiler-$2" &&
+    cat "$notes/compiler-$2" >>"$notes/question-$2" && (
     cd "$1" && notes=$notes/$2 && mkdir -p "$notes" && digests $(cat "$notes/../inputs")
   ) >>"$notes/question-$2" && sha256sum <"$notes/question-$2" | cut -c1-32
 }
@@ -195,6 +205,7 @@ recall() {
   asked="$action $full $*"
   case $action in build) "$program" inputs "$crate" ;; *) "$program" inputs "$crate" bugs ;; esac >"$notes/inputs" || exit
   key=$(name_answer "$(dirname "$crate")" before) && [ "$key" ] || fail "can't read the files of $crate"
+  std=$(cut -c1-32 "$notes/compiler-before")
   [ ! "$again" ] && [ -s "$lab/answers/$key" ] || return 0
   touch "$lab/answers/$key"
   cat "$lab/answers/$key"
@@ -207,6 +218,7 @@ keep_answer() {
   case $action in build) root=$work/crates ;; *) root=$(dirname "$crate") ;; esac
   [ "$(name_answer "$root" after)" = "$key" ] || return 0
   mkdir -p "$lab/answers" && find "$lab/answers" -type f -mtime +30 -delete
+  [ "$action" != build ] || touch "$lab/answers/std-$std"
   { cat "$notes/answer"; echo "Known since $(date '+%Y-%m-%d %H:%M'): the text, the tool and the compiler are the same. --again checks anew"; } \
     >"$lab/answers/new-$$" && mv "$lab/answers/new-$$" "$lab/answers/$key"
 }
@@ -268,20 +280,25 @@ if [ "$action" = all ]; then
   [ -s "$notes/crates" ] || fail "no crate in $*"
   # One command for one crate. What isn't as wanted is printed whole at the end.
   cat >"$notes/one" <<'END'
+set -- "${1%% *}" "${1#* }"
 out=$notes/$1-${2##*/}
-sh "$skill/scripts/check" "$1" "$2" $again >"$out" 2>"$out.err"; status=$?
+sh "$script" "$1" "$2" $again >"$out" 2>"$out.err"; status=$?
 known=; tail -1 "$out" | grep -q '^Known since' && known=', known'
 if [ $status = 0 ]; then echo "$1 ${2##*/}: as wanted$known"; else echo "$1 ${2##*/}: NOT as wanted"; echo "$out" >>"$notes/failed"; fi
 END
   work=$lab/work/main
   same_compiler=$notes/same_compiler
   compiler >"$same_compiler"
-  export notes skill again same_compiler
-  # One build runs at a time in the lab, and three checks in all.
-  xargs -d '\n' -P 1 -I{} sh "$notes/one" build {} <"$notes/crates" >"$notes/builds" &
-  while read -r one; do [ ! -f "$one/bugs.toml" ] || echo "$one"; done <"$notes/crates" |
-    xargs -r -d '\n' -P 2 -I{} sh "$notes/one" bugs {} >"$notes/bugs"
-  wait
+  script=$0
+  export notes script again same_compiler
+  # Two at a time, so that one of the three places is left for a trial.
+  while read -r one; do
+    echo "build $one"
+    [ ! -f "$one/bugs.toml" ] || echo "bugs $one"
+  done <"$notes/crates" | xargs -d '\n' -P 2 -I{} sh "$notes/one" {} >"$notes/told" &
+  wait $!
+  grep '^build ' "$notes/told" >"$notes/builds"
+  grep '^bugs ' "$notes/told" >"$notes/bugs"
   if [ "$full" ]; then cat "$notes/builds" "$notes/bugs"; fi
   for what in builds bugs; do
     echo "$what: $(grep -c ': as wanted' "$notes/$what") of $(grep -c . "$notes/$what") as wanted, $(grep -c ', known$' "$notes/$what") of them known before"

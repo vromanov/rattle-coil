@@ -36,7 +36,7 @@ This skill adds what to promise, how to check it on this machine, and what you c
 A crate can use the one beside it as `deps = ["//crates/NAME"]`.
 `build`, `bugs`, `lazy` and `needless` keep each answer that is as wanted: the same text, tool and compiler get it in 1 s, in each worktree, and the last
 line says since when it is known. So never leave a check out to save time. `--again` checks anew.
-Three checks run at a time, and one `build`. More of them wait, so run a long one in the background, not under `timeout`.
+Three checks run at a time. The first `build` after a new compiler runs alone. More of them wait, so run a long one in the background, not under `timeout`.
 
 ## What all code promises
 
