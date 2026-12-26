@@ -2,7 +2,8 @@
 
     py -I tests/tidy.py COIL PROJECT SCRATCH TOOLCHAIN
 
-SCRATCH is an empty folder that stands for %LOCALAPPDATA%: the states are made under it, so no real one is touched.
+SCRATCH is an empty folder that stands for the folder of `coil`, `COIL_HOME`: the states are made under it, so no real one
+is touched.
 PROJECT has `steps`. The big files are sparse: they have a size and take no disk.
 """
 
@@ -13,10 +14,10 @@ import sys
 import time
 
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
-root = scratch / "coil"
+root = scratch / "states"
 environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
 parts = scratch / "parts"
-environment |= {"LOCALAPPDATA": str(scratch), "COIL_TOOLCHAIN": str(toolchain), "COIL_SHARED": str(parts)}
+environment |= {"COIL_HOME": str(scratch), "COIL_TOOLCHAIN": str(toolchain), "COIL_SHARED": str(parts)}
 failed = []
 GB = 1_000_000_000
 

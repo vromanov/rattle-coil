@@ -122,6 +122,9 @@ fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]
     };
     run.open_stage(crate::kind_name(&step.kind))?;
     let healthy = format!("{}/{cache}", run.store.stage);
+    // The bugs' caches have second names of its files: what they hold has to be the same after all bugs.
+    let before = run.store.digest_tree(&healthy)?;
+    let mut made = store::Twinned { linked: 0, copied: 0, bytes: 0 };
     let Some(sandbox) = &run.sandbox else {
         return Err(String::from("there is no sandbox"));
     };
@@ -144,7 +147,7 @@ fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]
             let stage = run.store.stage.clone();
             // Each bug starts from the healthy library's cache, so that it says what it would say alone.
             if run.store.exists(&healthy) {
-                run.store.mirror_folder(&healthy, &format!("{stage}/{cache}"))?;
+                run.store.twin_folder(&healthy, &format!("{stage}/{cache}"), &mut made)?;
             }
             // The copy in the stage is this run's own: the bug goes into it, and into nothing else.
             store::write(&format!("{stage}/crates/{name}/{}", bug.file), &files[next])?;
@@ -178,6 +181,14 @@ fn tried(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[Vec<u8>]
         eprint!("\rcoil: {done} of {} bugs", bugs.len());
     }
     eprintln!();
+    let megabytes = made.bytes as f64 / 1e6;
+    run.clock.say(&format!(
+        "  the caches of the bugs: {} second names, {} files copied, {megabytes:.0} MB", made.linked, made.copied
+    ));
+    if run.store.digest_tree(&healthy)? != before {
+        run.store.remove(&healthy)?;
+        return Err(String::from("a bug changed the healthy library's cache of AnTT: there is no answer. Run it again"));
+    }
     // The copies of the cache are of no use to another run, and a large library's takes 100 MB.
     for worker in 0..WORKERS {
         run.store.remove(&format!("{}/bug{worker}/{cache}", trial::parent(&run.store.stage)))?;
@@ -310,7 +321,13 @@ pub fn bugs(folder: &str, asked: &[String], full: bool) -> Result<bool, String> 
         show(&printed, full);
         return Err(String::from("the unbroken crate doesn't pass, so the bugs say nothing"));
     }
-    let said = tried(&mut opened.run, &opened.name, step, &bugs, &files)?;
+    let said = match tried(&mut opened.run, &opened.name, step, &bugs, &files) {
+        Ok(said) => said,
+        Err(problem) => {
+            opened.close()?;
+            return Err(problem);
+        }
+    };
     let lost: Vec<&str> =
         bugs.iter().zip(&said).filter(|(_, printed)| printed.no_answer.is_some()).map(|(bug, _)| bug.name.as_str()).collect();
     if !lost.is_empty() {

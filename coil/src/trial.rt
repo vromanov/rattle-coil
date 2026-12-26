@@ -7,7 +7,7 @@ use crate::project::{self, Places};
 use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
-use crate::win::{Api, close, full_path, list, program_path, stat, wait_lock};
+use crate::win::{Api, close, full_path, list, stat, wait_lock};
 use keep::Read;
 use plan::{Kind, Step, Tools};
 use std::collections::BTreeSet;
@@ -134,8 +134,8 @@ impl Run {
             return Ok(());
         }
         let started = Instant::now();
-        let name = format!("coil-{}", &hex_digest(&self.store.api, self.state.as_bytes())?[..16]);
-        self.sandbox = Some(Sandbox::open(self.store.api, &name, &format!("{}/granted", self.state))?);
+        let digest = hex_digest(&self.store.api, self.state.as_bytes())?;
+        self.sandbox = Some(Sandbox::open(self.store.api, &digest, &format!("{}/granted", self.state))?);
         self.clock.phase("the container", started);
         Ok(())
     }
@@ -623,16 +623,19 @@ pub struct Opened {
     is_build: bool,
 }
 
+/// Where all that `coil` writes lies, unless `COIL_HOME` names another folder: the toolchain, the shared part and the
+/// states. Not on the drive of Windows.
+const HOME: &str = "coil";
+
+#[unconfined]
+pub fn home() -> String {
+    variable("COIL_HOME").unwrap_or_else(|| String::from(HOME))
+}
+
 /// Where the toolchain is.
 #[unconfined]
-pub fn toolchain_folder(api: &Api) -> Result<String, String> {
-    match variable("COIL_TOOLCHAIN") {
-        Some(folder) => Ok(folder),
-        None => {
-            let exe = as_windows(&program_path(api)?);
-            Ok(format!("{}/toolchain", parent(parent(&exe))))
-        }
-    }
+pub fn toolchain_folder() -> String {
+    variable("COIL_TOOLCHAIN").unwrap_or_else(|| format!("{}/toolchain", home()))
 }
 
 /// The folder with the shared part of each toolchain: it comes with the toolchain's folder.
@@ -686,13 +689,12 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
     let Some((project_folder, name)) = folder.rsplit_once('/') else {
         return Err(format!("{folder} is no folder of a library"));
     };
-    let toolchain_folder = toolchain_folder(&api)?;
+    let toolchain_folder = toolchain_folder();
     let anew = own_state.is_some();
     let (root, state) = match own_state.or_else(|| variable("COIL_STATE")) {
         Some(state) => (None, state),
         None => {
-            let local = variable("LOCALAPPDATA").ok_or_else(|| String::from("LOCALAPPDATA isn't set"))?;
-            let root = format!("{local}/coil");
+            let root = format!("{}/states", home());
             let state = format!("{root}/{}", &hex_digest(&api, project_folder.as_bytes())?[..16]);
             (Some(root), state)
         }
@@ -780,9 +782,6 @@ impl Opened {
         let ending = Instant::now();
         self.run.unlock_shared();
         let saved = self.run.store.save();
-        if let Some(sandbox) = self.run.sandbox.take() {
-            sandbox.close();
-        }
         self.run.clock.phase("the end", ending);
         let tidied = self.tidy();
         close(&self.api, self.held);

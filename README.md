@@ -24,9 +24,13 @@ words of `check build`. It ends with 0 if it says so, with 1 if a step refuses o
 with 2 if `coil` can't tell.
 
 `coil bugs` ends with 0 if each bug is refused. It checks the healthy library first, and stops if that doesn't pass.
-Each bug goes into a copy of the library in a stage of its own, with a copy of the healthy library's cache of AnTT, so
-only the library's trial runs again. Four run at once, on eight processors and with 16 GB together. Neither the project
-nor what the state keeps of the healthy library changes.
+Each bug goes into a copy of the library in a stage of its own, with the healthy library's cache of AnTT, so only the
+library's trial runs again. Four run at once, on eight processors and with 16 GB together. Neither the project nor what
+the state keeps of the healthy library changes.
+
+A bug's cache names the compiled modules of the healthy one (`theorem.cache/**/*.oantt`, but not below `carried`) instead
+of holding copies: AnTT writes such a file whole and renames it into place. All that it writes in place is copied. The
+healthy cache's digest is taken before and after all bugs: if it changed, the cache is deleted and there is no answer.
 
 | Name | Meaning |
 |---|---|
@@ -34,12 +38,23 @@ nor what the state keeps of the healthy library changes.
 | `TOOLCHAIN` | a file that names the compiler and its logic, such as `tests/toolchain.txt` |
 | `PREFIX` | put before each path that a step writes, such as `out/` |
 | `THREADS` | threads of a proving step |
-| `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` beside the folder of `coil.exe`. `tests/toolchain.sh FOLDER` lays one out |
-| `COIL_STATE` | the folder that keeps outputs and AnTT's cache. Without it: `%LOCALAPPDATA%\coil\<hash of the project folder>` |
+| `COIL_HOME` | the folder of all that `coil` writes. Without it: `coil` |
+| `COIL_TOOLCHAIN` | the folder with the compiler, the logic and `toolchain.txt`. Without it: `toolchain` in `COIL_HOME`. `tests/toolchain.sh FOLDER` lays one out |
+| `COIL_STATE` | the folder that keeps outputs and AnTT's cache. Without it: `states/<hash of the project folder>` in `COIL_HOME` |
 | `COIL_SHARED` | the folder with what all projects share. Without it: `proved` in the toolchain's folder. It has to be on the toolchain's disk |
 | `COIL_LIMIT_GB` | what all states may take, in GB of 10⁹ bytes. Without it: 10 |
 | `COIL_DAYS` | a state that no run used for so many days is deleted. Without it: 14 |
 | `COIL_TIMES` | set it, and each phase and step prints its seconds. They are written to `logs/times.log` of the state either way |
+
+## Where coil writes
+
+All of it lies in `coil`: the toolchain, what all projects share, and the states. A step's program gets folders of
+its stage as its temporary and local folders.
+
+One thing is on `C:`: the profile of the container, `%LOCALAPPDATA%\Packages\coil.prover` (4 KB) and its keys in the
+registry. Windows starts a program in a container only if the container has one. It is made once.
+
+On a disk with large clusters each small file takes one of them: with 1 MB clusters the toolchain's 146 MB take 4.3 GB.
 
 ## No answer
 
@@ -169,14 +184,18 @@ The paths in the stage are relative on purpose: with full paths or junctions for
 
 | The container may | Where | How long |
 |---|---|---|
-| read | the toolchain | granted once to each state's container, stays |
+| read | the toolchain | granted once to the container, stays |
 | read | the shared part | granted once to `coil`'s capability, while it is empty, stays |
-| change | the stages | granted once to each, while it is empty, stays |
+| change | the stages | granted once to each, to the state's capability, while it is empty, stays |
 | anything | the project, the store's `crates/` | never |
 
-The rights stay with the number of the container, which comes from the state's folder. No program runs in it between
-runs. Deleting the state folder removes its rights. Those on the toolchain stay until
-`icacls TOOLCHAIN /remove:g *SID /t`.
+All runs have one container, `coil.prover`. Each program has two capabilities of `coil`'s own: one reads the shared
+part, and one, made from the state's folder, changes that state's stages. So a program of one project can't change what
+another's keeps. A second name in a stage keeps the rights of the file: what is shared or of the toolchain is read only.
+The rights stay until `icacls FOLDER /remove:g *SID /t`, and go with a deleted state.
+
+A folder of AnTT's outputs has to tell upper from lower case. Windows sets that only for someone who has full control of
+the folder, so `coil` grants it to you where your disk gives less.
 
 ## Build and test
 
@@ -193,6 +212,7 @@ py -I tests/planted.py out/coil.exe SCRATCH STATE TOOLCHAIN                    #
 py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                       # the limit of the states
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                     # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                   # a lost answer is never a refusal
+py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                      # no file is changed by a second name
 ```
 
 `keep/` is checked as `plan/` is.

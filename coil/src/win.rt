@@ -94,14 +94,6 @@ pub fn full_path(api: &Api, path: &str) -> Result<String, String> {
     if length == 0 { Err(failed(&format!("the full path of {path}"))) } else { Ok(text(&units)) }
 }
 
-/// Where the program that runs is.
-#[unconfined]
-pub fn program_path(api: &Api) -> Result<String, String> {
-    let mut units: Vec<u16> = vec![0; 32_768];
-    let length = call(api.kernel.get("GetModuleFileNameW"), &[0, units.as_mut_ptr() as usize, units.len()]) as u32;
-    if length == 0 { Err(failed("GetModuleFileNameW")) } else { Ok(text(&units)) }
-}
-
 /// Closes a handle.
 #[unconfined]
 pub fn close(api: &Api, handle: usize) {
