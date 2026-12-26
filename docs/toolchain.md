@@ -84,8 +84,9 @@ coil rattle PORT SOURCES FOLDER
 | `rattle.exe` | the compiler for Windows |
 | `rattle.exe.map` | a line for each function of `rattle.exe`: its address in the image, its size and its name |
 
-`coil rattle` takes about 17 GB of memory, and tens of GB of disk while it runs: it copies the port's sources three
-times. Where a drive gives each file 1 MiB, that is over 100 GB.
+`coil rattle` takes about 17 GB of memory. On a drive with clusters of 4 KB about 4 GB are written by the two
+commands together. Larger clusters cost much more, since most files are small: with 1 MiB it is about 145 GB.
+Both commands look at the free room before they begin.
 
 Cargo doesn't download here: run `cargo fetch` once in `FOLDER/dll-tree` if a crate is missing.
 `CARGO_BUILD_JOBS` limits how many crates it builds at once. The port's compiler runs in `coil`'s container only.

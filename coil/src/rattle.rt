@@ -11,7 +11,7 @@ use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
 use crate::store;
 use crate::trial;
-use crate::win::{Api, call, close, copy_file};
+use crate::win::{Api, call, close, copy_file, failed, path_units};
 use std::fs;
 use std::path::Path;
 use windows::wide;
@@ -35,6 +35,11 @@ const COMPILER: &str = "compiler/cli/rattle";
 const THREADS: u32 = 2;
 /// The cap on the memory of a program of this command, which is more than `coil` gives a proof.
 const MEMORY_BYTES: u64 = 24 << 30;
+/// What `dll` and `rattle` write at most, as measured: the files that take a cluster of their own, and the bytes of all
+/// files at 4 KB a cluster. A file of a few hundred bytes takes none: NTFS keeps it in its table. `rattle` writes its
+/// share beside what `dll` left.
+const DLL_ROOM: (u64, u64) = (22_000, 2_300_000_000);
+const RATTLE_ROOM: (u64, u64) = (135_000, 2_900_000_000);
 /// The crates that every program of the port may name without a dependency.
 const LIBRARY_CRATES: &str = "core,os,access,global,alloc,heap,std";
 
@@ -50,6 +55,35 @@ fn make_folder(path: &str) -> Result<(), String> {
 fn replace(api: &Api, from: &str, to: &str) -> Result<(), String> {
     store::remove(api, to)?;
     copy_file(api, from, to)
+}
+
+/// Refuses a drive with too little free room. The command writes `bytes` where clusters are 4 KB. A drive with larger
+/// clusters takes up to one more cluster for each of the `files`.
+fn check_room(api: &Api, folder: &str, files: u64, bytes: u64) -> Result<(), String> {
+    let root = format!("{}\\", folder.get(..2).unwrap_or(folder));
+    let at = path_units(&root);
+    // Sectors for each cluster, bytes for each sector, the free clusters and all of them.
+    let mut sizes: [u32; 4] = [0; 4];
+    let base = sizes.as_mut_ptr() as usize;
+    let words = [at.as_ptr() as usize, base, base + 4, base + 8, base + 12];
+    let mut free: [u64; 1] = [0];
+    let room = [at.as_ptr() as usize, free.as_mut_ptr() as usize, 0, 0];
+    if call(api.kernel.get("GetDiskFreeSpaceW"), &words) as u32 == 0
+        || call(api.kernel.get("GetDiskFreeSpaceExW"), &room) as u32 == 0
+    {
+        return Err(failed(&format!("asking for the free room of {root}")));
+    }
+    let cluster = sizes[0] as u64 * sizes[1] as u64;
+    let needed = bytes + files * cluster.saturating_sub(4096);
+    if free[0] < needed {
+        return Err(format!(
+            "{folder}: this command writes about {} GB on this drive, whose clusters are {} KB, and {} GB are free",
+            needed / 1_000_000_000,
+            cluster / 1024,
+            free[0] / 1_000_000_000
+        ));
+    }
+    Ok(())
 }
 
 /// Where `PATH` has the program.
@@ -132,6 +166,7 @@ pub fn dll(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
     let api = Api::open()?;
     let folder = output(&api, folder)?;
     let sources = real(&api, sources)?;
+    check_room(&api, &folder, DLL_ROOM.0, DLL_ROOM.1)?;
     check_commit(&api, port, &folder)?;
     let tree = format!("{folder}/dll-tree");
     let taken = format!("{folder}/dll-port");
@@ -588,6 +623,7 @@ pub fn rattle(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
     let toolchain = trial::toolchain_folder();
     let seed = format!("{toolchain}/{}", crate::project::toolchain(&format!("{toolchain}/toolchain.txt"))?.rattle);
     let tools = mingw()?;
+    check_room(&api, &folder, RATTLE_ROOM.0, RATTLE_ROOM.1)?;
     check_commit(&api, port, &folder)?;
 
     let tree = format!("{folder}/tree");
