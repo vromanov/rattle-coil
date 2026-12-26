@@ -14,5 +14,7 @@ The first version that others can use.
 - `look`, `examples`, `docs` and `show`: what the standard library promises and how it is written.
 - `exe`, `run` and `extremes`: Windows programs.
 - `lay`, `prepare` and `authors`: a toolchain built from its sources.
+- `dll` and `rattle`: `antt.dll` and `rattle.exe` built from the port's sources on Windows, the same bytes from any
+  folder, with a map of the functions of `rattle.exe`.
 - Kept answers: the same question is answered at once.
 - The Apache License 2.0.
