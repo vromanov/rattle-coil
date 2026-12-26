@@ -16,7 +16,7 @@ One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://githu
 |---|---|---|
 | `coil trial CRATE` | the open goals. The first trial of a crate folder takes longer | 3 to 15 s |
 | `coil trial CRATE --full` | what is known at each open goal | the same |
-| `coil build CRATE` | the verdict. `proved, if these hold` lists what it takes as given | 15 s to 3 min |
+| `coil build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. `nothing is proved` and `none: built and tried, foreign code` are no proof | 15 s to 3 min |
 | `coil bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml` are refused, or only the named ones. Each bug says what broke | 2 s for each bug |
 | `coil all FOLDER...` | `build` and `bugs` of each crate in the folders: only what changed and what rests on it is checked. One summary, and what failed is printed whole | 2 s if all is known |
 | `coil exe CRATE FILE.exe` | the program, for Windows, or for Linux with `--target x86_64-linux`. This checks no proof | 1 to 20 s |
@@ -96,6 +96,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 |---|---|
 | "proved" | `build` passed, and you name the promise |
 | "proved, if these hold" | `build` says so: give its list too. It has axioms, foreign contracts and unproved modules |
+| "it builds and its tests pass" | `build` says `nothing is proved` (the rule has `proved = False`: tests and timings) or `none: built and tried, foreign code`. Never count such a crate as proved |
 | "the library is proved" | the same, and you say that no whole program was: a library can build with a false contract, and only the verdict of a program that uses it can be relied on |
 | "has no bugs", "can't crash" | never: a promise can be wrong or missing, `main` has none, and nothing covers the stack |
 | "the exe has the proved code" | never by `coil exe` alone, which checks no proof. Never "the exe is proved" |
@@ -111,6 +112,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 - `coil` with no words says where its home and its toolchain are. Only `coil` writes there.
 - One compiler does everything, the one in the toolchain. It is built from the sources of the port `qubitpage/rattle-windows`, commit `31a6c67`, with the changes in the
   repository `rattle-windows`. What proves in it is Anthropic's: AnTT, the logic and `compiler/proving`. The port changed how code is made.
+  `coil dll` and `coil rattle` build it on Windows: see [the toolchain](https://github.com/vromanov/rattle-coil/blob/main/docs/toolchain.md). To write a program you never need them.
 - A `.rt` that is built without its proofs checks nothing at run time, not even an index. If a part gets no proofs, start it with
   `#![dialect(Rust)]`, which checks each index and each sum while it runs. `#[unconfined]` means "may read files, print, start programs or end the process": only a proof reads
   that mark, so it says nothing in a program without proofs.

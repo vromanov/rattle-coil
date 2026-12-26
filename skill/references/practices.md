@@ -177,6 +177,9 @@ Measured against the same program in Rust with `-O3` and AVX2 on one desktop com
 - **Measure memory in 7 or more runs, in turns with the old program.** One run of the disk map swings by 10 MB, more than most changes.
 - **Let the caller own the buffers.** A function that takes `&mut [T]` and has `no_effects` cannot allocate.
   Allocate at the start, and reuse.
+- **Keep foreign calls out of a library that others prove with.** A program counts a library whole, so one function that calls Windows makes each program
+  above it fail with "foreign or which its crate's theorem leaves out", also if it never calls that function. Put the call into a crate of its own, or write `sliced = True`
+  into the library's rule. With it the program is `proved, if these hold`, with the foreign functions in the list. `measure` in rattle-base does so.
 - **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `coil run`.
   Pass inputs and answers through `std::hint::black_box`, and take the median of several runs.
 - **Compare fairly**: the same algorithm, the same instruction set, equal answers, the median of several runs, both programs in turns.
