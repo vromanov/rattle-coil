@@ -142,3 +142,68 @@ pub fn lock(api: &Api, file: &str) -> Result<usize, String> {
         Ok(handle)
     }
 }
+
+/// Copies the file. The new one takes its rights from the folder that it is made in.
+#[unconfined]
+pub fn copy_file(api: &Api, from: &str, to: &str) -> Result<(), String> {
+    let from_units = path_units(from);
+    let to_units = path_units(to);
+    let done = call(api.kernel.get("CopyFileW"), &[from_units.as_ptr() as usize, to_units.as_ptr() as usize, 1]);
+    if done as u32 == 0 { Err(failed(&format!("copying {from} to {to}"))) } else { Ok(()) }
+}
+
+/// What a folder holds under one name. Two names of one file have the same number.
+pub struct Entry {
+    pub name: String,
+    pub file: u64,
+    pub attributes: u32,
+}
+
+/// Each name in the folder, or nothing if there is no such folder. It opens the folder once, and no file in it.
+#[unconfined]
+pub fn list(api: &Api, folder: &str) -> Result<Vec<Entry>, String> {
+    let units = path_units(folder);
+    // FILE_LIST_DIRECTORY, shared with all, the folder itself.
+    let handle = call(api.kernel.get("CreateFileW"), &[units.as_ptr() as usize, 1, 7, 0, 3, 0x0200_0000, 0]);
+    let mut entries = Vec::new();
+    if handle == usize::MAX {
+        return Ok(entries);
+    }
+    let mut data: Vec<u64> = vec![0; 8192];
+    // FileIdBothDirectoryRestartInfo, then FileIdBothDirectoryInfo until there is nothing more.
+    let mut class = 11;
+    loop {
+        let done = call(
+            api.kernel.get("GetFileInformationByHandleEx"),
+            &[handle, class, data.as_mut_ptr() as usize, data.len() * 8],
+        );
+        if done as u32 == 0 {
+            break;
+        }
+        class = 10;
+        // FILE_ID_BOTH_DIR_INFO: the next one's offset at 0, the attributes at 56, the name's length in bytes at 60,
+        // the file's number at 96, and the name at 104.
+        let mut start = 0;
+        loop {
+            let number = |offset: usize| (data[(start + offset) / 8] >> (8 * ((start + offset) % 8))) as u32;
+            let length = number(60) as usize / 2;
+            let mut name: Vec<u16> = vec![0; length + 1];
+            for at in 0..length {
+                name[at] = (data[(start + 104 + 2 * at) / 8] >> (8 * ((start + 104 + 2 * at) % 8))) as u16;
+            }
+            let name = text(&name);
+            if name != "." && name != ".." {
+                entries.push(Entry { name, file: data[(start + 96) / 8], attributes: number(56) });
+            }
+            let next = number(0) as usize;
+            if next == 0 {
+                break;
+            }
+            start += next;
+        }
+    }
+    let ended = last_error();
+    close(api, handle);
+    // ERROR_NO_MORE_FILES
+    if ended == 18 { Ok(entries) } else { Err(format!("{folder} can't be listed, Windows error {ended}")) }
+}

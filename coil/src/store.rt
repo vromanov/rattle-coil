@@ -1,10 +1,11 @@
 //! Where the files of a run are: the toolchain, the store that keeps the project's sources and the outputs of the
-//! steps between runs, and the stage, which holds for each step the files that it declares and nothing else, each under
-//! a second name. A folder that a step declares, of the logic or of its check, is read where it is, so that the step's
-//! words name it by its full path. Nothing here is promised.
+//! steps between runs, and the stages of one library, one for each kind of step, which hold for each step the files
+//! that it declares and nothing else. A stage stays between runs. A kind has its own because an interface reads no
+//! logic: in one stage, its step would drop thousands of second names that the next step needs. What is under the store's `crates` is the project's, or was made from it, and is
+//! copied into the stage anew for each step. Every other file has a second name there. Nothing here is promised.
 
 use crate::sha::hex_digest;
-use crate::win::{Api, IS_FOLDER, IS_LINK, case_sensitive, delete_file, delete_folder, hard_link, stat};
+use crate::win::{Api, IS_FOLDER, IS_LINK, case_sensitive, copy_file, delete_file, delete_folder, hard_link, list, stat};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
@@ -35,38 +36,46 @@ pub struct Store {
     pub store: String,
     /// The check of the logic, apart from the store: its thousands of files would make each grant of the store slow.
     pub checked: String,
+    /// The stage of the step that runs: `use_stage` names it.
     pub stage: String,
+    /// The folder of the stages of the library that is checked.
+    stages: String,
     /// The file that keeps the digests of the store's files between runs.
     cache: String,
     /// Every file of the logic, as the plan names it.
     logic: Vec<String>,
     digests: BTreeMap<String, String>,
-    /// Of a file of the store: its size, the time of its last write, and its digest then.
+    /// Of a file: its size, the time of its last write, and its digest then.
     hashed: BTreeMap<String, (u64, u64, String)>,
-    /// The files that the stage has of the inputs.
-    linked: BTreeSet<String>,
+}
+
+/// The names of the folders that were listed, each with its file's number and attributes.
+type Listed = BTreeMap<String, BTreeMap<String, (u64, u32)>>;
+
+/// A file that the stage has to hold: where it is, and the number that its second name must have. A copy has none.
+struct Wanted {
+    place: String,
+    file: Option<u64>,
 }
 
 impl Store {
     #[unconfined]
-    pub fn new(api: Api, toolchain: &str, state: &str, logic: Vec<String>) -> Result<Store, String> {
+    pub fn new(api: Api, toolchain: &str, state: &str, logic: Vec<String>, library: &str) -> Result<Store, String> {
         let mut store = Store {
             api,
             toolchain: String::from(toolchain),
             store: format!("{state}/store"),
             checked: format!("{state}/checked"),
-            stage: format!("{state}/stage"),
+            stage: String::new(),
+            stages: format!("{state}/stage/{library}"),
             cache: format!("{state}/digests"),
             logic,
             digests: BTreeMap::new(),
             hashed: BTreeMap::new(),
-            linked: BTreeSet::new(),
         };
-        store.folder(&store.store)?;
-        store.folder(&store.checked)?;
-        // A run that was stopped leaves its stage.
-        store.remove(&store.stage)?;
-        store.folder(&store.stage)?;
+        for folder in [&store.store, &store.checked, &format!("{}/external", store.store), &store.stages] {
+            store.folder(folder)?;
+        }
         if store.exists(&store.cache) {
             let text = String::from_utf8_lossy(&read(&store.cache)?).into_owned();
             for line in text.lines() {
@@ -91,6 +100,10 @@ impl Store {
         write(&self.cache, lines.as_bytes())
     }
 
+    pub fn use_stage(&mut self, kind: &str) {
+        self.stage = format!("{}/{kind}", self.stages);
+    }
+
     #[unconfined]
     pub fn exists(&self, path: &str) -> bool {
         stat(&self.api, path).is_some()
@@ -103,7 +116,7 @@ impl Store {
 
     /// Makes the folder, and a new one tells names apart by their case.
     #[unconfined]
-    fn folder(&self, path: &str) -> Result<(), String> {
+    pub fn folder(&self, path: &str) -> Result<(), String> {
         if !self.exists(path) {
             fs::create_dir_all(path).map_err(|error| format!("{path} can't be made: {error}"))?;
             case_sensitive(&self.api, path)?;
@@ -200,18 +213,13 @@ impl Store {
         let Some((_, size, written)) = stat(&self.api, &place) else {
             return Err(format!("{place} isn't there"));
         };
-        let stored = !place.starts_with(&self.toolchain);
-        if stored {
-            if let Some((then_size, then_written, digest)) = self.hashed.get(name) {
-                if *then_size == size && *then_written == written {
-                    return Ok(digest.clone());
-                }
+        if let Some((then_size, then_written, digest)) = self.hashed.get(name) {
+            if *then_size == size && *then_written == written {
+                return Ok(digest.clone());
             }
         }
         let digest = hex_digest(&self.api, &read(&place)?)?;
-        if stored {
-            self.hashed.insert(String::from(name), (size, written, digest.clone()));
-        }
+        self.hashed.insert(String::from(name), (size, written, digest.clone()));
         Ok(digest)
     }
 
@@ -239,50 +247,138 @@ impl Store {
         Ok(found.iter().map(|file| format!("{name}/{}", &file[2..])).collect())
     }
 
-    /// Makes the stage hold the files among these inputs, and no other that an earlier step had.
+    /// The number and the attributes of what is at this path. Its folder is listed once.
     #[unconfined]
-    pub fn stage_inputs(&mut self, inputs: &[String]) -> Result<(), String> {
-        let mut files = BTreeSet::new();
-        for input in inputs {
-            if input.ends_with('/') || self.is_folder(&self.place(input)) {
-                for file in self.files_in(input)? {
-                    files.insert(file);
+    fn find(&self, listed: &mut Listed, path: &str) -> Result<Option<(u64, u32)>, String> {
+        let Some((folder, name)) = path.rsplit_once('/') else {
+            return Ok(None);
+        };
+        if !listed.contains_key(folder) {
+            let mut names = BTreeMap::new();
+            for entry in list(&self.api, folder)? {
+                names.insert(entry.name, (entry.file, entry.attributes));
+            }
+            listed.insert(String::from(folder), names);
+        }
+        Ok(listed.get(folder).and_then(|names| names.get(name)).copied())
+    }
+
+    /// Each file that these inputs name, as the stage has to hold it.
+    #[unconfined]
+    fn wanted(&self, inputs: &[String]) -> Result<BTreeMap<String, Wanted>, String> {
+        let mut listed = BTreeMap::new();
+        let mut waiting: Vec<(String, bool)> = inputs.iter().map(|input| (input.clone(), true)).collect();
+        let mut wanted = BTreeMap::new();
+        let copied = format!("{}/crates/", self.store);
+        while let Some((name, may_be_folder)) = waiting.pop() {
+            if name.ends_with('/') {
+                waiting.extend(self.files_in(&name)?.into_iter().map(|file| (file, false)));
+                continue;
+            }
+            let mut place = self.home(&name);
+            let mut found = self.find(&mut listed, &place)?;
+            if found.is_none() {
+                place = format!("{}/{name}", self.toolchain);
+                found = self.find(&mut listed, &place)?;
+            }
+            let Some((file, attributes)) = found else {
+                return Err(format!("the input {name} isn't there"));
+            };
+            if may_be_folder && attributes & IS_FOLDER != 0 {
+                waiting.extend(self.files_in(&name)?.into_iter().map(|file| (file, false)));
+                continue;
+            }
+            let file = if place.starts_with(&copied) { None } else { Some(file) };
+            wanted.insert(name, Wanted { place, file });
+        }
+        Ok(wanted)
+    }
+
+    /// Makes the stage hold the files that these inputs name, and nothing else: whatever else is there goes, a file
+    /// that a run left as one that somebody put there or made anew. A second name stays while it is the file's. The one
+    /// folder that `cache` names, of AnTT, is left as it is.
+    #[unconfined]
+    pub fn stage_inputs(&mut self, inputs: &[String], cache: Option<&str>) -> Result<(), String> {
+        let wanted = self.wanted(inputs)?;
+        let mut folders = BTreeSet::new();
+        for name in wanted.keys() {
+            let mut rest = name.as_str();
+            while let Some((folder, _)) = rest.rsplit_once('/') {
+                if !folders.insert(String::from(folder)) {
+                    break;
                 }
-            } else {
-                files.insert(input.clone());
+                rest = folder;
             }
         }
-        let old: Vec<String> = self.linked.iter().filter(|name| !files.contains(*name)).cloned().collect();
-        for name in old {
-            delete_file(&self.api, &format!("{}/{name}", self.stage))?;
-            self.linked.remove(&name);
-        }
-        let mut made = BTreeSet::new();
-        for name in &files {
-            if !self.linked.contains(name) {
-                let new = format!("{}/{name}", self.stage);
-                let folder = String::from(new.rsplit_once('/').map_or("", |(folder, _)| folder));
-                if !made.contains(&folder) {
-                    folder_for(&new)?;
-                    made.insert(folder);
+        let mut present = BTreeSet::new();
+        // Each folder of the stage with a `/` after it, and itself as the empty one.
+        let mut waiting = vec![String::new()];
+        let mut seen: Vec<String> = Vec::new();
+        while let Some(folder) = waiting.pop() {
+            for entry in list(&self.api, &format!("{}/{folder}", self.stage))? {
+                let name = format!("{folder}{}", entry.name);
+                let path = format!("{}/{name}", self.stage);
+                if entry.attributes & IS_LINK != 0 {
+                    self.remove(&path)?;
+                } else if entry.attributes & IS_FOLDER != 0 && cache == Some(name.as_str()) {
+                    continue;
+                } else if entry.attributes & IS_FOLDER != 0 {
+                    waiting.push(format!("{name}/"));
+                    seen.push(name);
+                } else if wanted.get(&name).is_some_and(|wanted| wanted.file == Some(entry.file)) {
+                    present.insert(name);
+                } else {
+                    delete_file(&self.api, &path)?;
                 }
-                hard_link(&self.api, &new, &self.place(name))?;
-                self.linked.insert(name.clone());
+            }
+        }
+        // A folder comes after the one that holds it, so from the end each is empty when its turn comes.
+        for name in seen.iter().rev() {
+            if !folders.contains(name) {
+                delete_folder(&self.api, &format!("{}/{name}", self.stage))?;
+            }
+        }
+        for folder in &folders {
+            let folder = format!("{}/{folder}", self.stage);
+            fs::create_dir_all(&folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+        }
+        for (name, wanted) in &wanted {
+            if !present.contains(name) {
+                let new = format!("{}/{name}", self.stage);
+                if wanted.file.is_some() {
+                    hard_link(&self.api, &new, &wanted.place)?;
+                } else {
+                    copy_file(&self.api, &wanted.place, &new)?;
+                }
             }
         }
         Ok(())
     }
 
-    /// Takes the file or folder out of the stage, where a step wrote it, to where it is kept.
+    /// Copies the file, or the folder with all in it, in place of what is there. What is new takes its rights from
+    /// where it is made: a file that is moved keeps the ones that it had.
+    #[unconfined]
+    pub fn copy(&self, from: &str, to: &str) -> Result<(), String> {
+        self.remove(to)?;
+        folder_for(to)?;
+        let mut waiting = vec![(String::from(from), String::from(to))];
+        while let Some((from, to)) = waiting.pop() {
+            if self.is_folder(&from) {
+                fs::create_dir_all(&to).map_err(|error| format!("{to} can't be made: {error}"))?;
+                for entry in list(&self.api, &from)? {
+                    waiting.push((format!("{from}/{}", entry.name), format!("{to}/{}", entry.name)));
+                }
+            } else {
+                copy_file(&self.api, &from, &to)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes a copy of the file or folder, where a step wrote it in the stage, to where it is kept.
     #[unconfined]
     pub fn keep_output(&mut self, name: &str) -> Result<(), String> {
         self.forget(name);
-        self.move_file(&format!("{}/{name}", self.stage), &self.home(name))
-    }
-
-    #[unconfined]
-    pub fn empty_stage(&mut self) -> Result<(), String> {
-        self.linked.clear();
-        self.remove(&self.stage)
+        self.copy(&format!("{}/{name}", self.stage), &self.home(name))
     }
 }

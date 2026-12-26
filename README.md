@@ -49,13 +49,28 @@ No promise says that the words are the ones the compiler needs: `tests/words.sh`
 
 ## The sandbox
 
-A step's program runs in an AppContainer without network, with at most 8 processors and 14 GB, in a stage folder. The
-stage holds hard links to the step's declared inputs and nothing else, so a step that reads anything else by the names
-of its words fails at once. If `coil` ends, the job ends its programs. The rights of the container are granted once for a
-run and taken back at its end. If `coil` is killed, they stay until a later run with the same state takes them back.
+A step's program runs in an AppContainer without network, with at most 8 processors and 14 GB, in a stage folder. If
+`coil` ends, the job ends its programs.
+
+A library has one stage for each kind of step, `stage/<library>/<kind>` in the state, and it stays between runs. Before
+a step, the stage is made to hold the step's declared inputs and nothing else: whatever else is there goes. What is under
+the store's `crates` is the project's or was made from it, and is copied anew each time. Every other file, of the
+toolchain, the check of the logic and the standard library, has a second name there. So a step that reads anything else
+by the names of its words fails at once. A trial's cache of AnTT stays in its stage. A run that didn't end leaves a mark,
+and the next one deletes that cache.
 
 The paths in the stage are relative on purpose: with full paths or junctions for the logic, AnTT stops with "the file of
 `X` has changed since this step began".
+
+| The container may | Where | How long |
+|---|---|---|
+| read | the toolchain, `checked/`, `store/external/` | granted once, stays |
+| change | the stages | granted once to each, while it is empty, stays |
+| anything | the project, the store's `crates/` | never |
+
+The rights stay with the number of the container, which comes from the state's folder. No program runs in it between
+runs. Deleting the state folder removes its rights. Those on the toolchain stay until
+`icacls TOOLCHAIN /remove:g *SID /t`.
 
 ## Build and test
 

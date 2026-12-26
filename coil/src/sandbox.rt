@@ -3,6 +3,7 @@
 //! promised.
 
 use crate::win::{Api, call, close, failed, path_units};
+use std::collections::BTreeSet;
 use std::fs;
 use windows::{text, wide};
 
@@ -10,14 +11,21 @@ use windows::{text, wide};
 const MEMORY_BYTES: u64 = 14 << 30;
 const PROCESSORS: u64 = 8;
 
-/// An AppContainer of this run, and what it was granted.
+/// An AppContainer of this run. Its number comes from its name, so what was granted to it is still granted to the next
+/// run's.
 pub struct Sandbox {
     api: Api,
     profile: String,
     sid: usize,
     sid_text: String,
-    granted: Vec<String>,
+    /// The file that names each folder and file whose grant was finished.
+    marks: String,
+    marked: BTreeSet<String>,
 }
+
+/// What a grant to read and run holds, and one to change.
+const TO_READ: u32 = 0x12_00A9;
+const TO_CHANGE: u32 = 0x13_01BF;
 
 /// A string of Windows that was made for the caller, as text.
 #[unconfined]
@@ -205,7 +213,7 @@ fn begin(api: &Api, start: &Start, sid: usize) -> Result<Running, String> {
 impl Sandbox {
     /// Makes the container anew. `name` tells it from the containers of other states of `coil`.
     #[unconfined]
-    pub fn open(api: Api, name: &str) -> Result<Sandbox, String> {
+    pub fn open(api: Api, name: &str, marks: &str) -> Result<Sandbox, String> {
         let profile = path_units(name);
         call(api.userenv.get("DeleteAppContainerProfile"), &[profile.as_ptr() as usize]);
         let mut sid: [usize; 1] = [0];
@@ -225,7 +233,8 @@ impl Sandbox {
         }
         let sid_text = read_wide(&api, address[0]);
         call(api.kernel.get("LocalFree"), &[address[0]]);
-        Ok(Sandbox { api, profile: String::from(name), sid: sid[0], sid_text, granted: Vec::new() })
+        let marked = fs::read_to_string(marks).unwrap_or_default().lines().map(String::from).collect();
+        Ok(Sandbox { api, profile: String::from(name), sid: sid[0], sid_text, marks: String::from(marks), marked })
     }
 
     /// Changes the rights of each folder, all at once: each change walks all that the folder holds.
@@ -258,30 +267,77 @@ impl Sandbox {
         first
     }
 
-    /// A folder that was granted is deleted, so there is nothing to take back from it.
+    /// Whether the folder or file has a grant of these rights to this container, which its new files would take too.
     #[unconfined]
-    pub fn gone(&mut self, folder: &str) {
-        self.granted.retain(|granted| granted != folder);
+    fn allows(&self, path: &str, rights: u32) -> bool {
+        let units = path_units(path);
+        let mut acl: [usize; 1] = [0];
+        let mut descriptor: [usize; 1] = [0];
+        // SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
+        let status = call(
+            self.api.advapi.get("GetNamedSecurityInfoW"),
+            &[units.as_ptr() as usize, 1, 4, 0, 0, acl.as_mut_ptr() as usize, 0, descriptor.as_mut_ptr() as usize],
+        );
+        if status as u32 != 0 {
+            return false;
+        }
+        let inherited = if std::path::Path::new(path).is_dir() { 3 } else { 0 };
+        let mut found = false;
+        let mut number = 0;
+        loop {
+            let mut entry: [usize; 1] = [0];
+            if acl[0] == 0 || call(self.api.advapi.get("GetAce"), &[acl[0], number, entry.as_mut_ptr() as usize]) as u32 == 0 {
+                break;
+            }
+            number += 1;
+            // ACCESS_ALLOWED_ACE: its kind and flags, then the mask, then the SID.
+            let mut head: [u32; 2] = [0; 2];
+            call(self.api.kernel.get("RtlMoveMemory"), &[head.as_mut_ptr() as usize, entry[0], 8]);
+            let [kind, mask] = head;
+            if kind & 0xff == 0 && mask & rights == rights && (kind >> 8) & 3 == inherited
+                && call(self.api.advapi.get("EqualSid"), &[entry[0] + 8, self.sid]) as u32 != 0
+            {
+                found = true;
+                break;
+            }
+        }
+        call(self.api.kernel.get("LocalFree"), &[descriptor[0]]);
+        found
     }
 
+    /// Whether the grant of this path was finished, and is still there.
     #[unconfined]
-    pub fn has(&self, path: &str) -> bool {
-        self.granted.iter().any(|granted| granted == path)
+    pub fn has(&self, path: &str, write: bool) -> bool {
+        self.marked.contains(path) && self.allows(path, if write { TO_CHANGE } else { TO_READ })
     }
 
-    /// Lets the container read each folder or file and all in it, and with `write` change it. It is taken back by `close`.
+    /// Lets the container read each folder or file and all in it, and with `write` change it, from now on: a path that
+    /// has its grant is left as it is, for a change of rights walks all that a folder holds.
     #[unconfined]
     pub fn grant(&mut self, paths: &[String], write: bool, log: &str) -> Result<(), String> {
         let rights = if write { "M" } else { "RX" };
         let mut changes = Vec::new();
         for path in paths {
+            if self.has(path, write) {
+                continue;
+            }
             // A file takes no flags of inheritance.
             let inherit = if std::path::Path::new(path).is_dir() { "(OI)(CI)" } else { "" };
             let grant = format!("*{}:{inherit}({rights})", self.sid_text);
-            self.granted.push(path.clone());
             changes.push((path.clone(), [String::from("/grant"), grant]));
         }
-        self.icacls(&changes, log)
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.icacls(&changes, log)?;
+        for (path, _) in changes {
+            self.marked.insert(path);
+        }
+        let mut lines = String::new();
+        for path in &self.marked {
+            lines.push_str(&format!("{path}\n"));
+        }
+        fs::write(&self.marks, lines).map_err(|error| format!("{} can't be written: {error}", self.marks))
     }
 
     /// Runs the program inside the container, in `folder`, with an environment that says nothing of the user but where
@@ -308,16 +364,10 @@ impl Sandbox {
         run(&self.api, &start, self.sid)
     }
 
-    /// Takes back what was granted, and deletes the container, and says the first failure.
+    /// Deletes the container. What was granted to it stays for the next one of its name.
     #[unconfined]
-    pub fn close(self, log: &str) -> Result<(), String> {
-        let mut changes = Vec::new();
-        for path in &self.granted {
-            changes.push((path.clone(), [String::from("/remove:g"), format!("*{}", self.sid_text)]));
-        }
-        let taken = self.icacls(&changes, log);
+    pub fn close(self) {
         let profile = path_units(&self.profile);
         call(self.api.userenv.get("DeleteAppContainerProfile"), &[profile.as_ptr() as usize]);
-        taken
     }
 }
