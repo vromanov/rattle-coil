@@ -1,0 +1,67 @@
+# Deliberate bugs that the promises have to refuse. `check bugs` runs them.
+
+[[bug]]
+name = "lazy_words"
+meaning = "a lazy answer: no words at all"
+old = "    Ok(words)\n}"
+new = "    Ok(Vec::new())\n}"
+
+[[bug]]
+name = "standard_left_out"
+meaning = "the standard library's built crates are not passed"
+old = "            if unit.standard {"
+new = "            if !unit.standard {"
+
+[[bug]]
+name = "standard_built_again"
+meaning = "a built crate is also given with its dependencies, as a source"
+old = "            if !unit.standard {\n                words.push(own_word(units, unit));\n            }"
+new = "            words.push(own_word(units, unit));"
+
+[[bug]]
+name = "dll_twice"
+meaning = "a DLL that two crates name is passed twice, which changes the program"
+old = "        if !holds(list, name) {\n            list.push(copy(name));\n        }"
+new = "        list.push(copy(name));"
+
+[[bug]]
+name = "dll_without_flag"
+meaning = "a DLL's name stands alone, so the compiler takes it as a crate"
+old = "        words.push(b\"--dll\".to_vec());\n"
+new = ""
+
+[[bug]]
+name = "dependencies_forgotten"
+meaning = "a crate is given without the crates that it depends on"
+old = "        add_name(&mut word, units, number);\n"
+new = ""
+
+[[bug]]
+name = "no_comma"
+meaning = "the names of the dependencies run together"
+old = "        to.push(b',');\n"
+new = ""
+
+[[bug]]
+name = "program_is_a_library"
+meaning = "the program's own crate is named among the libraries"
+old = "        if number != program {"
+new = "        if number < units.len() {"
+
+[[bug]]
+name = "checked_build"
+meaning = "the program is built slower, and its bytes differ"
+old = "    words.push(b\"-O3\".to_vec());"
+new = "    words.push(b\"-O2\".to_vec());"
+
+[[bug]]
+name = "names_only_by_length"
+meaning = "two names of one length are taken for one, so a DLL is lost"
+old = "        if one[i] != other[i] {\n            return false;\n        }\n"
+new = ""
+
+[[bug]]
+name = "order_of_the_list"
+meaning = "the crates go as they are listed, a crate before one that it depends on"
+old = "    let order = match order::order(&deps) {\n        Ok(order) => order,\n        Err(circle) => return Err(Error::Circle(circle)),\n    };"
+new = "    let mut order = Vec::new();\n    let mut next = 0;\n    while next < units.len() {\n        order.push(next);\n        next += 1;\n    }"

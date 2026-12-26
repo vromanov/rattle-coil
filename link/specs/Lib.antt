@@ -1,0 +1,117 @@
+-- What the words of a build are, from the crates alone.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+  Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, not, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌
+from native.List use get_elem?
+from Rattle.link.types use Unit
+
+abbrev pub build : List ℕ
+build = [ 98, 117, 105, 108, 100 ]
+
+abbrev pub unproved : List ℕ
+unproved = [ 45, 45, 117, 110, 112, 114, 111, 118, 101, 100 ]
+
+abbrev pub o3 : List ℕ
+o3 = [ 45, 79, 51 ]
+
+abbrev pub target : List ℕ
+target = [ 45, 45, 116, 97, 114, 103, 101, 116 ]
+
+abbrev pub windows : List ℕ
+windows = [ 120, 56, 54, 95, 54, 52, 45, 119, 105, 110, 100, 111, 119, 115 ]
+
+abbrev pub crate_name : List ℕ
+crate_name = [ 45, 45, 99, 114, 97, 116, 101, 45, 110, 97, 109, 101 ]
+
+abbrev pub output_word : List ℕ
+output_word = [ 45, 45, 111, 117, 116, 112, 117, 116 ]
+
+abbrev pub libraries_word : List ℕ
+libraries_word = [ 45, 45, 108, 105, 98, 114, 97, 114, 121, 45, 99, 114, 97, 116, 101, 115 ]
+
+abbrev pub dll : List ℕ
+dll = [ 45, 45, 100, 108, 108 ]
+
+-- The numbers that each crate depends on.
+abbrev pub deps : List Unit → List (List ℕ)
+deps [] = []
+deps (u ∷ rest) = u.deps ∷ deps rest
+
+abbrev pub equal : List ℕ → List ℕ → Bool
+equal [] [] = true
+equal [] (y ∷ ys) = false
+equal (x ∷ xs) [] = false
+equal (x ∷ xs) (y ∷ ys) = eqb x y && equal xs ys
+
+abbrev pub among : List (List ℕ) → List ℕ → Bool
+among [] name = false
+among (one ∷ rest) name = equal one name || among rest name
+
+-- Each name that the list lacks, at its end.
+abbrev pub added : List (List ℕ) → List (List ℕ) → List (List ℕ)
+added list [] = list
+added list (name ∷ rest) = added (cond (among list name) list (list ++ [ name ])) rest
+
+-- A comma (44) and the name of the crate, if there is one.
+abbrev pub comma_name : Option Unit → List ℕ
+comma_name None = []
+comma_name (Some u) = 44 ∷ u.name
+
+abbrev pub listed : List Unit → ℕ → List ℕ → List ℕ
+listed units program [] = []
+listed units program (n ∷ rest) =
+  cond (eqb n program) [] (comma_name (get_elem? units n)) ++ listed units program rest
+
+-- `NAME=ROOT`, with 61 for `=`.
+abbrev pub named : Unit → List ℕ
+named u = u.name ++ 61 ∷ u.root
+
+abbrev pub dep_names : List Unit → List ℕ → List ℕ
+dep_names units [] = []
+dep_names units (n ∷ rest) = comma_name (get_elem? units n) ++ dep_names units rest
+
+abbrev pub own_word : List Unit → Unit → List ℕ
+own_word units u = named u ++ dep_names units u.deps
+
+abbrev pub standard_word : Option Unit → List (List ℕ)
+standard_word None = []
+standard_word (Some u) = cond u.standard [ named u ] []
+
+abbrev pub standard_words : List Unit → List ℕ → List (List ℕ)
+standard_words units [] = []
+standard_words units (n ∷ rest) = standard_word (get_elem? units n) ++ standard_words units rest
+
+abbrev pub one_own : List Unit → Option Unit → List (List ℕ)
+one_own units None = []
+one_own units (Some u) = cond u.standard [] [ own_word units u ]
+
+abbrev pub own_words : List Unit → List ℕ → List (List ℕ)
+own_words units [] = []
+own_words units (n ∷ rest) = one_own units (get_elem? units n) ++ own_words units rest
+
+abbrev pub dlls_of : Option Unit → List (List ℕ)
+dlls_of None = []
+dlls_of (Some u) = u.dlls
+
+-- Each DLL of the crates in their order, once.
+abbrev pub gathered : List Unit → List ℕ → List (List ℕ) → List (List ℕ)
+gathered units [] found = found
+gathered units (n ∷ rest) found = gathered units rest (added found (dlls_of (get_elem? units n)))
+
+abbrev pub dll_words : List (List ℕ) → List (List ℕ)
+dll_words [] = []
+dll_words (name ∷ rest) = dll ∷ name ∷ dll_words rest
+
+abbrev pub head : List ℕ → List ℕ → List ℕ → List ℕ → List (List ℕ)
+head compiler name output libraries =
+  [ compiler, build, unproved, o3, target, windows, crate_name, name, output_word, output, libraries_word, libraries ]
+
+abbrev pub name_of : Option Unit → List ℕ
+name_of None = []
+name_of (Some u) = u.name
+
+abbrev pub command : List Unit → ℕ → List ℕ → List ℕ → List ℕ → List (List ℕ)
+command units program compiler output o =
+  head compiler (name_of (get_elem? units program)) output (drop 1 (listed units program o))
+    ++ standard_words units o ++ dll_words (gathered units o []) ++ own_words units o

@@ -31,6 +31,12 @@ for library in core os access global alloc heap std; do
 done
 cp "$probe/bin/rattle.exe" "$rattle/"
 cp "$probe/bin/antt.dll" "$rattle/"
+# The port's `windows` crate, for `coil exe`. It lies outside `external`, so it changes the key of no proof.
+kit=${RATTLE_KIT:-~/lab/port-main/kit}
+mkdir -p "$out/kit/windows"
+cp -r "$kit/windows/src" "$out/kit/windows/"
+printf '%s\n' 'load("@rattle//bazel:rules.bzl", "rattle_library")' \
+  'rattle_library(name = "windows", deps = ["@rattle//library/std"])' >"$out/kit/windows/BUILD.bazel"
 sed 's/^rattle .*/rattle external\/rattle+\/rattle.exe/' "$here/toolchain.txt" >"$out/toolchain.txt"
 du -sh "$out"
 find "$out" -type f | wc -l
