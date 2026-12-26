@@ -48,9 +48,9 @@ You need:
 
 ### Get `coil`
 
-**There is no release yet.** A release will be one file, `coil-X.Y.Z-windows-x64.zip`, with `coil.exe`, the toolchain
-and the proved standard library, and its checksum in `SHA256SUMS`. Until then you need a copy of `coil.exe` to
-[build it from source](docs/toolchain.md), so today only people who have one can go on.
+**There is no release yet.** A release will be one file, `coil-X.Y.Z-windows-x64.zip`, with `coil.exe`, the toolchain,
+the proved standard library and the folder `licenses`, and its checksum in `SHA256SUMS`. Until then you need a copy of
+`coil.exe` to [build it from source](docs/toolchain.md), so today only people who have one can go on.
 
 The program is not signed. At the first start of a downloaded copy, Windows SmartScreen shows **Windows protected
 your PC**, with an unknown publisher. Before you go on, check that the file is the released one:

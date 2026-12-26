@@ -18,3 +18,4 @@ The first version that others can use.
   folder, with a map of the functions of `rattle.exe`.
 - Kept answers: the same question is answered at once, also after a change that can't alter the answer.
 - The Apache License 2.0.
+- The folder `licenses` of a release, made from the sources by `release/licenses.py`.
