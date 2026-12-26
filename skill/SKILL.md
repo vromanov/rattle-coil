@@ -51,7 +51,8 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 1. Split the program into `update(state, event) -> state`, `view(state) -> picture` and a thin `main` with the IO.
 2. Write the promises before the proofs. [practices.md](references/practices.md) says how to state them.
    Run `promises` until it finds no gap.
-3. Run `trial`. The default tactic answers most goals. For the rest read [proofs.md](references/proofs.md).
+3. Run `trial` before you write any proof: Rattle tries each goal first. Write a proof by hand only for a goal that `trial` prints as open,
+   never ahead of it. For those read [proofs.md](references/proofs.md).
 4. Run `build`. Only its verdict counts, `trial` checks less. After a change of a type or a promise, build each crate that uses it too.
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.

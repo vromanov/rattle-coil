@@ -35,6 +35,12 @@ A contract in another crate names them with `ghost { from Rattle.scene.specs use
 
 ## The steps
 
+**Rattle goes first.** A goal with a proof by hand is one that Rattle never tries. So write none before `trial` prints the goal as open.
+Then go from cheap to dear, and stop at the first that works: one line of `omega (facts)` or `grind (default_tactic, facts)`, a lemma that exists
+(`look`, or in a crate beside this one), a new lemma.
+After a change of a promise, an invariant or a lemma, a goal can close without its old proof. Take the proof out, run `trial`, and leave it out if
+the goal doesn't come back.
+
 1. Read the goal's name: `place-returns`, `tile-loop-size-preserved`. It says which function and which step.
 2. If the goal can be false, change the code, the invariant or the contract. `omega` prints numbers for which it fails.
 3. If the invariant is too weak, add a conjunct at its end. The numbers `.0`, `.1` of the others stay.
