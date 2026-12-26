@@ -14,7 +14,7 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.judge.crate.proofs.Texts use begins_fits, has_next, nothing_left, places_next, something_left, too_long
 from Rattle.judge.crate.proofs.Reports use no_error_lost, other_count, other_length
-from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal, source-says_of-loop-i-preserved-goal,
+from Rattle.judge.crate.needs use steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal, source-says-loop-i-preserved-goal, source-says_of-loop-i-preserved-goal, report-verdict-returns-in-Some-clause-only_said-goal,
   report-choose-returns-clause-no_error_lost-goal, text-has-loop-i-preserved-goal, reuse-same_lines-returns-then-len-len-goal,
   reuse-only_named-returns-then-len-len-goal,
   text-replace_once-loop-i-preserved-goal, toml-pair_at-returns-goal, toml-read-loop-i-preserved-goal,
@@ -34,6 +34,7 @@ from RattleGenerated.Prelude use Bool, None, cond
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.judge.specs use covers, grounded, is_open, is_open_edge, marked_at, skip, tried_answer, unmarked, without_parts, closed, capital, front, says_here, says_of, begins, choose, front, over, pair_of, measures, rest_after, step, table, Reads
+from Rattle.judge.crate.proofs.Reports use promise_is_goal
 from Rattle.judge.types use text-Kind, toml-Item
 from native.List use drop_of_length-le, length-set, set, drop, drop-drop, drop-length, drop-take, get_elem?, length, length-drop, take, elements, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -502,3 +503,10 @@ needless-without-loop-i-preserved known =
     subst (λ n. known.after-if-part-len.out ++ without_parts gone q (drop n heads) (drop n lines)
       ≡ without_parts gone 0 heads lines) on done)
   )
+
+-- A goal of a promise is a goal, so the output says that the bug is refused.
+pub report-verdict-returns-in-Some-clause-only_said {𝓁} : report-verdict-returns-in-Some-clause-only_said-goal {𝓁}
+report-verdict-returns-in-Some-clause-only_said known = λ refused.
+  let named = sym known.survey-seen.ensures.promise ∙ known.in-Some.is in
+  grind (default_tactic, known.survey-seen.ensures.goal, promise_is_goal 0 known.in-Some.field-0 known.args.lines.now named)
+

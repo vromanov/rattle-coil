@@ -5,7 +5,7 @@ from RattleGenerated.Prelude use
   Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
 from Rattle.judge.specs.Words use
   ANALYZING, ANTT_PLACE, ANY_IO, ARROW, AT_LINE, BAZEL_BIN, BRACKET, COLON, COMPUTING, DEBUG, ERROR, ERROR_IN, EXTRACTING,
-  FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
+  FETCHING, FOUND, GOAL, HAS_GOALS, INFO, LOADING, LOOP_GOAL, MEMORY_IS_SHORT, PASSES, STARTING, TARGET, UNABLE, WARNING,
   ABBREV, BOOL, CLOSE, COMMA, DASH, DASHES, DATA, GOAL_END, FOUND_LINE, RULESET, MOD, USE, ENSURES, ENSURES_BLANK, FALSE, FROM, I128, I16, I32, I64, I8, INSTANCE, ISIZE, MUT,
   CONTRACTS_PART, CRATE_PART, DONE, EQUALS, FOR, LOOP, MEASURE, WHILE,
   CALLED, COMMA_STEPS, DOT, FN_HEAD, FORGET, LENT_STEPS, NO_STEPS, ONE, PAREN, PATH_MARK, SELF_DOT, SELF_PATH, STEPS,
@@ -121,6 +121,12 @@ abbrev pub first_goal : ℕ → List (List ℕ) → Option ℕ
 first_goal i [] = None
 first_goal i (line ∷ rest) = cond (is_goal line) (Some i) (first_goal (i + 1) rest)
 
+-- The number of the first line that names an open goal which isn't a loop's: a goal of a promise or of a mark.
+abbrev pub first_promise : ℕ → List (List ℕ) → Option ℕ
+first_promise i [] = None
+first_promise i (line ∷ rest) =
+  cond (is_goal line && not (begins LOOP_GOAL (skip text-Kind.Blank line))) (Some i) (first_promise (i + 1) rest)
+
 -- The number of the first line that heads open goals, if the first of these lines has the number `i`.
 abbrev pub first_head : ℕ → List (List ℕ) → Option ℕ
 first_head i [] = None
@@ -145,18 +151,20 @@ first_broken changed i (line ∷ rest) =
   cond (begins ERROR line && (not (has ANY_IO line) && not (in_proof changed rest))) (Some i)
     (first_broken changed (i + 1) rest)
 
--- A pass, the first goal, the first head of goals, the first error in the code, IO, the first error.
-abbrev pub verdict_of : Bool → Option ℕ → Option ℕ → Option ℕ → Bool → Option ℕ → report-Verdict
-verdict_of true goal head broken does_io error = report-Verdict.Missed
-verdict_of false (some i) head broken does_io error = report-Verdict.Goal i
-verdict_of false none (some i) broken does_io error = report-Verdict.Goal i
-verdict_of false none none (some i) does_io error = report-Verdict.Broken i
-verdict_of false none none none true error = report-Verdict.DoesIo
-verdict_of false none none none false (some i) = report-Verdict.OtherCode
-verdict_of false none none none false none = report-Verdict.Unknown
+-- A pass, the first goal of a promise, the first goal, the first head of goals, the first error in the code, IO, the
+-- first error.
+abbrev pub verdict_of : Bool → Option ℕ → Option ℕ → Option ℕ → Option ℕ → Bool → Option ℕ → report-Verdict
+verdict_of true promise goal head broken does_io error = report-Verdict.Missed
+verdict_of false (some i) goal head broken does_io error = report-Verdict.Goal i
+verdict_of false none (some i) head broken does_io error = report-Verdict.Invariant i
+verdict_of false none none (some i) broken does_io error = report-Verdict.Goal i
+verdict_of false none none none (some i) does_io error = report-Verdict.Broken i
+verdict_of false none none none none true error = report-Verdict.DoesIo
+verdict_of false none none none none false (some i) = report-Verdict.OtherCode
+verdict_of false none none none none false none = report-Verdict.Unknown
 
 abbrev pub verdict : List ℕ → List (List ℕ) → report-Verdict
-verdict changed lines = verdict_of (any_has PASSES lines) (first_goal 0 lines) (first_head 0 lines)
+verdict changed lines = verdict_of (any_has PASSES lines) (first_promise 0 lines) (first_goal 0 lines) (first_head 0 lines)
   (first_broken changed 0 lines) (any_has ANY_IO lines) (first_error 0 lines)
 
 abbrev pub found : Option ℕ → Bool
@@ -165,6 +173,7 @@ found (some i) = true
 
 abbrev pub is_refused : report-Verdict → Bool
 is_refused (report-Verdict.Goal i) = true
+is_refused (report-Verdict.Invariant i) = true
 is_refused report-Verdict.DoesIo = true
 is_refused report-Verdict.OtherCode = true
 is_refused _ = false
@@ -193,10 +202,12 @@ missed [] = 0
 missed (report-Verdict.Missed ∷ rest) = 1 + missed rest
 missed (_ ∷ rest) = missed rest
 
-abbrev pub by_other_code : List report-Verdict → ℕ
-by_other_code [] = 0
-by_other_code (report-Verdict.OtherCode ∷ rest) = 1 + by_other_code rest
-by_other_code (_ ∷ rest) = by_other_code rest
+-- Those that no promise is named for: only a loop's goals are open, or the proof doesn't fit.
+abbrev pub by_proof_only : List report-Verdict → ℕ
+by_proof_only [] = 0
+by_proof_only (report-Verdict.Invariant i ∷ rest) = 1 + by_proof_only rest
+by_proof_only (report-Verdict.OtherCode ∷ rest) = 1 + by_proof_only rest
+by_proof_only (_ ∷ rest) = by_proof_only rest
 
 abbrev pub allowed : growth-Growth → ℕ
 allowed growth-Growth.Zero = 0
@@ -758,6 +769,7 @@ abbrev pub is_answered : Bool → Bool → report-Verdict → Bool
 is_answered finished timed_out report-Verdict.Unknown = finished && not timed_out
 is_answered finished timed_out report-Verdict.Missed = finished
 is_answered finished timed_out (report-Verdict.Goal at) = finished
+is_answered finished timed_out (report-Verdict.Invariant at) = finished
 is_answered finished timed_out report-Verdict.DoesIo = finished
 is_answered finished timed_out report-Verdict.OtherCode = finished
 is_answered finished timed_out (report-Verdict.Broken at) = finished

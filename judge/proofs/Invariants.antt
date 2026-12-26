@@ -13,7 +13,7 @@ from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, re
   find-weight-given, find-has_word-given, find-shared-given, find-best-given, find-weakest-given, find-before-given,
   find-least-given, find-shortlist-given, paths-named_folder-given, paths-resolve-given, source-parts-given, source-tupled-given
 from Rattle.judge.crate.proofs.Tomls use with_front
-from Rattle.judge.specs use names, is_whole, opened, within, tried_answer, is_least, closed, covers, grounded, unmarked, next_starts, heads, without_parts, any_has, is_named, only_named, same_lines, arrow, begins, by_other_code, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, in_proof, has, holes, joined,
+from Rattle.judge.specs use names, is_whole, opened, within, tried_answer, is_least, closed, covers, grounded, unmarked, next_starts, heads, without_parts, any_has, is_named, only_named, same_lines, arrow, begins, by_proof_only, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, first_promise, in_proof, has, holes, joined,
   largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
   Reads, any_begins, ended_line, has_line, misplaced, spaced, time_limit, after_brace, unit_variants, variants_in
 from Rattle.judge.specs use split, tail_of, tupled, halved, share, has_number, shared_of, best_of, weakest_of, before, least, picks, unset, shortlist
@@ -84,6 +84,7 @@ abbrev pub report-survey {𝓁} : report-survey-given {𝓁, _}
 report-survey = record {
   loop-i = λ now.
     (now.i ≤ length now.lines.now)
+    × (now.promise ≡ first_promise now.i (drop now.i now.lines.now))
     × (now.goal ≡ first_goal now.i (drop now.i now.lines.now))
     × (now.head ≡ first_head now.i (drop now.i now.lines.now))
     × (now.error ≡ first_error now.i (drop now.i now.lines.now))
@@ -120,13 +121,13 @@ reuse-only_named = record {
 abbrev pub report-tally {𝓁} : report-tally-given {𝓁, _}
 report-tally = record {
   loop-i = λ now.
-    (now.i ≤ length now.verdicts.now) × (now.by_other_code ≤ now.refused)
+    (now.i ≤ length now.verdicts.now) × (now.by_proof_only ≤ now.refused)
     × (now.refused + now.broken + now.unknown ≤ now.i)
     × (now.refused + now.broken + now.unknown + missed now.verdicts.now ≡ now.i + missed (drop now.i now.verdicts.now))
     × (now.refused + refused_bugs (drop now.i now.verdicts.now) ≡ refused_bugs now.verdicts.now)
     × (now.broken + broken_bugs (drop now.i now.verdicts.now) ≡ broken_bugs now.verdicts.now)
     × (now.unknown + unknown_bugs (drop now.i now.verdicts.now) ≡ unknown_bugs now.verdicts.now)
-    × (now.by_other_code + by_other_code (drop now.i now.verdicts.now) ≡ by_other_code now.verdicts.now);
+    × (now.by_proof_only + by_proof_only (drop now.i now.verdicts.now) ≡ by_proof_only now.verdicts.now);
   loop-i-measure = λ now. length now.verdicts - now.i;
 }
 

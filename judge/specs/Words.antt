@@ -14,6 +14,10 @@ FOUND = [ 102, 111, 117, 110, 100 ]
 abbrev pub WARNING : List ℕ
 WARNING = [ 119, 97, 114, 110, 105, 110, 103 ]
 
+-- 'goal loop-'
+abbrev pub LOOP_GOAL : List ℕ
+LOOP_GOAL = [ 103, 111, 97, 108, 32, 108, 111, 111, 112, 45 ]
+
 -- 'error: `'
 abbrev pub ERROR_IN : List ℕ
 ERROR_IN = [ 101, 114, 114, 111, 114, 58, 32, 96 ]

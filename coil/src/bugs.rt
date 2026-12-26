@@ -105,11 +105,20 @@ fn pad(text: &str, width: usize) -> String {
     padded
 }
 
+/// The name of the open goal that a line of the output names.
+#[unconfined]
+fn goal_of(output: &str, line: usize) -> Option<&str> {
+    let goal = output.lines().nth(line)?.trim_start().strip_prefix("goal ")?;
+    Some(goal.split_once(',').map_or(goal, |(name, _)| name))
+}
+
 /// Prints a line for each bug, as `check bugs` does. The answer is whether each of them is refused.
 #[unconfined]
 fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut Answer) -> bool {
     let width = bugs.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();
+    // The bugs that no promise is named for: the reader has to look at them.
+    let mut by_proof_only = Vec::new();
     for (bug, printed) in bugs.iter().zip(said) {
         let part = &printed.said;
         let lines: Vec<Vec<u8>> = part.lines().map(|line| line.as_bytes().to_vec()).collect();
@@ -120,10 +129,11 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut
         };
         let text = match verdict {
             Verdict::Missed => String::from("MISSED"),
-            Verdict::Goal(line) => match part.lines().nth(line).unwrap_or("").trim_start().strip_prefix("goal ") {
-                Some(goal) => format!("refused: {}", goal.split_once(',').map_or(goal, |(name, _)| name)),
+            Verdict::Goal(line) => match goal_of(part, line) {
+                Some(goal) => format!("refused: {goal}"),
                 None => String::from("refused: open goals"),
             },
+            Verdict::Invariant(line) => format!("only {}", goal_of(part, line).unwrap_or("a loop's goal")),
             Verdict::DoesIo => String::from("refused: does IO"),
             Verdict::OtherCode => String::from("refused: the proof doesn't fit"),
             Verdict::Broken(_) => String::from("broken: the bug doesn't compile"),
@@ -143,12 +153,18 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut
         if full {
             answer.say(&chosen_lines(part, false));
         }
+        if matches!(verdict, Verdict::Invariant(_) | Verdict::OtherCode) {
+            by_proof_only.push(bug.name.as_str());
+        }
         verdicts.push(verdict);
     }
     let tally = report::tally(&verdicts);
-    answer.say(&format!("{} of {} bugs are refused", tally.refused, verdicts.len()));
-    if tally.by_other_code > 0 {
-        answer.say(&format!("{} of them only because the proof is for other code: read whether a promise forbids each", tally.by_other_code));
+    answer.say(&format!(
+        "{} of {} bugs are refused: {} by a promise or a mark, {} only by an invariant or the proof",
+        tally.refused, verdicts.len(), tally.refused - tally.by_proof_only, tally.by_proof_only
+    ));
+    if !by_proof_only.is_empty() {
+        answer.say(&format!("an invariant and a proof are no promise. Read whether one forbids: {}", by_proof_only.join(", ")));
     }
     if tally.broken > 0 {
         answer.say(&format!("broken: {}. The changed crate doesn't compile, so the bug tests nothing: fix its `new`", tally.broken));

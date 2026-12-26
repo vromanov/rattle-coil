@@ -888,3 +888,17 @@ meaning = "a part that is `()` is written as nothing"
 file = "src/source.rt"
 old = "            append(&mut out, b\"()\");\n        } else {\n            append(&mut out, &codes[i]);"
 new = "        } else {\n            append(&mut out, &codes[i]);"
+
+[[bug]]
+name = "loop_goal_counts_as_promise"
+meaning = "a bug that only a loop's goal refuses is said to be refused by a promise"
+file = "src/report.rt"
+old = "            if !begins(&lines[i][skip(&lines[i], 0, Kind::Blank)..], b\"goal loop-\") {\n                promise = Some(i);\n            }"
+new = "            promise = Some(i);"
+
+[[bug]]
+name = "invariant_counts_as_promise"
+meaning = "the number of bugs that no promise is named for is too low"
+file = "src/report.rt"
+old = "            Verdict::Invariant(_) | Verdict::OtherCode => {"
+new = "            Verdict::OtherCode => {"

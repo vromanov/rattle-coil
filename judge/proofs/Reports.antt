@@ -1,7 +1,7 @@
 -- What the notions of a report say. Only lists and numbers are here.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.judge.specs use begins, choose, inside_after, is_shown, noise, only_named, same_lines
+from Rattle.judge.specs use begins, choose, first_goal, first_promise, found, inside_after, is_goal, is_shown, noise, only_named, same_lines
 from Rattle.judge.specs.Words use ERROR
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true
@@ -40,3 +40,9 @@ other_count named [] [] differ = absurd (differ refl)
 other_count named [] (y ∷ ys) differ = refl
 other_count named (x ∷ xs) [] differ = refl
 other_count named (x ∷ xs) (y ∷ ys) differ = grind (auto, other_count named xs ys (λ equal. differ (ap suc equal)))
+
+-- A goal of a promise is a goal.
+pub promise_is_goal : (i j : ℕ) (lines : List (List ℕ)) → first_promise i lines ≡ some j → found (first_goal i lines) ≡ true
+promise_is_goal i j [] named = absurd (grind only named)
+promise_is_goal i j (line ∷ rest) named = grind (auto, promise_is_goal (i + 1) j rest)
+

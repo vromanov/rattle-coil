@@ -144,8 +144,11 @@ pub fn choose(lines: &[Vec<u8>], full: bool) -> Vec<bool>
 pub enum Verdict {
     /// The crate still passes, so no promise forbids the bug.
     Missed,
-    /// The bug breaks a goal, which the line with this number names.
+    /// The bug breaks a goal of a promise or of a mark, which the line with this number names.
     Goal(usize),
+    /// The bug breaks only goals of loops, of which the line with this number names the first: an invariant or a measure,
+    /// which is no promise.
+    Invariant(usize),
     /// The bug does IO, and the contract forbids that.
     DoesIo,
     /// The proof doesn't fit the changed code. That says little about the promise.
@@ -174,6 +177,8 @@ fn any_has(lines: &[Vec<u8>], word: &[u8]) -> bool
 /// What the lines of an output hold: the number of the first line of each sort.
 #[derive(Clone, Copy)]
 pub struct Seen {
+    /// It names an open goal that isn't a loop's.
+    promise: Option<usize>,
     /// It names an open goal.
     goal: Option<usize>,
     /// It heads a function's open goals.
@@ -189,12 +194,14 @@ pub struct Seen {
 /// no file of the proof, or it is the file `changed`, which the bug rewrote.
 /// Steps: a few looks at each line.
 fn survey(lines: &[Vec<u8>], changed: &[u8]) -> Seen
+    ensures promise { result.promise ≡ specs.first_promise 0 lines.now }
     ensures goal { result.goal ≡ specs.first_goal 0 lines.now }
     ensures head { result.head ≡ specs.first_head 0 lines.now }
     ensures error { result.error ≡ specs.first_error 0 lines.now }
     ensures broken { result.broken ≡ specs.first_broken changed.now 0 lines.now }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
+    let mut promise = None;
     let mut goal = None;
     let mut head = None;
     let mut error = None;
@@ -206,6 +213,9 @@ fn survey(lines: &[Vec<u8>], changed: &[u8]) -> Seen
         i -= 1;
         if is_goal(&lines[i]) {
             goal = Some(i);
+            if !begins(&lines[i][skip(&lines[i], 0, Kind::Blank)..], b"goal loop-") {
+                promise = Some(i);
+            }
         }
         if opens_goals(&lines[i]) {
             head = Some(i);
@@ -223,7 +233,7 @@ fn survey(lines: &[Vec<u8>], changed: &[u8]) -> Seen
             in_proof = false;
         }
     }
-    Seen { goal, head, error, broken }
+    Seen { promise, goal, head, error, broken }
 }
 
 /// What the output of a crate with a bug says. A bug is refused only if a goal is open, or if a message says that
@@ -238,8 +248,11 @@ pub fn verdict(lines: &[Vec<u8>], changed: &[u8]) -> Verdict
         return Verdict::Missed;
     }
     let seen = survey(lines, changed);
-    if let Some(i) = seen.goal {
+    if let Some(i) = seen.promise {
         return Verdict::Goal(i);
+    }
+    if let Some(i) = seen.goal {
+        return Verdict::Invariant(i);
     }
     if let Some(i) = seen.head {
         return Verdict::Goal(i);
@@ -339,8 +352,8 @@ pub fn lazy_tally(verdicts: &[Lazy]) -> LazyTally
 #[derive(Clone, Copy)]
 pub struct Tally {
     pub refused: usize,
-    /// Of those that are refused.
-    pub by_other_code: usize,
+    /// Of those that are refused, the ones that no promise is named for.
+    pub by_proof_only: usize,
     pub broken: usize,
     pub unknown: usize,
 }
@@ -351,12 +364,12 @@ pub fn tally(verdicts: &[Verdict]) -> Tally
     ensures broken { result.broken ≡ specs.broken_bugs verdicts.now }
     ensures unknown { result.unknown ≡ specs.unknown_bugs verdicts.now }
     ensures all { result.refused + specs.missed verdicts.now + result.broken + result.unknown ≡ length verdicts.now }
-    ensures by_other_code { result.by_other_code ≡ specs.by_other_code verdicts.now }
-    ensures of_them { result.by_other_code ≤ result.refused }
+    ensures by_proof_only { result.by_proof_only ≡ specs.by_proof_only verdicts.now }
+    ensures of_them { result.by_proof_only ≤ result.refused }
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
     let mut refused = 0;
-    let mut by_other_code = 0;
+    let mut by_proof_only = 0;
     let mut broken = 0;
     let mut unknown = 0;
     let mut i = 0;
@@ -365,13 +378,13 @@ pub fn tally(verdicts: &[Verdict]) -> Tally
             Verdict::Missed => {}
             Verdict::Broken(_) => broken += 1,
             Verdict::Unknown => unknown += 1,
-            Verdict::OtherCode => {
+            Verdict::Invariant(_) | Verdict::OtherCode => {
                 refused += 1;
-                by_other_code += 1;
+                by_proof_only += 1;
             }
             _ => refused += 1,
         }
         i += 1;
     }
-    Tally { refused, by_other_code, broken, unknown }
+    Tally { refused, by_proof_only, broken, unknown }
 }
