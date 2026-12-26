@@ -1,0 +1,164 @@
+//! The answers that `coil` keeps: of a build, or of bugs, that came out as wanted, under a digest of the question and of
+//! all that its answer rests on: `coil` itself, the toolchain, and each file of the library and of all those below it,
+//! by its path below the folder that holds them. So the same text has the same digest in each project folder. Nothing
+//! here is promised.
+
+use crate::project::{self, Places};
+use crate::sha::hex_digest;
+use crate::store;
+use crate::win::{Api, IS_FOLDER, list, local_time, program_path, stat};
+
+/// An answer that no run asked for in so many days is deleted.
+const KEPT_DAYS: u64 = 30;
+/// A day, as the times of files count.
+const A_DAY: u64 = 864_000_000_000;
+
+/// What a command says that is its answer, as it is printed.
+pub struct Answer {
+    pub text: String,
+}
+
+impl Answer {
+    pub fn new() -> Answer {
+        Answer { text: String::new() }
+    }
+
+    /// Prints the line and holds it.
+    #[unconfined]
+    pub fn say(&mut self, line: &str) {
+        println!("{line}");
+        self.text.push_str(line);
+        self.text.push('\n');
+    }
+}
+
+/// Whether an answer says that a build passed whose rule says `proved = False`. This is no verdict, so its exit code is
+/// 1, and the answer is kept all the same.
+pub fn proves_nothing(answer: &str) -> bool {
+    answer.starts_with("verdict: nothing is proved: the rule of the crate says")
+}
+
+/// What one run is asked, and the digest that its answer had when it began.
+pub struct Question {
+    api: Api,
+    words: String,
+    project: String,
+    name: String,
+    is_build: bool,
+    key: String,
+}
+
+impl Question {
+    /// The question of these words about the library in this folder. `is_build` says which libraries are below it.
+    #[unconfined]
+    pub fn ask(folder: &str, words: String, is_build: bool) -> Result<Question, String> {
+        let api = Api::open()?;
+        let (project, name) = crate::trial::library_folder(&api, folder)?;
+        let mut question = Question { api, words, project, name, is_build, key: String::new() };
+        question.key = question.digest(None)?;
+        Ok(question)
+    }
+
+    /// The digest of the question as its files are now. With `store`, a file that the run copied there is read there.
+    #[unconfined]
+    fn digest(&self, store: Option<&str>) -> Result<String, String> {
+        let api = &self.api;
+        let toolchain_folder = crate::trial::toolchain_folder();
+        let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+        let places = Places { project: self.project.clone(), toolchain: toolchain_folder.clone() };
+        let roots = [format!("crates/{}", self.name)];
+        let libraries = project::libraries(&roots, "", &toolchain, &places, self.is_build)?;
+        let mut names = Vec::new();
+        for library in &libraries {
+            let folder = crate::trial::text(&library.folder);
+            if !folder.starts_with("crates/") {
+                continue;
+            }
+            names.push(format!("{folder}/BUILD.bazel"));
+            for part in ["src", "specs", "lemmas", "proofs"] {
+                for file in crate::rules::files(&places.real(&folder), part, "")? {
+                    names.push(format!("{folder}/{file}"));
+                }
+            }
+        }
+        if self.words.starts_with("bugs") {
+            names.push(format!("crates/{}/bugs.toml", self.name));
+        }
+        names.sort();
+        let tool = hex_digest(api, &store::read(&program_path(api)?)?)?;
+        let mut all = format!("coil {tool}\ncompiler {}\nwords {}\n", compiler(api, &toolchain_folder)?, self.words);
+        for name in names {
+            let copy = store.map(|store| format!("{store}/{name}")).filter(|copy| stat(api, copy).is_some());
+            let place = match copy {
+                Some(copy) => copy,
+                None => places.real(&name),
+            };
+            all.push_str(&format!("{name} {}\n", hex_digest(api, &store::read(&place)?)?));
+        }
+        hex_digest(api, all.as_bytes())
+    }
+
+    fn kept(&self) -> String {
+        format!("{}/answers/{}", crate::trial::home(), self.key)
+    }
+
+    /// The answer that an earlier run of the same question had, if it is kept. It is kept anew from now.
+    #[unconfined]
+    pub fn recall(&self) -> Option<String> {
+        let kept = self.kept();
+        let answer = store::read(&kept).ok()?;
+        let _ = store::write(&kept, &answer);
+        Some(String::from_utf8_lossy(&answer).into_owned())
+    }
+
+    /// Whether the files are still those of the question: those of the project, and the copies in `store` that the run
+    /// read. Asked while the run still holds its state.
+    #[unconfined]
+    pub fn is_unchanged(&self, store: &str) -> bool {
+        [None, Some(store)].into_iter().all(|store| self.digest(store).is_ok_and(|now| now == self.key))
+    }
+
+    /// Keeps the answer, and deletes those that no run asked for in a long time.
+    #[unconfined]
+    pub fn keep(&self, answer: &Answer) -> Result<(), String> {
+        let kept = self.kept();
+        let text = format!(
+            "{}Known since {}: the text, coil and the toolchain are the same. --again checks anew\n",
+            answer.text, local_time(&self.api)
+        );
+        store::write(&kept, text.as_bytes())?;
+        let folder = format!("{}/answers", crate::trial::home());
+        let now = stat(&self.api, &kept).map_or(0, |(_, _, written)| written);
+        for entry in list(&self.api, &folder)? {
+            if entry.attributes & IS_FOLDER == 0 && now.saturating_sub(entry.written) > KEPT_DAYS * A_DAY {
+                store::remove(&self.api, &format!("{folder}/{}", entry.name))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What tells one toolchain from another without a read of its files: the file that names it, and the name, size, time of
+/// the last write and number of each file that it holds.
+#[unconfined]
+fn compiler(api: &Api, toolchain: &str) -> Result<String, String> {
+    let mut found = Vec::new();
+    let mut waiting = vec![String::from("external")];
+    while let Some(folder) = waiting.pop() {
+        for entry in list(api, &format!("{toolchain}/{folder}"))? {
+            let name = format!("{folder}/{}", entry.name);
+            if entry.attributes & IS_FOLDER != 0 {
+                waiting.push(name);
+            } else {
+                found.push(format!("{name} {} {} {}", entry.size, entry.written, entry.file));
+            }
+        }
+    }
+    found.sort();
+    let mut all = String::from_utf8_lossy(&store::read(&format!("{toolchain}/toolchain.txt"))?).into_owned();
+    for line in found {
+        all.push_str(&line);
+        all.push('\n');
+    }
+    hex_digest(api, all.as_bytes())
+}

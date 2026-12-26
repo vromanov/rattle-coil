@@ -14,12 +14,15 @@ import subprocess
 import sys
 
 coil, project, state, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
-environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain), COIL_TIMES="1")
+# A home of the test's own: no answer that another run kept is taken, and none is left.
+environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain), COIL_TIMES="1", COIL_HOME=f"{state}-home")
 failed = []
 
 
 def run(command: str) -> tuple[int, str, list[str]]:
-    done = subprocess.run([str(coil), command, str(project / "steps")], env=environment, capture_output=True, text=True)
+    # A build is made to run: a kept answer looks at no output.
+    again = ["--again"] if command == "build" else []
+    done = subprocess.run([str(coil), command, str(project / "steps"), *again], env=environment, capture_output=True, text=True)
     said = done.stdout + done.stderr
     ran = re.findall(r"the program of (\S+):", said)
     return done.returncode, said, ran
@@ -75,7 +78,7 @@ for what, (path, step) in planted.items():
 theorem = shared / "store/external/rattle+/library/heap/heap.theorem"
 before = plant(theorem)
 second = dict(environment, COIL_STATE=f"{state}-second")
-done = subprocess.run([str(coil), "build", str(project / "steps")], env=second, capture_output=True, text=True)
+done = subprocess.run([str(coil), "build", str(project / "steps"), "--again"], env=second, capture_output=True, text=True)
 said = done.stdout + done.stderr
 ran = re.findall(r"the program of (\S+):", said)
 check("a second state does not believe what was changed in the shared part", done.returncode == 0 and "heap.theorem" in ran, f"{ran} {said[-300:]}")

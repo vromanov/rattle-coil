@@ -2,6 +2,7 @@
 //! the whole rests on, as `check build` does. A step is skipped only as `keep` allows it, and no cache of a trial is
 //! read. What the verdict takes as given comes from `judge`. Nothing here is promised.
 
+use crate::answers::{self, Answer, Question};
 use crate::store;
 use crate::win::Api;
 use crate::trial::{self, Opened, show, text, texts};
@@ -82,20 +83,20 @@ fn given(opened: &Opened) -> Result<Vec<String>, String> {
 
 /// Says what a build that passed has proved. The answer is whether anything is.
 #[unconfined]
-fn judged(opened: &Opened) -> Result<bool, String> {
+fn judged(opened: &Opened, answer: &mut Answer) -> Result<bool, String> {
     let rule = format!("{}/BUILD.bazel", opened.folder);
     let own = std::fs::read_to_string(&rule).map_err(|error| format!("{rule} can't be read: {error}"))?;
     if own.lines().any(|line| line.trim() == "proved = False,") {
-        println!("verdict: nothing is proved: the rule of the crate says `proved = False`");
+        answer.say("verdict: nothing is proved: the rule of the crate says `proved = False`");
         return Ok(false);
     }
     let given = given(opened)?;
     if given.is_empty() {
-        println!("verdict: the whole crate is proved");
+        answer.say("verdict: the whole crate is proved");
     } else {
-        println!("verdict: proved, if these hold");
+        answer.say("verdict: proved, if these hold");
         for line in &given {
-            println!("  {line}");
+            answer.say(&format!("  {line}"));
         }
     }
     Ok(true)
@@ -138,22 +139,43 @@ pub fn prepare(full: bool) -> Result<bool, String> {
     proved
 }
 
-/// The build of the library in this folder.
+/// The build of the library in this folder. With `again`, a kept answer isn't taken.
 #[unconfined]
-pub fn build(folder: &str, full: bool) -> Result<bool, String> {
+pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     let started = Instant::now();
+    // A question that can't be asked has no kept answer: the run says what is wrong.
+    let words = if full { "build --full" } else { "build" };
+    let question = Question::ask(folder, String::from(words), true).ok();
+    if !again {
+        if let Some(known) = question.as_ref().and_then(|question| question.recall()) {
+            print!("{known}");
+            return Ok(!answers::proves_nothing(&known));
+        }
+    }
     let mut opened = trial::open(folder, "build", true)?;
     let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
+    let mut answer = Answer::new();
     let proved = match done {
-        Ok((true, _)) => judged(&opened),
+        Ok((true, _)) => judged(&opened, &mut answer),
         Ok((false, said)) => {
             show(&said, full);
             Ok(false)
         }
         Err(problem) => Err(problem),
     };
+    // Only an answer that is as wanted is kept: an error can come from the machine too.
+    let is_wanted = match &proved {
+        Ok(true) => true,
+        Ok(false) => answers::proves_nothing(&answer.text),
+        Err(_) => false,
+    };
+    answer.say("No cache of a trial is read.");
+    if let Some(question) = &question {
+        if is_wanted && question.is_unchanged(&opened.run.store.store) {
+            question.keep(&answer)?;
+        }
+    }
     opened.close()?;
-    println!("No cache of a trial is read.");
     println!("Elapsed time: {:.3}s", started.elapsed().as_secs_f64());
     proved
 }

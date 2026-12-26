@@ -13,7 +13,7 @@ import sys
 import time
 
 coil, project, state, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
-environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain))
+environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain), COIL_HOME=f"{state}-home")
 words = project / "words"
 failed = []
 

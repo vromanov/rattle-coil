@@ -94,6 +94,23 @@ pub fn full_path(api: &Api, path: &str) -> Result<String, String> {
     if length == 0 { Err(failed(&format!("the full path of {path}"))) } else { Ok(text(&units)) }
 }
 
+/// Where the program that runs is.
+#[unconfined]
+pub fn program_path(api: &Api) -> Result<String, String> {
+    let mut units: Vec<u16> = vec![0; 32_768];
+    let length = call(api.kernel.get("GetModuleFileNameW"), &[0, units.as_mut_ptr() as usize, units.len()]) as u32;
+    if length == 0 { Err(failed("GetModuleFileNameW")) } else { Ok(text(&units)) }
+}
+
+/// The date and the time of this computer, as `2026-12-26 15:30`.
+#[unconfined]
+pub fn local_time(api: &Api) -> String {
+    // SYSTEMTIME: year, month, day of the week, day, hour, minute, second, thousandth.
+    let mut parts: [u16; 8] = [0; 8];
+    call(api.kernel.get("GetLocalTime"), &[parts.as_mut_ptr() as usize]);
+    format!("{}-{:02}-{:02} {:02}:{:02}", parts[0], parts[1], parts[3], parts[4], parts[5])
+}
+
 /// Closes a handle.
 #[unconfined]
 pub fn close(api: &Api, handle: usize) {

@@ -43,11 +43,28 @@ pub fn cut(line: &str, count: usize) -> &str {
 /// The errors, and each open goal without what is known there, as `check` shows them: `judge` chooses the lines.
 #[unconfined]
 pub fn show(output: &str, full: bool) {
+    let _ = std::io::stdout().write_all(format!("{}\n", chosen_lines(output, full)).as_bytes());
+}
+
+/// The lines that `show` prints.
+#[unconfined]
+pub fn chosen_lines(output: &str, full: bool) -> String {
     let lines: Vec<Vec<u8>> = output.lines().map(|line| line.as_bytes().to_vec()).collect();
     let chosen = judge::report::choose(&lines, full);
     let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
         .map(|(line, _)| if full { line } else { cut(line, 400) }).collect();
-    let _ = std::io::stdout().write_all(format!("{}\n", shown.join("\n")).as_bytes());
+    shown.join("\n")
+}
+
+/// The project's folder and the name of the library that this folder names, with `/` between their parts.
+#[unconfined]
+pub fn library_folder(api: &Api, folder: &str) -> Result<(String, String), String> {
+    let folder = as_windows(&full_path(api, &as_windows(folder))?);
+    let folder = folder.trim_end_matches('/');
+    let Some((project, name)) = folder.rsplit_once('/') else {
+        return Err(format!("{folder} is no folder of a library"));
+    };
+    Ok((String::from(project), String::from(name)))
 }
 
 /// The part of the path before its last `/`.
@@ -684,11 +701,10 @@ pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, Strin
 #[unconfined]
 pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<String>) -> Result<Opened, String> {
     let api = Api::open()?;
-    let folder = as_windows(&full_path(&api, &as_windows(folder))?);
-    let folder = folder.trim_end_matches('/');
-    let Some((project_folder, name)) = folder.rsplit_once('/') else {
-        return Err(format!("{folder} is no folder of a library"));
-    };
+    let (project_folder, name) = library_folder(&api, folder)?;
+    let (project_folder, name) = (project_folder.as_str(), name.as_str());
+    let folder = format!("{project_folder}/{name}");
+    let folder = folder.as_str();
     let toolchain_folder = toolchain_folder();
     let anew = own_state.is_some();
     let (root, state) = match own_state.or_else(|| variable("COIL_STATE")) {

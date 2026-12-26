@@ -1,0 +1,91 @@
+//! `coil all`: the build and the bugs of each library, one summary, and the whole output of each that isn't as wanted.
+//! Each is a run of `coil` of its own, so one that fails leaves no state held. Nothing here is promised.
+
+use crate::answers;
+use crate::sandbox;
+use crate::store;
+use crate::win::{Api, program_path};
+use std::path::Path;
+
+/// The libraries that the words name: each a library's folder, or a folder with libraries in it.
+#[unconfined]
+fn named(api: &Api, words: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut found = Vec::new();
+    for word in words {
+        let (parent, name) = crate::trial::library_folder(api, word)?;
+        let folder = format!("{parent}/{name}");
+        if Path::new(&format!("{folder}/BUILD.bazel")).is_file() {
+            found.push((folder, name));
+            continue;
+        }
+        let mut below = Vec::new();
+        for entry in crate::win::list(api, &folder)? {
+            if Path::new(&format!("{folder}/{}/BUILD.bazel", entry.name)).is_file() {
+                below.push((format!("{folder}/{}", entry.name), entry.name));
+            }
+        }
+        below.sort();
+        found.append(&mut below);
+    }
+    if found.is_empty() {
+        return Err(format!("no library in {}", words.join(" ")));
+    }
+    Ok(found)
+}
+
+/// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted.
+#[unconfined]
+pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
+    let api = Api::open()?;
+    let libraries = named(&api, words)?;
+    let program = program_path(&api)?.replace('\\', "/");
+    let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
+    let (mut tallies, mut nothing, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new());
+    for (folder, name) in &libraries {
+        let has_bugs = Path::new(&format!("{folder}/bugs.toml")).is_file();
+        for (number, action) in ["build", "bugs"].into_iter().enumerate() {
+            if number == 1 && !has_bugs {
+                continue;
+            }
+            let mut told = vec![program.clone(), String::from(action), folder.clone()];
+            for (is_asked, flag) in [(full, "--full"), (again, "--again")] {
+                if is_asked {
+                    told.push(String::from(flag));
+                }
+            }
+            let log = format!("{logs}/{action}-{name}");
+            store::write(&log, b"")?;
+            let code = sandbox::run_beside(&api, &program, &told, folder, &log)?;
+            let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
+            let is_known = said.lines().last().is_some_and(|line| line.starts_with("Known since"));
+            let known = if is_known { ", known" } else { "" };
+            if code == 0 {
+                println!("{action} {name}: as wanted{known}");
+                tallies[number][0] += 1;
+                tallies[number][2] += usize::from(is_known);
+            } else if said.lines().any(answers::proves_nothing) {
+                println!("{action} {name}: proves nothing, by its own rule{known}");
+                nothing.push(name.clone());
+                continue;
+            } else {
+                println!("{action} {name}: NOT as wanted");
+                failed.push((format!("{action}-{name}"), said.clone()));
+            }
+            tallies[number][1] += 1;
+            if full && code == 0 {
+                print!("{said}");
+            }
+        }
+    }
+    store::remove(&api, &logs)?;
+    for (what, [wanted, of, known]) in ["builds", "bugs"].into_iter().zip(tallies) {
+        println!("{what}: {wanted} of {of} as wanted, {known} of them known before");
+    }
+    if !nothing.is_empty() {
+        println!("they compile, and prove nothing by their own rule: {}", nothing.join(" "));
+    }
+    for (name, said) in &failed {
+        println!("\n== {name}\n{}", said.trim_end());
+    }
+    Ok(failed.is_empty())
+}

@@ -16,7 +16,7 @@ import time
 
 coil, project, state, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
-environment |= {"COIL_STATE": str(state), "COIL_TOOLCHAIN": str(toolchain)}
+environment |= {"COIL_STATE": str(state), "COIL_TOOLCHAIN": str(toolchain), "COIL_HOME": f"{state}-home"}
 words = project / "words"
 two = ["digit_lost", "leading_zero"]
 failed = []
@@ -29,8 +29,10 @@ def check(name: str, holds: bool, detail: str = "") -> None:
 
 
 def run(command: str, *bugs: str) -> tuple[int, str]:
+    # Bugs are made to run each time: a kept answer runs none.
+    again = ["--again"] if command == "bugs" else []
     done = subprocess.run(
-        [str(coil), command, str(words), *bugs], env=environment, capture_output=True, encoding="utf-8", errors="replace"
+        [str(coil), command, str(words), *bugs, *again], env=environment, capture_output=True, encoding="utf-8", errors="replace"
     )
     return done.returncode, done.stdout + done.stderr
 
@@ -66,7 +68,7 @@ check("and the healthy modules are as they were", digests(modules(bugs=False)) =
 
 # What a prover that writes a module in place would do: the run must see it and give no answer.
 running = subprocess.Popen(
-    [str(coil), "bugs", str(words), *two], env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    [str(coil), "bugs", str(words), *two, "--again"], env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     encoding="utf-8", errors="replace",
 )
 while not modules(bugs=True) and running.poll() is None:

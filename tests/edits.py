@@ -16,7 +16,7 @@ import sys
 
 coil, project, state, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:5])
 lab = sys.argv[5:]
-environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain), COIL_TIMES="1")
+environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain), COIL_TIMES="1", COIL_HOME=f"{state}-home")
 failed = []
 
 
@@ -41,7 +41,7 @@ def answer(said: str) -> list[str]:
 
 
 def build(folder: pathlib.Path) -> tuple[int, str, list[str]]:
-    done = subprocess.run([str(coil), "build", str(folder)], env=environment, capture_output=True, encoding="utf-8")
+    done = subprocess.run([str(coil), "build", str(folder), "--again"], env=environment, capture_output=True, encoding="utf-8")
     ran = re.findall(r"the program of (\S+):", done.stderr)
     return done.returncode, done.stdout, ran
 

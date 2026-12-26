@@ -4,8 +4,9 @@
 //! `judge`, as `check bugs` does it, and printed as that tool prints it. Nothing here is promised.
 
 use crate::sandbox::Running;
+use crate::answers::{Answer, Question};
 use crate::store;
-use crate::trial::{self, RESTS_ON, Run, conclude, cut, no_answer, said_in, show, text, texts};
+use crate::trial::{self, RESTS_ON, Run, chosen_lines, conclude, cut, no_answer, said_in, show, text, texts};
 use judge::answers::{self, Found};
 use judge::report::{self, Verdict};
 use plan::{Kind, Step};
@@ -211,7 +212,7 @@ fn pad(text: &str, width: usize) -> String {
 
 /// Prints a line for each bug, as `check bugs` does. The answer is whether each of them is refused.
 #[unconfined]
-fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool) -> bool {
+fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut Answer) -> bool {
     let width = bugs.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();
     for (bug, printed) in bugs.iter().zip(said) {
@@ -234,7 +235,7 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool) -> bool {
             Verdict::Unknown if printed.no_answer.is_some() => String::from("unknown: no answer, run it again"),
             Verdict::Unknown => String::from("unknown: no goal and no known message"),
         };
-        println!("{}{}{}", pad(&bug.name, width), pad(cut(&text, 45), 46), bug.meaning);
+        answer.say(&format!("{}{}{}", pad(&bug.name, width), pad(cut(&text, 45), 46), bug.meaning));
         // What the compiler said first, so that the bug can be fixed without `--full`.
         let first = match verdict {
             Verdict::Broken(line) => part.lines().nth(line),
@@ -242,29 +243,29 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool) -> bool {
             _ => None,
         };
         if let Some(first) = printed.no_answer.as_deref().or(first) {
-            println!("    {}", cut(first, 150));
+            answer.say(&format!("    {}", cut(first, 150)));
         }
         if full {
-            show(part, false);
+            answer.say(&chosen_lines(part, false));
         }
         verdicts.push(verdict);
     }
     let tally = report::tally(&verdicts);
-    println!("{} of {} bugs are refused", tally.refused, verdicts.len());
+    answer.say(&format!("{} of {} bugs are refused", tally.refused, verdicts.len()));
     if tally.by_other_code > 0 {
-        println!("{} of them only because the proof is for other code: read whether a promise forbids each", tally.by_other_code);
+        answer.say(&format!("{} of them only because the proof is for other code: read whether a promise forbids each", tally.by_other_code));
     }
     if tally.broken > 0 {
-        println!("broken: {}. The changed crate doesn't compile, so the bug tests nothing: fix its `new`", tally.broken);
+        answer.say(&format!("broken: {}. The changed crate doesn't compile, so the bug tests nothing: fix its `new`", tally.broken));
     }
     if tally.unknown > 0 {
-        println!("unknown: {}. Nothing says that the bug is refused: `bugs --full` shows the output", tally.unknown);
+        answer.say(&format!("unknown: {}. Nothing says that the bug is refused: `bugs --full` shows the output", tally.unknown));
     }
-    println!("{RESTS_ON}");
+    answer.say(RESTS_ON);
     if verdicts.len() == total {
-        println!("all {total} bugs were run");
+        answer.say(&format!("all {total} bugs were run"));
     } else {
-        println!("ONLY {} of {total} bugs were run. Run all of them before you finish", verdicts.len());
+        answer.say(&format!("ONLY {} of {total} bugs were run. Run all of them before you finish", verdicts.len()));
     }
     tally.refused == bugs.len()
 }
@@ -297,7 +298,15 @@ fn broken(run: &Run, name: &str, bugs: &[Bug], inputs: &[String]) -> Result<Vec<
 
 /// The bugs of the library in this folder, or those that are named.
 #[unconfined]
-pub fn bugs(folder: &str, asked: &[String], full: bool) -> Result<bool, String> {
+pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool) -> Result<bool, String> {
+    let flag = if full { " --full" } else { "" };
+    let question = Question::ask(folder, format!("bugs{flag} {}", asked.join(" ")), false).ok();
+    if !again {
+        if let Some(known) = question.as_ref().and_then(|question| question.recall()) {
+            print!("{known}");
+            return Ok(true);
+        }
+    }
     let mut opened = trial::open(folder, "bugs", false)?;
     let all = listed(&opened.folder)?;
     let total = all.len();
@@ -333,8 +342,15 @@ pub fn bugs(folder: &str, asked: &[String], full: bool) -> Result<bool, String> 
     if !lost.is_empty() {
         opened.run.store.distrust();
     }
+    let is_unchanged = question.as_ref().is_some_and(|question| question.is_unchanged(&opened.run.store.store));
     opened.close()?;
-    let all_refused = judged(&bugs, &said, total, full);
+    let mut answer = Answer::new();
+    let all_refused = judged(&bugs, &said, total, full, &mut answer);
+    if let Some(question) = &question {
+        if all_refused && lost.is_empty() && is_unchanged {
+            question.keep(&answer)?;
+        }
+    }
     std::io::stdout().flush().map_err(|error| format!("the answer can't be printed: {error}"))?;
     if !lost.is_empty() {
         return Err(format!("no answer for: {}. Run these again", lost.join(" ")));

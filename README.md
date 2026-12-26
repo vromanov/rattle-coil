@@ -2,15 +2,16 @@
 
 `coil` checks Rattle libraries on Windows, without WSL and without Bazel.
 
-**State: `coil trial`, `coil build`, `coil bugs` and `coil plan` work.**
+**State: `coil trial`, `coil build`, `coil bugs`, `coil all` and `coil plan` work.**
 
 ## Use
 
 ```
 coil trial FOLDER [--full]                      # the open goals of one library, as `check trial` shows them
-coil build FOLDER [--full]                      # the verdict of a library or a program, as `check build` says it
+coil build FOLDER [--full] [--again]            # the verdict of a library or a program, as `check build` says it
 coil prepare [--full]                           # proves what all projects share, after a toolchain was laid out
-coil bugs FOLDER [NAME...] [--full]             # which bugs of `bugs.toml` a trial refuses, as `check bugs` says
+coil bugs FOLDER [NAME...] [--full] [--again]   # which bugs of `bugs.toml` a trial refuses, as `check bugs` says
+coil all FOLDER... [--full] [--again]           # build and bugs of each library, one summary
 coil plan TOOLCHAIN PREFIX THREADS FOLDER...    # the steps that `check build` needs, printed
 coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER # the steps of a trial, printed
 ```
@@ -45,6 +46,24 @@ healthy cache's digest is taken before and after all bugs: if it changed, the ca
 | `COIL_LIMIT_GB` | what all states may take, in GB of 10⁹ bytes. Without it: 10 |
 | `COIL_DAYS` | a state that no run used for so many days is deleted. Without it: 14 |
 | `COIL_TIMES` | set it, and each phase and step prints its seconds. They are written to `logs/times.log` of the state either way |
+
+## Kept answers
+
+A `build` or `bugs` that came out as wanted is kept, and the next run with the same question gives it at once, in about
+0.1 s. Its last line says `Known since DATE`. `--again` checks anew. A trial's answer is never kept.
+
+The question is the command and its words, `coil.exe`, the toolchain (name, size, time and number of each file), and
+each file of the library and of all below it: `src`, `specs`, `lemmas`, `proofs`, `BUILD.bazel`, and for `bugs` also
+`bugs.toml`. Files count by their path below the folder that holds the libraries, so each worktree asks the same
+question. An answer is kept only if the files and their copies in the state still give that question when the run ends.
+An error or a refusal is never kept. The answers lie in `answers` of `COIL_HOME`, and one that no run asked for in 30
+days is deleted.
+
+`coil all` takes libraries, or folders that hold them. It runs `build` and, with a `bugs.toml`, `bugs` of each, one
+after the other, prints a line for each and a summary, prints what isn't as wanted whole, and ends with 1 then.
+
+`tests/answers.py` changes a byte, a proof two libraries below, a file name, the line ends and a file in the middle of a
+run, and checks that each asks again.
 
 ## Where coil writes
 
@@ -213,6 +232,7 @@ py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                       #
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                     # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                   # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                      # no file is changed by a second name
+py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN                    # a kept answer is of its text alone
 ```
 
 `keep/` is checked as `plan/` is.
