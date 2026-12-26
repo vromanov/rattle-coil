@@ -61,8 +61,8 @@ check("its trial left compiled modules", bool(healthy), "none under stage/words"
 
 code, said = run("bugs", *two)
 check("both bugs are refused", code == 0 and "2 of 2 bugs are refused" in said, said[-600:])
-(line,) = [line for line in (state / "logs/times.log").read_text().splitlines() if "the caches of the bugs:" in line][-1:]
-linked = int(line.split("bugs:")[1].split()[0])
+(line,) = [line for line in (state / "logs/times.log").read_text().splitlines() if "the caches of the copies:" in line][-1:]
+linked = int(line.split("copies:")[1].split()[0])
 check("the copies name the healthy modules", linked > 0, line)
 check("and the healthy modules are as they were", digests(modules(bugs=False)) == healthy)
 
