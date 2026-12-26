@@ -83,6 +83,15 @@ fn built_and_run(api: &Api, folder: &str, target: &str, words: &[String]) -> Res
     Ok(code == 0)
 }
 
+/// The stack of the program's main thread in MiB, if its file says it where the port's start takes it: `mov edx, SIZE`,
+/// then `mov r8d, 0x3000` and `mov r9d, 4` of the `VirtualAlloc` behind it. The top MiB holds the arguments. The stack
+/// that the header of the file names is for the calls of Windows alone.
+fn stack_of(program: &[u8]) -> Option<u32> {
+    const TAKEN: [u8; 12] = [0x41, 0xB8, 0x00, 0x30, 0x00, 0x00, 0x41, 0xB9, 0x04, 0x00, 0x00, 0x00];
+    program.windows(5 + TAKEN.len()).find(|bytes| bytes[0] == 0xBA && bytes[5..] == TAKEN)
+        .map(|bytes| (u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]) >> 20).saturating_sub(1))
+}
+
 /// The text that `judge_extremes` reads: each case of the program with how each of its sizes ended.
 fn cases(api: &Api, folder: &str, program: &str) -> Result<String, String> {
     let (code, listed) = ran(api, folder, program, &[], CASE_MILLIS)?;
@@ -111,7 +120,13 @@ pub fn extremes(target: &str) -> Result<bool, String> {
     let folder = format!("{}/run/{}", trial::home(), std::process::id());
     std::fs::create_dir_all(&folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
     let api = Api::open()?;
-    let text = built(&folder, target).and_then(|program| program.map(|program| cases(&api, &folder, &program)).transpose());
+    let text = built(&folder, target).and_then(|program| program.map(|program| {
+        match stack_of(&store::read(&program)?) {
+            Some(size) => println!("each case has a stack of {size} MiB, as the program has when it runs. A recursion that fits in it passes."),
+            None => println!("the size of the program's stack isn't known. A deep recursion may pass."),
+        }
+        cases(&api, &folder, &program)
+    }).transpose());
     let _ = store::remove(&api, &folder);
     Ok(text?.is_some_and(|text| outcome::judge_extremes(&text)))
 }
