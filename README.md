@@ -35,6 +35,7 @@ verdict: the whole crate is proved
 | find a function that promises too little | `coil promises FOLDER`, `coil lazy FOLDER` |
 | close an open goal with a lemma that exists | `coil find FOLDER` |
 | make a Windows program | `coil exe CRATE FILE.exe` |
+| make it with the machine code that was proved | `coil exe CRATE FILE.exe --proved` |
 | check everything that changed, at once | `coil all FOLDER...` |
 
 ## Get started

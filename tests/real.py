@@ -43,6 +43,7 @@ SIDE: dict[str, list[str]] = {
     "misfit": ["{coil}", "{project}", "{new}", "{toolchain}"],
     "noanswer": ["{coil}", "{project}", "{empty}", "{toolchain}"],
     "pool": ["{coil}", "{new}", "{toolchain}", "--cache"],
+    "proved": ["{coil}", "{new}", "{toolchain}"],
     "stages": ["{coil}", "{new}", "{toolchain}"],
     "sweep": ["{coil}", "{new}", "{toolchain}"],
     "target_note": ["{coil}", "{new}", "{toolchain}"],

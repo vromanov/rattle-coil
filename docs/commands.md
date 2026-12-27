@@ -124,6 +124,8 @@ tests and examples. `coil lay` writes it, and `coil authors` adds it to a toolch
 | Command | What it does |
 |---|---|
 | `coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain] [--full]` | compiles the program of a crate. It proves nothing |
+| `coil exe CRATE FILE.exe --proved [--layer]` | builds the program of a proved `rattle_binary`, and writes FILE only if each of its functions has the proved machine code. `--layer` names what runs besides |
+| `coil same LINUX WINDOWS` | asks the same of two programs that have their maps beside them, `LINUX.map` and `WINDOWS.map` |
 | `coil run CRATE[:NAME] [WORD...]` | builds the program as `exe` does, and runs it with the words and 3 GB of memory |
 | `coil extremes CRATE[:NAME]` | runs a program's cases on 1,000 to 1,000,000 items with 1 MB of stack: crashes, and growth of time and memory |
 
@@ -133,6 +135,10 @@ lines.exe: built in 0.99 s
 > coil run lines_exe three.txt
 3 three.txt
 ```
+
+`--proved` ends with 1 and writes nothing if something differs, and names it. It refuses foreign code, a `cfg` on the
+system in a `.rs` file, and a toolchain whose compiler writes no `FILE.map`. What it says is in
+[From a proof to an .exe](proof-and-exe.md#how-close-the-exe-is-to-what-was-proved).
 
 `NAME` picks one program of a folder that has several. `exe` ends with 0 if the compiler made the program, with 1 if
 it refused, and with 2 if `coil` can't tell.

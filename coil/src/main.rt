@@ -13,6 +13,9 @@
 //! plan-trial TOOLCHAIN PREFIX THREADS FOLDER   prints the steps of a trial of the library of this folder.
 //! exe CRATE[:NAME] FILE.exe                 builds the Windows program of this crate, as its `WINDOWS.bazel` or
 //!                                           `BUILD.bazel` says, with no proof.
+//! exe CRATE FILE.exe --proved [--layer]     builds that of a proved program from what its verdict was about, and writes
+//!                                           it only if it has the proved code.
+//! same LINUX WINDOWS                        asks that of two programs with their maps, `LINUX.map` and `WINDOWS.map`.
 //! help, --help                              prints the commands.
 //! version, --version                        says which `coil` this is.
 
@@ -42,6 +45,7 @@ mod pack;
 mod place;
 mod program;
 mod project;
+mod proved;
 mod rattle;
 mod refs;
 mod rules;
@@ -64,7 +68,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil new FOLDER\n       coil new --extremes FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full] [--cost]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again] [--alone]\n       coil all FOLDER... [--full] [--again] [--sample]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain] [--full]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil dll FORK FOLDER\n       coil rattle FORK FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER\n       coil help\n       coil version";
+const USAGE: &str = "usage: coil new FOLDER\n       coil new --extremes FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full] [--cost]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again] [--alone]\n       coil all FOLDER... [--full] [--again] [--sample]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain] [--full]\n       coil exe CRATE FILE.exe --proved [--layer]\n       coil same LINUX WINDOWS\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil dll FORK FOLDER\n       coil rattle FORK FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER\n       coil help\n       coil version";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -251,6 +255,7 @@ fn main() -> ExitCode {
             return answered(build::prepare(has(rest, "--full")));
         }
         [command, target, file, rest @ ..] if command == "exe" => return answered(exe::exe(target, file, rest)),
+        [command, linux, windows] if command == "same" => return answered(proved::compare(linux, windows)),
         [command, folder, rest @ ..] if command == "needless" => {
             return answered(search::search(search::Search::Needless, folder, rest));
         }

@@ -8,6 +8,7 @@ coil exe CRATE FILE.exe   # compiles a Windows program. It proves nothing
 ```
 
 So `coil build` comes first, and `coil exe` says each time: `this build checks no proof, so no theorem covers it`.
+A proved program without foreign code has a second way, [`--proved`](#how-close-the-exe-is-to-what-was-proved).
 
 ## What the proof covers
 
@@ -85,12 +86,31 @@ runs the compiler and the prover in a Windows sandbox without network, see [the 
 
 ## How close the .exe is to what was proved
 
-This was tried once, with other tools than `coil`, and is no part of `coil` yet. The compiler wrote out the MIR that
-it had proved and compiled a Windows program from that file. For one program of the
-[disk map](https://github.com/vromanov/diskmap)'s libraries, the machine code of each of its 714 functions in the
-`.exe` was that of the proved Linux program. 19 of them call the system layer, which is another on Windows and has
-no proof.
+```
+> coil exe bisect bisect.exe --proved
+bisect.exe: 176 functions have the proved code, 93 of them call the system layer
+bisect.exe: 139 functions more run in Windows alone, 82 KB of code that nothing proves: its entry and system layer (--layer names them)
+```
 
-`compile` can't do this for a program that calls foreign code, such as a window.
+It runs `build`, has the verdict write out the MIR that it proved, and compiles that file for Linux and for Windows.
+The compiler writes beside each program a map: where each item lies, and which places in it name another item. The
+library `same` compares the two, and FILE is written only if all of this holds:
+
+- Windows has each item of the program under its name, with the same kind and size.
+- The bytes are equal outside the places that name other items, and each such place reaches the item of the same name.
+- Each pointer in the data has its entry in the program's list of pointers, and each entry outside the system layer is
+  such a pointer.
+- Each byte of the Linux code that isn't padding belongs to an item of the map.
+
+`same` is proved: `coil build same`. What it doesn't cover:
+
+| Not covered | Why |
+|---|---|
+| the reading of the maps and of the two files | proved to give an answer or a reason, not to read them right |
+| the map | it comes from the compiler. A field that it leaves out shows as a different byte, a field that it invents over a number can hide a difference |
+| the system layer, the linker, the loading, Windows | tested, not proved |
+
+So say "the functions of this .exe have the proved code", never "the .exe is proved". It takes no program that calls
+foreign code, such as a window.
 
 A verdict for an `.exe` itself would need a proved model of Windows, its loader and a linker. There is none.

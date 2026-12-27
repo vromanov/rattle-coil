@@ -13,6 +13,8 @@ The first version that others can use.
 - `new`, `promises`, `lazy`, `needless` and `find`: a first crate, and help to find what a promise or a proof lacks.
 - `look`, `examples`, `docs` and `show`: what the standard library promises and how it is written.
 - `exe`, `run` and `extremes`: Windows programs.
+- `exe --proved`: a Windows program that is written only if each of its functions has the machine code of the proved
+  Linux program, and `same`, which asks that of two programs.
 - `new --extremes`: the program that `extremes` runs, and the library `probe` that measures for it.
 - `docs` names Coil's commands, and reads a long document by its headings.
 - A file with CR LF line ends is refused before anything is proved, with the cure.

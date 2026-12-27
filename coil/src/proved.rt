@@ -1,0 +1,270 @@
+//! `coil exe CRATE FILE.exe --proved`: the program of a proved `rattle_binary` for Windows, made from the MIR that its
+//! verdict was about, and written only if each function of the program has in it the machine code of the proved program
+//! for Linux. What is compared is decided in the proved library `same`. Nothing is said of the system layer, the linker,
+//! the loader or Windows.
+
+use crate::build;
+use crate::rules;
+use crate::store;
+use crate::trial::{self, Opened, text};
+use crate::win::Api;
+use plan::{Kind, Step};
+use same::map::{self, Read};
+use same::{Item, Kind as ItemKind, Program};
+use std::path::Path;
+
+/// Words of a source that make its code depend on the system.
+const SYSTEM_WORDS: [&str; 4] = ["target_os", "target_family", "cfg(windows", "cfg(unix"];
+
+const WINDOWS: &str = "x86_64-windows";
+const LINUX: &str = "x86_64-linux";
+
+/// Whether a source of a crate of the project names the system in a `cfg`. The MIR is that of the Linux build, so the
+/// program for Windows would take the branch for Linux.
+fn system_branch(project: &str, names: &[String]) -> Result<Option<String>, String> {
+    for name in names {
+        let folder = format!("{project}/{name}");
+        if !Path::new(&folder).is_dir() {
+            continue;
+        }
+        for file in rules::files(&folder, "src", "")? {
+            let data = store::read(&format!("{folder}/{file}"))?;
+            let source = String::from_utf8_lossy(&data);
+            for line in source.lines() {
+                let line = line.trim_start();
+                if line.starts_with("#[cfg") || line.starts_with("#![cfg") || line.contains("cfg!(") {
+                    if SYSTEM_WORDS.iter().any(|word| line.contains(word)) {
+                        return Ok(Some(format!("{name}/{file}")));
+                    }
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The verdict's step once more, so that it writes the MIR that it verified in place of the executable.
+fn mir_step(verdict: &Step, mir: &str) -> Step {
+    let mut words = verdict.words.clone();
+    if let Some(at) = words.iter().position(|word| word == b"--output") {
+        if let Some(output) = words.get_mut(at + 1) {
+            *output = mir.as_bytes().to_vec();
+        }
+    }
+    words.push(b"--mir".to_vec());
+    Step {
+        kind: Kind::Verdict,
+        library: verdict.library,
+        words,
+        inputs: verdict.inputs.clone(),
+        outputs: vec![mir.as_bytes().to_vec()],
+    }
+}
+
+/// The step that compiles the MIR for one system, with the limits that the verdict had.
+fn compile_step(verdict: &Step, name: &str, mir: &str, system: &str, output: &str) -> Step {
+    let compiler = verdict.words.first().cloned().unwrap_or_default();
+    let mut words: Vec<Vec<u8>> = vec![compiler.clone()];
+    let fixed = ["compile", "--crate-name", name, "--target", system, "--output", output];
+    words.extend(fixed.iter().map(|word| word.as_bytes().to_vec()));
+    for pair in verdict.words.windows(2) {
+        if pair[0].starts_with(b"--max-") {
+            words.extend_from_slice(pair);
+        }
+    }
+    words.push(mir.as_bytes().to_vec());
+    Step {
+        kind: Kind::Verdict,
+        library: verdict.library,
+        words,
+        inputs: vec![compiler, mir.as_bytes().to_vec()],
+        outputs: vec![output.as_bytes().to_vec(), format!("{output}.map").into_bytes()],
+    }
+}
+
+fn made(opened: &mut Opened, step: &Step, name: &str) -> Result<(), String> {
+    match opened.run.make(step, name)? {
+        Ok(()) => Ok(()),
+        Err((_, said)) => Err(said),
+    }
+}
+
+/// The program of the file, with its map beside it.
+fn read(file: &str, is_windows: bool) -> Result<Read, String> {
+    let map = store::read(&format!("{file}.map"))?;
+    map::read(&map, &store::read(file)?, is_windows).map_err(|fault| {
+        let why = match fault {
+            map::Fault::Header => String::from("its first line isn't that of this version and target"),
+            map::Fault::Image => String::from("the program's file isn't of its target"),
+            map::Fault::List => String::from("its list of pointers isn't the program's"),
+            map::Fault::Line(line) => format!("line {line} is no line of a map"),
+            map::Fault::Order(line) => format!("the item of line {line} overlaps the one before it"),
+            map::Fault::Bytes(line) => format!("the file doesn't have the bytes of the item of line {line}"),
+        };
+        format!("{file}.map can't be taken: {why}")
+    })
+}
+
+/// The first byte that differs outside the places that name other items. It is for the report alone.
+fn first_byte(one: &Item, other: &Item) -> Option<usize> {
+    (0..one.bytes.len().min(other.bytes.len())).find(|&at| {
+        one.bytes[at] != other.bytes[at]
+            && !one.references.iter().any(|reference| {
+                let from = reference.offset as usize;
+                at >= from && at < from + 8
+            })
+    })
+}
+
+/// Why `differing` named this item, in words.
+fn difference(item: &Item, windows: &Program) -> String {
+    let name = String::from_utf8_lossy(&item.name);
+    let Some(other) = windows.items.iter().find(|other| other.key.high == item.key.high && other.key.low == item.key.low) else {
+        return format!("Windows has no `{name}`");
+    };
+    if other.size != item.size {
+        return format!("`{name}` has {} bytes, and {} for Windows", item.size, other.size);
+    }
+    match first_byte(item, other) {
+        Some(at) => format!("`{name}` differs from the proved code at byte {at}"),
+        None => format!("`{name}` leads elsewhere than in the proved code"),
+    }
+}
+
+fn is_system(program: &Program, high: u64, low: u64) -> bool {
+    program.items.iter().any(|item| {
+        matches!(item.kind, ItemKind::System) && item.key.high == high && item.key.low == low
+    })
+}
+
+/// What stands against writing the program, if anything.
+fn against(linux: &Read, windows: &Read) -> Option<String> {
+    if let Some(item) = same::differing(&linux.program, &windows.program).and_then(|at| linux.program.items.get(at)) {
+        return Some(difference(item, &windows.program));
+    }
+    for (program, system) in [(&linux.program, "Linux"), (&windows.program, "Windows")] {
+        if let Some(entry) = same::stray(program).and_then(|at| program.pointers.get(at)) {
+            return Some(format!("the program for {system} fills in a pointer at {:#x} that no item names", entry.place));
+        }
+    }
+    if linux.code.is_empty() {
+        return Some(String::from("the program for Linux has no code"));
+    }
+    for code in &linux.code {
+        if let Some(at) = same::first_bare(&linux.program.items, code.start, &code.bytes, 0xCC) {
+            return Some(format!("the program for Linux has code at {:#x} that no item of its map names", code.start + at as u64));
+        }
+    }
+    None
+}
+
+/// One line for what is proved's code, and one for what runs besides.
+fn report(file: &str, linux: &Program, windows: &Read, is_listed: bool) {
+    // An empty one is a second name of the next, and isn't counted.
+    let functions = || linux.items.iter().filter(|item| matches!(item.kind, ItemKind::Function) && item.size > 0);
+    let calling = functions()
+        .filter(|item| item.references.iter().any(|one| is_system(linux, one.target.high, one.target.low)))
+        .count();
+    println!("{file}: {} functions have the proved code, {calling} of them call the system layer", functions().count());
+    let is_run = |item: &Item| {
+        matches!(item.kind, ItemKind::System)
+            && windows.code.iter().any(|code| item.address >= code.start && item.address - code.start < code.bytes.len() as u64)
+    };
+    let besides: Vec<&Item> = windows.program.items.iter().filter(|item| is_run(item)).collect();
+    let bytes: u64 = besides.iter().map(|item| item.size).sum();
+    println!(
+        "{file}: {} functions more run in Windows alone, {} KB of code that nothing proves: its entry and system layer{}",
+        besides.len(),
+        bytes.div_ceil(1024),
+        if is_listed { "" } else { " (--layer names them)" }
+    );
+    if is_listed {
+        for item in besides {
+            println!("  {}", String::from_utf8_lossy(&item.name));
+        }
+    }
+}
+
+/// Says whether the program for Windows has the code of the program for Linux, by the maps beside the two files.
+pub fn compare(linux_file: &str, windows_file: &str) -> Result<bool, String> {
+    let linux = read(linux_file, false)?;
+    let windows = read(windows_file, true)?;
+    match against(&linux, &windows) {
+        Some(why) => {
+            println!("{windows_file}: not the same: {why}");
+            Ok(false)
+        }
+        None => {
+            report(windows_file, &linux.program, &windows, false);
+            Ok(true)
+        }
+    }
+}
+
+/// Builds the proved program of the crate for Windows into `file`, or says what stands against it.
+pub fn exe(folder: &str, file: &str, is_listed: bool) -> Result<bool, String> {
+    let api = Api::open()?;
+    let (project, name) = trial::library_folder(&api, folder)?;
+    let rule = rules::rule(&format!("{project}/{name}/BUILD.bazel"))?;
+    if !rule.program {
+        return Err(format!("{name} is a library: `--proved` makes the program of a `rattle_binary`"));
+    }
+    if !rule.proved || !rule.foreign.is_empty() {
+        return Err(format!("{name} gets no verdict, as it calls foreign code or says `proved = False`: `--proved` needs one"));
+    }
+    if !build::build(folder, false, false)? {
+        return Ok(false);
+    }
+
+    let mut opened = trial::open(folder, "build", true)?;
+    let done = proved(&mut opened, &project, &name, file, is_listed);
+    opened.close()?;
+    done
+}
+
+fn proved(opened: &mut Opened, project: &str, name: &str, file: &str, is_listed: bool) -> Result<bool, String> {
+    if let Some(source) = system_branch(project, &opened.names)? {
+        return Err(format!("{source} has a `cfg` on the system: the program for Windows would take the branch for Linux"));
+    }
+    // What the answer of `build` rests on can be there without the files of its steps.
+    let (passed, said) = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names)?;
+    if !passed {
+        return Err(said);
+    }
+    let beside = format!("crates/{name}/{name}.proved");
+    let mir = format!("{beside}/program.mir");
+    let linux_output = format!("{beside}/program.linux");
+    let windows_output = format!("{beside}/program.exe");
+    let steps = {
+        let Some(verdict) = opened.planned.steps.iter()
+            .find(|step| matches!(step.kind, Kind::Verdict) && step.library == Some(0))
+        else {
+            return Err(format!("{name} has no step of a verdict"));
+        };
+        let crate_name = verdict.words.windows(2)
+            .find(|pair| pair[0] == b"--crate-name")
+            .map_or_else(|| String::from(name), |pair| text(&pair[1]));
+        [
+            mir_step(verdict, &mir),
+            compile_step(verdict, &crate_name, &mir, LINUX, &linux_output),
+            compile_step(verdict, &crate_name, &mir, WINDOWS, &windows_output),
+        ]
+    };
+    for step in &steps {
+        made(opened, step, name)?;
+    }
+
+    let built = opened.run.store.home(&windows_output);
+    let linux = read(&opened.run.store.home(&linux_output), false)?;
+    let windows = read(&built, true)?;
+    if let Some(why) = against(&linux, &windows) {
+        println!("{file}: not written: {why}");
+        return Ok(false);
+    }
+    if let Some((folder, _)) = file.replace('\\', "/").rsplit_once('/') {
+        std::fs::create_dir_all(folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+    }
+    std::fs::copy(&built, file).map_err(|error| format!("{file} can't be written: {error}"))?;
+    report(file, &linux.program, &windows, is_listed);
+    Ok(true)
+}

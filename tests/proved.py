@@ -1,0 +1,254 @@
+"""`coil exe --proved` writes a program for Windows only if it has the proved code, and `coil same` names what differs.
+
+    py -I tests/proved.py COIL SCRATCH TOOLCHAIN
+
+TOOLCHAIN is a proved toolchain whose compiler writes `FILE.map`. SCRATCH doesn't exist yet. The test writes a small
+proved program, has it built, then changes one byte of the program for Windows in each kind of item and asks `coil same`
+about the two files. Last come the programs and maps that are refused.
+"""
+
+import os
+import pathlib
+import shutil
+import struct
+import subprocess
+import sys
+
+coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+base = {name: value for name, value in os.environ.items() if name == "COIL_PLACES" or not name.startswith("COIL_")}
+environment = base | {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(toolchain), "COIL_SWEEP_WAIT": "1"}
+failed = []
+
+RULE = """load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(name = "{name}", deps = ["@rattle//library/std"])
+"""
+# A constant with pointers, calls, jumps, and the variables that printing brings.
+WORDS = """#![targets("x86_64-linux")]
+#![total]
+
+//! Prints the word for the number of its arguments.
+
+const NAMES: &[&str] = &["none", "one", "two"];
+
+fn word(count: usize) -> &'static str {
+    match NAMES.get(count) {
+        Some(name) => name,
+        None => "many",
+    }
+}
+
+#[unconfined]
+#[partial]
+fn main() {
+    let count = std::env::args().count();
+    println!("{}", word(count.saturating_sub(1)));
+}
+"""
+EXTERN = """#![targets("x86_64-linux")]
+
+unsafe extern "C" {
+    fn getpid() -> i32;
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", unsafe { getpid() });
+}
+"""
+BRANCH = """#![targets("x86_64-linux")]
+
+mod system;
+
+#[unconfined]
+fn main() {
+    println!("{}", system::name());
+}
+"""
+# Only a `.rs` file can name the system in a `cfg`.
+SYSTEM = """#[cfg(target_os = "linux")]
+pub fn name() -> &'static str {
+    "linux"
+}
+
+#[cfg(target_os = "windows")]
+pub fn name() -> &'static str {
+    "windows"
+}
+"""
+
+
+def check(name: str, holds: bool, detail: str = "") -> None:
+    print(f"{'ok  ' if holds else 'FAIL'} {name}{'' if holds else ': ' + detail}", flush=True)
+    if not holds:
+        failed.append(name)
+
+
+def run(*words: object) -> tuple[int, str]:
+    done = subprocess.run(
+        [str(coil), *map(str, words)], env=environment, capture_output=True, encoding="utf-8", errors="replace"
+    )
+    return done.returncode, (done.stdout + done.stderr)
+
+
+def write_crate(name: str, source: str) -> pathlib.Path:
+    folder = scratch / "project" / name
+    (folder / "src").mkdir(parents=True)
+    (folder / "BUILD.bazel").write_text(RULE.format(name=name), encoding="utf-8", newline="\n")
+    (folder / "src" / "main.rt").write_text(source, encoding="utf-8", newline="\n")
+    return folder
+
+
+# ---- what a map and a program for Windows say
+
+
+def read_map(path: pathlib.Path) -> tuple[list[str], list[dict]]:
+    """The lines of a map, and its items: each with the numbers of its own line and of the lines below it."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    items: list[dict] = []
+    for number, line in enumerate(lines[2:], 2):
+        if line.startswith("  "):
+            items[-1]["below"].append((number, line.split()))
+        elif line:
+            kind, key, address, size, name = line.split(" ", 4)
+            items.append({
+                "kind": kind, "key": key, "address": int(address, 16), "size": int(size), "name": name, "line": number,
+                "below": [],
+            })
+    return lines, items
+
+
+def file_offset(program: bytes, address: int) -> int | None:
+    """Where the file of a Windows program has the byte that it has at this address."""
+    header = struct.unpack_from("<I", program, 0x3C)[0]
+    count, optional = struct.unpack_from("<H12xH", program, header + 6)
+    for number in range(count):
+        size, start, raw, at = struct.unpack_from("<IIII", program, header + 24 + optional + 40 * number + 8)
+        if start <= address < start + raw:
+            return at + address - start
+    return None
+
+
+def is_named(item: dict, at: int) -> bool:
+    """Whether the byte at this place of the item is one that names another item."""
+    for _, words in item["below"]:
+        start = int(words[1])
+        length = 4 if words[2] == "near" else 7 if words[2].startswith("lea:") else 8 if words[0] == "r" else 0
+        if start <= at < start + length:
+            return True
+    return False
+
+
+def plain_byte(program: bytes, items: list[dict], kind: str) -> tuple[dict, int] | None:
+    """An item of this kind of the program's own, and the place in the file of a byte of it that names nothing."""
+    for item in items:
+        if item["kind"] != kind or item["size"] == 0:
+            continue
+        for at in range(item["size"] - 1, -1, -1):
+            where = file_offset(program, item["address"] + at)
+            if where is not None and not is_named(item, at):
+                return item, where
+    return None
+
+
+def jump(program: bytes, items: list[dict]) -> tuple[dict, int] | None:
+    """A function and the place in the file of the distance of one of its jumps or calls."""
+    for item in items:
+        if item["kind"] != "f":
+            continue
+        for _, words in item["below"]:
+            if words[2] == "near":
+                where = file_offset(program, item["address"] + int(words[1]))
+                if where is not None:
+                    return item, where
+    return None
+
+
+def changed(built: pathlib.Path, name: str, where: int) -> tuple[int, str]:
+    """What `coil same` says once the byte at `where` of the program for Windows is another one."""
+    folder = scratch / "changed" / name
+    shutil.copytree(built, folder)
+    program = bytearray((folder / "program.exe").read_bytes())
+    program[where] ^= 1
+    (folder / "program.exe").write_bytes(program)
+    return run("same", folder / "program.linux", folder / "program.exe")
+
+
+def with_maps(built: pathlib.Path, name: str, edit) -> tuple[int, str]:
+    """What `coil same` says once both maps are edited."""
+    folder = scratch / "changed" / name
+    shutil.copytree(built, folder)
+    for file in ("program.linux.map", "program.exe.map"):
+        lines, items = read_map(folder / file)
+        edit(lines, items)
+        (folder / file).write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    return run("same", folder / "program.linux", folder / "program.exe")
+
+
+def twice_the_same_field(lines: list[str], items: list[dict]) -> None:
+    item = next(item for item in items if item["kind"] == "f" and item["below"])
+    number = item["below"][0][0]
+    lines.insert(number, lines[number])
+
+
+def longer_than_its_room(lines: list[str], items: list[dict]) -> None:
+    item = next(item for item in items if item["kind"] == "f" and item["size"] > 0)
+    words = lines[item["line"]].split(" ", 4)
+    words[3] = str(int(words[3]) + 4096)
+    lines[item["line"]] = " ".join(words)
+
+
+# ---- the program that passes
+
+crate = write_crate("words", WORDS)
+made = scratch / "out" / "words.exe"
+code, said = run("exe", crate, made, "--proved")
+check("a proved program is written", code == 0 and made.is_file(), f"{code} {said[-900:]}")
+check("it says what is proved and what isn't", "functions have the proved code" in said
+      and "nothing proves" in said, said[-600:])
+if made.is_file():
+    done = subprocess.run([str(made), "a", "b"], capture_output=True, encoding="utf-8", errors="replace")
+    check("the program runs as its source says", done.stdout.strip() == "two" and done.returncode == 0,
+          f"{done.returncode} {done.stdout!r}")
+
+# ---- one byte changed
+
+states = list((scratch / "home" / "states").glob("*/store/crates/words/words.proved"))
+check("the two programs and their maps are kept", len(states) == 1, f"{len(states)} folders")
+if len(states) == 1:
+    built = states[0]
+    code, said = run("same", built / "program.linux", built / "program.exe")
+    check("`same` takes the two as they are", code == 0, f"{code} {said[-600:]}")
+    program = (built / "program.exe").read_bytes()
+    _, items = read_map(built / "program.exe.map")
+    for what, found in (
+        ("a function", plain_byte(program, items, "f")),
+        ("a constant", plain_byte(program, items, "c")),
+        ("a variable's start value", plain_byte(program, items, "v")),
+        ("a jump's target", jump(program, items)),
+    ):
+        if found is None:
+            check(f"the program has {what}", False, "it has none")
+            continue
+        item, where = found
+        code, said = changed(built, what.split()[1], where)
+        check(f"a byte of {what} is changed: it is named", code == 1 and f"`{item['name']}`" in said,
+              f"{item['name']}: {code} {said[-400:]}")
+    code, said = with_maps(built, "fields", twice_the_same_field)
+    check("a map with fields that overlap is refused", code == 1 and "not the same" in said, f"{code} {said[-400:]}")
+    code, said = with_maps(built, "items", longer_than_its_room)
+    check("a map with items that overlap is refused", code == 2 and "overlaps" in said, f"{code} {said[-400:]}")
+
+# ---- what is refused
+
+for name, source, words in (("foreign", EXTERN, "which is foreign"), ("branch", BRANCH, "`cfg` on the system")):
+    crate = write_crate(name, source)
+    if name == "branch":
+        (crate / "src" / "system.rs").write_text(SYSTEM, encoding="utf-8", newline="\n")
+    made = scratch / "out" / f"{name}.exe"
+    code, said = run("exe", crate, made, "--proved")
+    check(f"a program with {'foreign code' if name == 'foreign' else 'a `cfg`'} is refused",
+          code != 0 and words in said and not made.exists(), f"{code} {said[-500:]}")
+
+print(f"{len(failed)} of the checks failed" if failed else "all checks passed")
+sys.exit(1 if failed else 0)
