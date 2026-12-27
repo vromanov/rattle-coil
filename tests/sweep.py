@@ -64,10 +64,11 @@ def build() -> tuple[float, str]:
 
 
 def sweepers() -> list[str]:
-    """The processes that sweep this scratch folder."""
+    """The processes that sweep this scratch folder: of the `coil` under test alone, never a shell or another program
+    whose command line happens to hold these words, which the test would wait for and then end."""
     asked = (
-        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match ' sweep ' -and $_.CommandLine -match '"
-        f"{scratch.name}' -and $_.Name -notmatch 'powershell' }} | ForEach-Object {{ $_.ProcessId }}"
+        f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -eq '{coil}' -and $_.CommandLine -match "
+        f"' sweep ' -and $_.CommandLine -match '{scratch.name}' }} | ForEach-Object {{ $_.ProcessId }}"
     )
     done = subprocess.run(["powershell", "-NoProfile", "-Command", asked], capture_output=True, text=True)
     return done.stdout.split()
