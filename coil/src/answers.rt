@@ -6,6 +6,7 @@
 
 use crate::crates::Known;
 use crate::project::{self, Places};
+use crate::calls;
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
 use crate::trial::{Opened, text, texts};
@@ -90,6 +91,23 @@ impl Reading {
     }
 }
 
+/// The question and what was said, of a kept refusal's file.
+fn split_refusal(data: &[u8]) -> Option<(&[u8], &[u8])> {
+    let end = data.iter().position(|&byte| byte == b'\n')?;
+    let (question, said) = core::str::from_utf8(&data[..end]).ok()?.split_once(' ')?;
+    let (question, said): (usize, usize) = (question.parse().ok()?, said.parse().ok()?);
+    let rest = &data[end + 1..];
+    (question.checked_add(said) == Some(rest.len())).then(|| rest.split_at(question))
+}
+
+/// The lines of a question, each as the name of what it is of and its digest.
+fn lines(question: &str) -> Vec<(String, String)> {
+    question.lines().map(|line| {
+        let (name, digest) = line.rsplit_once(' ').unwrap_or((line, ""));
+        (String::from(name), String::from(digest))
+    }).collect()
+}
+
 /// What one run is asked, and the digest that its answer had when it began.
 pub struct Question {
     api: Api,
@@ -102,6 +120,9 @@ pub struct Question {
     key: String,
     /// Of a question that only the library's trial answers: the digest of the library's own files then.
     own: Option<String>,
+    /// Of a bug's refusal: which bug, and the text whose digest is `key`. A miss says what differs from the last one.
+    label: String,
+    text: String,
 }
 
 impl Question {
@@ -114,7 +135,7 @@ impl Question {
     pub fn ask_in(reading: &mut Reading, folder: &str, words: String, is_build: bool) -> Result<Question, String> {
         let api = Api::open()?;
         let (project, name) = crate::trial::library_folder(&api, folder)?;
-        let mut question = Question { api, words, project, name, is_build, is_compiled: false, key: String::new(), own: None };
+        let mut question = Question { api, words, project, name, is_build, is_compiled: false, key: String::new(), own: None, label: String::new(), text: String::new() };
         question.key = question.digest(None, reading)?;
         Ok(question)
     }
@@ -123,7 +144,7 @@ impl Question {
     pub fn of_compiled(reading: &mut Reading, folder: &str, words: String) -> Result<Question, String> {
         let api = Api::open()?;
         let (project, name) = crate::trial::library_folder(&api, folder)?;
-        let mut question = Question { api, words, project, name, is_build: true, is_compiled: true, key: String::new(), own: None };
+        let mut question = Question { api, words, project, name, is_build: true, is_compiled: true, key: String::new(), own: None, label: String::new(), text: String::new() };
         question.key = question.digest(None, reading)?;
         Ok(question)
     }
@@ -143,7 +164,7 @@ impl Question {
     pub fn of_step(folder: &str, words: String, trial: &Step, store: &mut Store) -> Result<Question, String> {
         let api = Api::open()?;
         let (project, name) = crate::trial::library_folder(&api, folder)?;
-        let mut question = Question { api, words, project, name, is_build: false, is_compiled: false, key: String::new(), own: None };
+        let mut question = Question { api, words, project, name, is_build: false, is_compiled: false, key: String::new(), own: None, label: String::new(), text: String::new() };
         let toolchain = crate::trial::toolchain_folder();
         let mut all = question.head(&toolchain, &mut Reading::new())?;
         for word in texts(&trial.words) {
@@ -170,7 +191,7 @@ impl Question {
         let api = Api::open()?;
         let (project, name) = crate::trial::library_folder(&api, folder)?;
         let words = String::from("refusal");
-        let mut question = Question { api, words, project, name, is_build: false, is_compiled: false, key: String::new(), own: None };
+        let mut question = Question { api, words, project, name, is_build: false, is_compiled: false, key: String::new(), own: None, label: String::new(), text: String::new() };
         let mut all = question.head(&crate::trial::toolchain_folder(), reading)?;
         for word in texts(&trial.words) {
             all.push_str(&format!("word {word}\n"));
@@ -189,12 +210,44 @@ impl Question {
             all.push_str(&format!("bug {}\n", hex_digest(&question.api, part.as_bytes())?));
         }
         question.key = hex_digest(&question.api, all.as_bytes())?;
+        question.label = format!("{}/{} {}", question.project, question.name, bug[0]);
+        question.text = all;
         Ok(question)
     }
 
-    /// Keeps a text under the question's key, as `recall` gives it back.
-    pub fn keep_text(&self, text: &str) -> Result<(), String> {
-        store::write(&self.kept(), text.as_bytes())
+    /// Keeps what a refused bug's run said, under the question's key: a line `question-length said-length`, the
+    /// question and what was said.
+    pub fn keep_refusal(&self, said: &str) -> Result<(), String> {
+        let kept = format!("{} {}\n{}{said}", self.text.len(), said.len(), self.text);
+        store::write(&self.kept(), kept.as_bytes())?;
+        let folder = format!("{}/answers", crate::trial::home());
+        store::write(&calls::last_of(&self.api, &folder, &self.label)?, self.key.as_bytes())
+    }
+
+    /// What an earlier run said of the refused bug, or why it isn't taken. It is kept anew from now.
+    pub fn recall_refusal(&self) -> Result<String, String> {
+        let kept = self.kept();
+        if stat(&self.api, &kept).is_none() {
+            return Err(self.why_not());
+        }
+        let data = store::read(&kept)?;
+        let Some((_, said)) = split_refusal(&data) else {
+            return Err(String::from("its file doesn't end where its head says"));
+        };
+        let _ = store::write(&kept, &data);
+        Ok(String::from_utf8_lossy(said).into_owned())
+    }
+
+    /// What differs from the last refusal that was kept for this bug, or that none was.
+    fn why_not(&self) -> String {
+        let folder = format!("{}/answers", crate::trial::home());
+        let last = calls::last_of(&self.api, &folder, &self.label).ok().filter(|file| stat(&self.api, file).is_some())
+            .and_then(|file| store::read(&file).ok())
+            .and_then(|key| store::read(&format!("{folder}/{}", String::from_utf8_lossy(&key))).ok());
+        match last.as_deref().and_then(split_refusal) {
+            Some((before, _)) => calls::differs(&lines(&String::from_utf8_lossy(before)), &lines(&self.text)),
+            None => String::from("no file"),
+        }
     }
 
     /// What every key begins with: `coil`, the toolchain and the words.

@@ -4,6 +4,7 @@
 //! copy that the stage of its worker holds, so neither the project nor the state of the healthy library changes. What
 //! each says is judged by `judge`. Nothing here is promised.
 
+use crate::clock::Clock;
 use crate::variants::{self, Printed, Reuse, Variant};
 use crate::answers::{Answer, Question, Reading};
 use crate::kept::Spare;
@@ -297,7 +298,7 @@ impl Rounds {
     }
 
     /// Says where each bug's refusal is kept, and with `recall`, takes those that are there: such a bug gets no run.
-    fn record(&mut self, folder: &str, trial: &Step, store: &mut Store, bugs: &[Bug], recall: bool) {
+    fn record(&mut self, folder: &str, trial: &Step, store: &mut Store, clock: &Clock, bugs: &[Bug], recall: bool) {
         let spare = Spare::of(&self.files);
         let mut reading = Reading::new();
         for (number, bug) in bugs.iter().enumerate() {
@@ -307,13 +308,20 @@ impl Rounds {
             let rest = spare.rest(&self.files, &bug.file, home.head);
             let text = [bug.name.as_str(), bug.file.as_str(), bug.old.as_str(), bug.new.as_str()];
             // A bug that has no question is run, and nothing of it is kept.
-            let Ok(question) = Question::of_bug(folder, trial, store, &mut reading, &rest, text) else {
-                continue;
+            let question = match Question::of_bug(folder, trial, store, &mut reading, &rest, text) {
+                Ok(question) => question,
+                Err(why) => {
+                    clock.say(&format!("  the bug {} runs, and nothing of it is kept: {why}", bug.name));
+                    continue;
+                }
             };
             if recall {
-                if let Some(said) = question.recall() {
-                    self.said[number] = Some(Printed { said, no_answer: None, millis: 0 });
-                    self.known += 1;
+                match question.recall_refusal() {
+                    Ok(said) => {
+                        self.said[number] = Some(Printed { said, no_answer: None, millis: 0 });
+                        self.known += 1;
+                    }
+                    Err(why) => clock.say(&format!("  the bug {} has no kept refusal: {why}", bug.name)),
                 }
             }
             self.records[number] = Some(question);
@@ -336,7 +344,7 @@ impl Rounds {
             let lines: Vec<Vec<u8>> = printed.said.lines().map(|line| line.as_bytes().to_vec()).collect();
             let verdict = report::verdict(&lines, bug.file.as_bytes());
             if matches!(verdict, Verdict::Goal(_) | Verdict::Invariant(_) | Verdict::DoesIo | Verdict::OtherCode) {
-                record.keep_text(&printed.said)?;
+                record.keep_refusal(&printed.said)?;
             }
         }
         Ok(())
@@ -447,8 +455,8 @@ impl Judging {
     }
 
     /// Says where each bug's refusal is kept, and with `recall`, takes those that are there.
-    pub fn record(&mut self, folder: &str, trial: &Step, store: &mut Store, recall: bool) {
-        self.rounds.record(folder, trial, store, &self.bugs, recall && !self.full);
+    pub fn record(&mut self, folder: &str, trial: &Step, store: &mut Store, clock: &Clock, recall: bool) {
+        self.rounds.record(folder, trial, store, clock, &self.bugs, recall && !self.full);
     }
 
     /// The answer that an earlier run of `bugs` kept for the same files.
@@ -467,10 +475,12 @@ impl Judging {
 
     /// What `bugs` says of them, and whether each is refused: that answer is kept if the files are still those. Nothing
     /// if a run said nothing of the library.
-    pub fn answer(self, store: &str) -> Result<Option<(bool, String)>, String> {
+    pub fn answer(self, store: &str, clock: &Clock) -> Result<Option<(bool, String)>, String> {
         let is_unchanged = self.question.as_ref().is_some_and(|question| question.is_unchanged(store));
         if is_unchanged {
             self.rounds.keep_refusals(&self.bugs)?;
+        } else {
+            clock.say(NOT_KEPT);
         }
         let known = self.rounds.known;
         let said = self.rounds.said()?;
@@ -485,6 +495,9 @@ impl Judging {
         Ok(Some((all_refused, answer.text)))
     }
 }
+
+/// What the log says when a run keeps no refusal at all.
+const NOT_KEPT: &str = "  no refusal is kept: a file of the run changed since it began, or can't be read";
 
 /// The bugs of the library in this folder, or those that are named.
 pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool) -> Result<bool, String> {
@@ -539,7 +552,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
     let mut rounds = Rounds::of(&opened.name, files, &bugs, alone);
     let trial_step = &opened.planned.steps[at];
     // `--full` shows what the compiler says of the lines of today, and `--alone` asks whether sharing told the truth.
-    rounds.record(folder, trial_step, &mut opened.run.store, &bugs, !again && !full && !alone);
+    rounds.record(folder, trial_step, &mut opened.run.store, &opened.run.clock, &bugs, !again && !full && !alone);
     if let Err(problem) = run_rounds(&mut opened.run, &opened.name, trial_step, &bugs, &mut rounds, if again { Reuse::Keep } else { Reuse::Take }) {
         opened.close()?;
         return Err(problem);
@@ -547,6 +560,8 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
     let is_unchanged = question.as_ref().is_some_and(|question| question.is_unchanged(&opened.run.store.store));
     if is_unchanged {
         rounds.keep_refusals(&bugs)?;
+    } else {
+        opened.run.clock.say(NOT_KEPT);
     }
     let known = rounds.known;
     let said = match rounds.said() {

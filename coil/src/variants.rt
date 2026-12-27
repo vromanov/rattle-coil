@@ -136,12 +136,19 @@ impl Batch {
         if reuse == Reuse::Take {
             let mut is_answered = vec![false; variants.len()];
             for (number, record) in self.records.iter().enumerate() {
-                let Some(answered) = calls::recall(&run.store.api, &run.state, record) else {
-                    continue;
+                let label = &variants[number].label;
+                let answered = match calls::recall(&run.store.api, &run.state, record, &format!("{name} {label}")) {
+                    Ok(answered) => answered,
+                    Err(why) => {
+                        run.clock.say(&format!("  the copy {label} runs: {why}"));
+                        continue;
+                    }
                 };
                 let printed = read_answer(answered, name, 0);
                 // What this `coil` reads as no answer runs again.
-                if printed.no_answer.is_none() {
+                if let Some(why) = &printed.no_answer {
+                    run.clock.say(&format!("  the copy {label} runs: what was kept is no answer: {why}"));
+                } else {
                     self.said[number] = printed;
                     is_answered[number] = true;
                     self.done += 1;
@@ -217,7 +224,7 @@ impl Batch {
         // Only a call that ended by itself and met no busy file is kept.
         if let Some(record) = self.records.get(variant) {
             if code <= 1 && !answered.log.contains(BUSY) && no_answer(&answered.log, code).is_none() {
-                calls::keep(&run.store.api, &run.state, record, &answered)?;
+                calls::keep(&run.store.api, &run.state, record, &format!("{name} {}", variants[variant].label), &answered)?;
             }
         }
         let took = since.elapsed();

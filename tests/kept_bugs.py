@@ -160,6 +160,14 @@ def as_new_coil(what: str, expected: set[str], command: tuple[str, ...] = ("bugs
 write("src/lib.rt", FILES["src/lib.rt"])
 as_new_coil("another coil", set())
 as_new_coil("another coil, with all", set(), command=("all", str(crate.parent)))
+# A kept call that lost its end is no answer: the file says how long it is.
+cut = [kept for kept in scratch.glob("home/states/*/calls/*") if not kept.name.startswith("of-") and kept.name != "looked"]
+check("cut calls: there are calls to cut", len(cut) > 0, str(cut))
+for kept in cut:
+    kept.write_bytes(kept.read_bytes()[:-100])
+before_cut = len(logged())
+as_new_coil("cut calls", ALL)
+check("cut calls: the log says why", "doesn't end where its head says" in logged()[before_cut:], logged()[before_cut:][-800:])
 # Another prover: its digest is a part of each call's record. The stand-in answers as it did.
 with (toolchain / "external/rattle+/antt.dll").open("ab") as prover:
     prover.write(b"changed")

@@ -49,6 +49,9 @@ of opening thousands of them. A build reads the files themselves.
   toolchain, the shared parts and its own stage, and the stage is made to hold the inputs of the step and nothing else.
   Besides them a trial reads the prover's cache, which lets it skip a proof that it checked before and so saves time
   alone. A call that no run made or took for 14 days is forgotten.
+- A file of a kept call or refusal says how long its parts are, and one that doesn't end there isn't taken.
+  When a run takes no kept refusal or call, the log of times of the state says why: there is none, or the first
+  part of the key that differs from what was kept last.
 
 The states and the shared parts take at most 40 GB of the disk together, counted in the clusters that it gave each file
 and folder, and one that no run used for 14 days is deleted. `coil`

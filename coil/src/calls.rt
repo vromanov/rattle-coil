@@ -25,35 +25,118 @@ fn file_of(api: &Api, state: &str, record: &[u8]) -> Result<String, String> {
     Ok(format!("{state}/calls/{}", &digest[..32]))
 }
 
-/// The answer of an earlier call with this record, if it is kept. Its file is a line `code theorem length`, the record
-/// of that length, and the log.
-pub fn recall(api: &Api, state: &str, record: &[u8]) -> Option<Answered> {
-    let file = file_of(api, state, record).ok()?;
-    let kept = store::read(&file).ok()?;
-    let end = kept.iter().position(|&byte| byte == b'\n')?;
-    let head = core::str::from_utf8(&kept[..end]).ok()?;
-    let mut head = head.split(' ');
-    let code: u32 = head.next()?.parse().ok()?;
-    let has_theorem = head.next()? == "1";
-    let length: usize = head.next()?.parse().ok()?;
-    let after = (end + 1).checked_add(length)?;
-    if after > kept.len() || keep::has_to_run(&kept[end + 1..after], record) {
-        return None;
+/// The record's parts, each with the name of what it is of: the program's digests, the words, then each input.
+fn parts(record: &[u8]) -> Vec<(String, String)> {
+    // The items of each of the three lists. A 0 ends an item, `1 2` ends a list, and a 1 keeps the byte behind it.
+    let mut lists: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut list = 0;
+    let mut item = Vec::new();
+    let mut at = 0;
+    while at < record.len() && list < 3 {
+        if record[at] == 1 && record.get(at + 1) == Some(&2) {
+            list += 1;
+            at += 1;
+        } else if record[at] == 1 {
+            item.extend(record.get(at + 1));
+            at += 1;
+        } else if record[at] == 0 {
+            lists[list].push(String::from_utf8_lossy(&item).into_owned());
+            item.clear();
+        } else {
+            item.push(record[at]);
+        }
+        at += 1;
     }
-    let log = String::from_utf8(kept[after..].to_vec()).ok()?;
-    // Written anew, so that what is used isn't forgotten.
-    store::write(&file, &kept).ok()?;
-    Some(Answered { code, has_theorem, log })
+    let mut found = Vec::new();
+    for digest in &lists[0] {
+        found.push((String::from("the program"), digest.clone()));
+    }
+    for (number, word) in lists[1].iter().enumerate() {
+        found.push((format!("word {number}"), word.clone()));
+    }
+    for pair in lists[2].chunks(2) {
+        found.push((pair[0].clone(), pair.get(1).cloned().unwrap_or_default()));
+    }
+    found
+}
+
+/// Where `now` first differs from what was kept last, each part with its name.
+pub fn differs(before: &[(String, String)], now: &[(String, String)]) -> String {
+    let at = (0..before.len().max(now.len())).find(|&at| before.get(at) != now.get(at));
+    match at.and_then(|at| now.get(at).or_else(|| before.get(at))) {
+        Some((name, _)) => format!("`{name}` differs from what was kept last"),
+        None => String::from("its file is gone, though nothing differs from what was kept last"),
+    }
+}
+
+/// The file that says what was kept last for this name, so that a miss can say what differs.
+pub fn last_of(api: &Api, folder: &str, label: &str) -> Result<String, String> {
+    let digest = hex_digest(api, label.as_bytes())?;
+    Ok(format!("{folder}/of-{}", &digest[..32]))
+}
+
+fn name_of(api: &Api, record: &[u8]) -> Result<String, String> {
+    let mut digest = hex_digest(api, record)?;
+    digest.truncate(32);
+    Ok(digest)
+}
+
+/// A kept call's file: a line `code theorem record-length log-length`, the record and the log.
+fn split(kept: &[u8]) -> Result<(u32, bool, &[u8], &[u8]), String> {
+    let broken = || String::from("its file has no whole head");
+    let end = kept.iter().position(|&byte| byte == b'\n').ok_or_else(broken)?;
+    let head = core::str::from_utf8(&kept[..end]).map_err(|_| broken())?;
+    let numbers: Vec<usize> = head.split(' ').filter_map(|word| word.parse().ok()).collect();
+    let [code, has_theorem, record, log] = numbers[..] else {
+        return Err(broken());
+    };
+    let rest = &kept[end + 1..];
+    if record.checked_add(log) != Some(rest.len()) {
+        return Err(format!("its file doesn't end where its head says: {} bytes follow, not {record} and {log}", rest.len()));
+    }
+    let (record, log) = rest.split_at(record);
+    Ok((code as u32, has_theorem == 1, record, log))
+}
+
+/// What differs from the last call that was kept for this name, or that none was.
+fn why_not(api: &Api, state: &str, record: &[u8], label: &str) -> String {
+    let folder = format!("{state}/calls");
+    let last = last_of(api, &folder, label).ok().filter(|file| stat(api, file).is_some())
+        .and_then(|file| store::read(&file).ok())
+        .and_then(|name| store::read(&format!("{folder}/{}", String::from_utf8_lossy(&name))).ok());
+    match last.as_deref().map(split) {
+        Some(Ok((_, _, before, _))) => differs(&parts(before), &parts(record)),
+        _ => String::from("no file"),
+    }
+}
+
+/// The answer of an earlier call with this record, or why there is none.
+pub fn recall(api: &Api, state: &str, record: &[u8], label: &str) -> Result<Answered, String> {
+    let file = format!("{state}/calls/{}", name_of(api, record)?);
+    if stat(api, &file).is_none() {
+        return Err(why_not(api, state, record, label));
+    }
+    let kept = store::read(&file)?;
+    let (code, has_theorem, made_with, log) = split(&kept)?;
+    if keep::has_to_run(made_with, record) {
+        return Err(differs(&parts(made_with), &parts(record)));
+    }
+    let log = String::from_utf8(log.to_vec()).map_err(|_| String::from("its log is no text"))?;
+    // Written anew, so that what is used isn't forgotten. One that can't be written is only forgotten sooner.
+    let _ = store::write(&file, &kept);
+    Ok(Answered { code, has_theorem, log })
 }
 
 /// Keeps what a call answered that ended by itself.
-pub fn keep(api: &Api, state: &str, record: &[u8], answered: &Answered) -> Result<(), String> {
-    let file = file_of(api, state, record)?;
-    let head = format!("{} {} {}\n", answered.code, u8::from(answered.has_theorem), record.len());
+pub fn keep(api: &Api, state: &str, record: &[u8], label: &str, answered: &Answered) -> Result<(), String> {
+    let folder = format!("{state}/calls");
+    let name = name_of(api, record)?;
+    let head = format!("{} {} {} {}\n", answered.code, u8::from(answered.has_theorem), record.len(), answered.log.len());
     let mut kept = head.into_bytes();
     kept.extend_from_slice(record);
     kept.extend_from_slice(answered.log.as_bytes());
-    store::write(&file, &kept)
+    store::write(&format!("{folder}/{name}"), &kept)?;
+    store::write(&last_of(api, &folder, label)?, name.as_bytes())
 }
 
 /// Deletes the calls that no run made or took for a long time.

@@ -570,7 +570,7 @@ fn judge(project: &mut Project, number: usize, full: bool, again: bool, answers:
         }
     }
     let mut judging = judging;
-    judging.record(&library.folder, step, &mut run.store, !again);
+    judging.record(&library.folder, step, &mut run.store, &run.clock, !again);
     library.judging = Some(judging);
     next_round(project, number, again, answers)
 }
@@ -587,7 +587,7 @@ fn next_round(project: &mut Project, number: usize, again: bool, answers: &mut A
     loop {
         library.copies = judging.copies();
         if library.copies.is_empty() {
-            if let Some(said) = judging.answer(&run.store.store)? {
+            if let Some(said) = judging.answer(&run.store.store, &run.clock)? {
                 answers.bugs.insert(library.folder.clone(), said);
             }
             return Ok(());
