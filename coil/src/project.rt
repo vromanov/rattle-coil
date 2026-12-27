@@ -74,6 +74,8 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
             "linux_checked" => found.linux_checked = value,
             "logic" => found.logic.push(value),
             "linux" => found.linux_logic.push(value),
+            // Read by `name_of`: it changes nothing that is proved.
+            "name" => {}
             _ => return Err(format!("{file}: unknown key `{key}`")),
         }
     }
@@ -81,6 +83,13 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
         return Err(format!("{file}: it needs `library`, `rattle` and `logic` lines"));
     }
     Ok(found)
+}
+
+/// What the toolchain of this folder calls itself, if it does: one that isn't the real one says so there, and `coil`
+/// says it along with what that toolchain answers.
+pub fn name_of(folder: &str) -> Option<String> {
+    let text = fs::read_to_string(format!("{folder}/toolchain.txt")).ok()?;
+    text.lines().find_map(|line| line.strip_prefix("name ").map(String::from))
 }
 
 fn bytes(text: &str) -> Vec<u8> {

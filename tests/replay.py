@@ -17,6 +17,8 @@ import subprocess
 import sys
 
 RECORDS = pathlib.Path(__file__).resolve().parent / "replay" / "records"
+# What `coil` says of the toolchain that is made here, wherever it says which one it is.
+NAME = "a stand-in for tests, which proves nothing"
 # What an AppContainer gets through: all packages, and all restricted ones.
 CONTAINERS = ("*S-1-15-2-1", "*S-1-15-2-2")
 
@@ -29,7 +31,9 @@ def grant(path: pathlib.Path, rights: str) -> None:
 
 def make(program: pathlib.Path, toolchain: pathlib.Path, new: pathlib.Path, is_recording: bool) -> None:
     new.mkdir(parents=True)
-    shutil.copy(toolchain / "toolchain.txt", new / "toolchain.txt")
+    named = (toolchain / "toolchain.txt").read_text(encoding="utf-8").rstrip()
+    with (new / "toolchain.txt").open("w", encoding="utf-8", newline="") as out:
+        print(named, f"name {NAME}", sep=chr(10), file=out)
     compiler = pathlib.Path("external/rattle+")
     shutil.copytree(
         toolchain / "external", new / "external", copy_function=os.link,

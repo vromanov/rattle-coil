@@ -323,6 +323,9 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
         }
     }
     store::remove(&api, &logs)?;
+    if let Some(name) = crate::project::name_of(&crate::trial::toolchain_folder()) {
+        println!("the toolchain calls itself: {name}");
+    }
     for (what, [wanted, of, known]) in ["builds", "bugs"].into_iter().zip(tallies) {
         println!("{what}: {wanted} of {of} as wanted, {known} of them known before");
     }

@@ -245,7 +245,11 @@ fn main() -> ExitCode {
         [command, toolchain, prefix, threads, folder] if command == "plan-trial" => {
             show_plan(toolchain, prefix, threads, std::slice::from_ref(folder), true)
         }
-        _ => Err(format!("home: {}, toolchain: {}\n{USAGE}", trial::home(), trial::toolchain_folder())),
+        _ => {
+            let toolchain = trial::toolchain_folder();
+            let name = project::name_of(&toolchain).map(|name| format!(" ({name})")).unwrap_or_default();
+            Err(format!("home: {}, toolchain: {toolchain}{name}\n{USAGE}", trial::home()))
+        }
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
