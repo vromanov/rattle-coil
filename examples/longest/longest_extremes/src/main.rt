@@ -40,7 +40,7 @@ fn main() -> u8 {
         "longest:ever-longer" => ever_longer(items),
         _ => return 2,
     };
-    probe::measure(|| {
+    probe::measure(1, || {
         let (top, steps) = lines::longest(black_box(&text));
         steps.forget();
         black_box(top);

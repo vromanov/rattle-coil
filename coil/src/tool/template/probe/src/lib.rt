@@ -63,12 +63,12 @@ fn peak_of(job: usize) -> u64 {
     information.numbers[16] / 1024
 }
 
-/// Does the work five times. Prints what `coil extremes` reads: the median time in ns, how far the committed memory rose
-/// during the work in KB, and how much more the process has after the last round than after the middle one. A leak grows
-/// with each round.
+/// Does the work five times. Prints what `coil extremes` reads: the median time of one of its `parts` in ns, how far
+/// the committed memory rose during the work in KB, and how much more the process has after the last round than after
+/// the middle one. A leak grows with each round.
 #[unconfined]
 #[partial]
-pub fn measure<F: FnMut() + Drop>(mut work: F) {
+pub fn measure<F: FnMut() + Drop>(parts: u128, mut work: F) {
     let mut times: Vec<u128> = Vec::with_capacity(ROUNDS);
     let before = held();
     let job = new_peak();
@@ -76,7 +76,7 @@ pub fn measure<F: FnMut() + Drop>(mut work: F) {
     for round in 0..ROUNDS {
         let start = Instant::now();
         work();
-        times.push(start.elapsed().as_nanos());
+        times.push(start.elapsed().as_nanos() / parts);
         if round == ROUNDS / 2 {
             after_middle = held();
         }

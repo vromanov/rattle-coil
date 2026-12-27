@@ -25,7 +25,7 @@ fn main() -> u8 {
         "sum:largest" => vec![u8::MAX; items],
         _ => return 2,
     };
-    probe::measure(|| {
+    probe::measure(1, || {
         let sum: u64 = black_box(&input).iter().map(|&byte| u64::from(byte)).sum();
         black_box(sum);
     });
