@@ -1,9 +1,8 @@
-//! Not part of the key of kept answers: nothing here may decide a verdict.
-//!
 //! `coil all`: the build and the bugs of each library, one summary, and the whole output of each that isn't as wanted.
-//! Each is a run of `coil` of its own, so one that fails leaves no state held. Nothing here is promised.
+//! A kept answer is taken here, so that what is known costs no run. Each other is a run of `coil` of its own, so one
+//! that fails leaves no state held. Nothing here is promised.
 
-use crate::answers;
+use crate::answers::{self, Answer, Question, Reading};
 use crate::sandbox;
 use crate::store;
 use crate::win::{Api, program_path};
@@ -44,6 +43,26 @@ fn reason(said: &str) -> String {
     found.unwrap_or("it said nothing").chars().take(200).collect()
 }
 
+/// The question that the kept answer of this action on this library stands under. For a build it is that of `build`. For
+/// bugs it rests on all the files of the library and of those below, so it can be asked before a state is opened.
+fn question(reading: &mut Reading, folder: &str, name: &str, words: &[&str]) -> Option<Question> {
+    let words = words.join(" ");
+    if words.starts_with("build") {
+        return crate::build::question(reading, folder, name, &words);
+    }
+    Question::ask_in(reading, folder, format!("all {words}"), false).ok()
+}
+
+/// Keeps what a run of bugs said, without the line of an answer that it took from an earlier one.
+fn keep(question: &Question, said: &str) -> Result<(), String> {
+    let mut answer = Answer::new();
+    for line in said.lines().filter(|line| !line.starts_with("Known since")) {
+        answer.text.push_str(line);
+        answer.text.push('\n');
+    }
+    question.keep(&answer)
+}
+
 /// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted. A run that ends
 /// with neither yes nor no has failed, or the machine under it: it is run once more, and then told as that.
 pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
@@ -53,6 +72,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
     let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
     let mut unanswered = Vec::new();
+    let mut reading = Reading::new();
     // A `bugs.toml` with a fault is told before anything is proved, and its bugs are not run.
     let mut unfit = Vec::new();
     for (folder, name) in &libraries {
@@ -70,22 +90,43 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
                 continue;
             }
             let mut told = vec![program.clone(), String::from(action), folder.clone()];
-            for (is_asked, flag) in [(full, "--full"), (again, "--again")] {
-                if is_asked {
-                    told.push(String::from(flag));
-                }
+            let mut words = vec![action];
+            if full {
+                told.push(String::from("--full"));
+                words.push("--full");
             }
+            if again {
+                told.push(String::from("--again"));
+            }
+            let asked = question(&mut reading, folder, name, &words);
+            let kept = asked.as_ref().filter(|_| !again).and_then(|question| question.recall());
             let log = format!("{logs}/{action}-{name}");
             let run = || -> Result<(u32, String), String> {
                 store::write(&log, b"")?;
                 let code = sandbox::run_beside(&api, &program, &told, folder, &log)?;
                 Ok((code, String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n")))
             };
-            let (mut code, mut said) = run()?;
-            if code > 1 {
-                println!("{action} {name}: no answer, run again: {}", reason(&said));
-                (code, said) = run()?;
-            }
+            let (code, said) = match kept {
+                // Only a build that gets no verdict is kept and is no yes.
+                Some(said) => {
+                    let is_no = said.lines().any(|line| answers::proves_nothing(line) || line == answers::ONLY_TRIED);
+                    (u32::from(is_no), said)
+                }
+                None => {
+                    let (mut code, mut said) = run()?;
+                    if code > 1 {
+                        println!("{action} {name}: no answer, run again: {}", reason(&said));
+                        (code, said) = run()?;
+                    }
+                    // A build keeps its own answer. That of bugs is kept here too, if the files are still those.
+                    if number == 1 && code == 0 {
+                        if let Some(question) = asked.as_ref().filter(|question| question.is_unchanged("")) {
+                            keep(question, &said)?;
+                        }
+                    }
+                    (code, said)
+                }
+            };
             let is_known = said.lines().last().is_some_and(|line| line.starts_with("Known since"));
             let known = if is_known { ", known" } else { "" };
             if code == 0 {
@@ -97,7 +138,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
                 nothing.push(name.clone());
                 continue;
             } else if said.lines().any(|line| line == answers::ONLY_TRIED) {
-                println!("{action} {name}: built and tried, no verdict: foreign code");
+                println!("{action} {name}: built and tried, no verdict: foreign code{known}");
                 tried.push(name.clone());
                 continue;
             } else if code == 1 {

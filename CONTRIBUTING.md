@@ -21,6 +21,7 @@ The tests try `out/coil.exe` on folders that they make. They need Python. `SCRAT
 
 ```
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN     # a kept answer is of its text alone
+py -I tests/kept_compiled.py out/coil.exe SCRATCH NEW TEST_TOOLCHAIN  # a build without a verdict, kept
 py -I tests/key.py out/coil.exe PROJECT EMPTY TOOLCHAIN         # which changes of coil drop the kept answers
 py -I tests/logic.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # new digests of the logic drop a trial's cache
 py -I tests/place.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # a toolchain at a new place, two first runs at once

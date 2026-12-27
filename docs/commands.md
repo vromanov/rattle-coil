@@ -186,6 +186,16 @@ So a changed body in a library below keeps the bugs' answer, and a changed contr
 `bugs.toml`, `needless` the `specs` and `proofs` of the crates beside, and `find` the authors' documents. The answer of
 a trial, of `needless --write` and a refusal are never kept.
 
+A program with foreign code, or whose rule says `proved = False`, gets no verdict. Its `build` is kept too, if the
+program compiled, and ran with its stand-in without a fault. It says the same words as before and ends with 1. Its
+question is all that the compile reads:
+
+- `src`, `BUILD.bazel` and `WINDOWS.bazel` of the program and of all below it, the port's `kit/` among them;
+- the C files of the stand-in, what they include with `#include "..."`, and `gcc.exe` by its size and time;
+- without a stand-in, the Windows DLLs that the crates name.
+
+A header that a C file names in another way, such as by a macro, is not seen. `--again` compiles and runs anew.
+
 What `coil.exe` was built from is each source of its crates, and the toolchain that built it. A source that says
 `Not part of the key of kept answers` in its first lines doesn't count, so a change of it keeps all answers. A new
 file counts.

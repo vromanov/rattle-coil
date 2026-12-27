@@ -1,7 +1,8 @@
 //! The answers that `coil` keeps: of a build, or of bugs, that came out as wanted, under a digest of the question and of
 //! all that its answer rests on: `coil` itself, the toolchain, and each file of the library and of all those below it,
-//! by its path below the folder that holds them. So the same text has the same digest in each project folder. Nothing
-//! here is promised.
+//! by its path below the folder that holds them. So the same text has the same digest in each project folder. A build
+//! that gets no verdict, of a program with foreign code or whose rule says `proved = False`, rests on what its compile
+//! reads: `exe::reads`. Nothing here is promised.
 
 use crate::crates::Known;
 use crate::project::{self, Places};
@@ -9,6 +10,7 @@ use crate::sha::hex_digest;
 use crate::store;
 use crate::trial::{Opened, text, texts};
 use plan::Kind;
+use std::collections::BTreeMap;
 use crate::win::{Api, IS_FOLDER, list, local_time, program_path, stat};
 
 /// An answer that no run asked for in so many days is deleted.
@@ -47,6 +49,36 @@ pub const ONLY_TRIED: &str = "verdict: none: built and tried, foreign code";
 /// sources, the digest of all that decides. A `coil.exe` of another builder has `unset`, and is known by all of its bytes.
 const SOURCES: &str = include_str!("sources.digest");
 
+/// What one run reads once for all its questions, as `all` asks many: the toolchain's digest and each file's.
+pub struct Reading {
+    compiler: Option<String>,
+    files: BTreeMap<String, String>,
+}
+
+impl Reading {
+    pub fn new() -> Reading {
+        Reading { compiler: None, files: BTreeMap::new() }
+    }
+
+    fn compiler(&mut self, api: &Api, toolchain: &str) -> Result<String, String> {
+        if let Some(known) = &self.compiler {
+            return Ok(known.clone());
+        }
+        let found = compiler(api, toolchain)?;
+        self.compiler = Some(found.clone());
+        Ok(found)
+    }
+
+    fn file(&mut self, api: &Api, path: &str) -> Result<String, String> {
+        if let Some(known) = self.files.get(path) {
+            return Ok(known.clone());
+        }
+        let found = hex_digest(api, &store::read(path)?)?;
+        self.files.insert(String::from(path), found.clone());
+        Ok(found)
+    }
+}
+
 /// What one run is asked, and the digest that its answer had when it began.
 pub struct Question {
     api: Api,
@@ -54,6 +86,8 @@ pub struct Question {
     project: String,
     name: String,
     is_build: bool,
+    /// Of a build that gets no verdict: its key is that of what its compile reads.
+    is_compiled: bool,
     key: String,
     /// Of a question that only the library's trial answers: the digest of the library's own files then.
     own: Option<String>,
@@ -62,10 +96,24 @@ pub struct Question {
 impl Question {
     /// The question of these words about the library in this folder. `is_build` says which libraries are below it.
     pub fn ask(folder: &str, words: String, is_build: bool) -> Result<Question, String> {
+        Question::ask_in(&mut Reading::new(), folder, words, is_build)
+    }
+
+    /// `ask` with what an earlier question of this run has read.
+    pub fn ask_in(reading: &mut Reading, folder: &str, words: String, is_build: bool) -> Result<Question, String> {
         let api = Api::open()?;
         let (project, name) = crate::trial::library_folder(&api, folder)?;
-        let mut question = Question { api, words, project, name, is_build, key: String::new(), own: None };
-        question.key = question.digest(None)?;
+        let mut question = Question { api, words, project, name, is_build, is_compiled: false, key: String::new(), own: None };
+        question.key = question.digest(None, reading)?;
+        Ok(question)
+    }
+
+    /// The question of a build that only compiles the program in this folder, and runs it if its code is foreign.
+    pub fn of_compiled(reading: &mut Reading, folder: &str, words: String) -> Result<Question, String> {
+        let api = Api::open()?;
+        let (project, name) = crate::trial::library_folder(&api, folder)?;
+        let mut question = Question { api, words, project, name, is_build: true, is_compiled: true, key: String::new(), own: None };
+        question.key = question.digest(None, reading)?;
         Ok(question)
     }
 
@@ -79,9 +127,9 @@ impl Question {
         let Some(trial) = trial else {
             return Err(String::from("the plan has no step of a trial"));
         };
-        let mut question = Question { api, words, project, name, is_build: false, key: String::new(), own: None };
+        let mut question = Question { api, words, project, name, is_build: false, is_compiled: false, key: String::new(), own: None };
         let toolchain = crate::trial::toolchain_folder();
-        let mut all = question.head(&toolchain)?;
+        let mut all = question.head(&toolchain, &mut Reading::new())?;
         for word in texts(&trial.words) {
             all.push_str(&format!("word {word}\n"));
         }
@@ -100,13 +148,14 @@ impl Question {
     }
 
     /// What every key begins with: `coil`, the toolchain and the words.
-    fn head(&self, toolchain: &str) -> Result<String, String> {
+    fn head(&self, toolchain: &str, reading: &mut Reading) -> Result<String, String> {
         // A coil.exe that doesn't say what it was built from is known by all of its bytes.
         let sources = match SOURCES.trim() {
             "unset" => hex_digest(&self.api, &store::read(&program_path(&self.api)?)?)?,
             sources => String::from(sources),
         };
-        let mut all = format!("coil {sources}\ncompiler {}\nwords {}\n", compiler(&self.api, toolchain)?, self.words);
+        let compiler = reading.compiler(&self.api, toolchain)?;
+        let mut all = format!("coil {sources}\ncompiler {compiler}\nwords {}\n", self.words);
         // `find` takes the authors' lemmas from their pack, which is no part of the toolchain's key.
         if self.words.starts_with("find") {
             let pack = format!("{toolchain}/authors.pack");
@@ -157,9 +206,14 @@ impl Question {
     }
 
     /// The digest of the question as its files are now. With `store`, a file that the run copied there is read there.
-    fn digest(&self, store: Option<&str>) -> Result<String, String> {
+    fn digest(&self, store: Option<&str>, reading: &mut Reading) -> Result<String, String> {
         let api = &self.api;
         let toolchain_folder = crate::trial::toolchain_folder();
+        if self.is_compiled {
+            let reads = crate::exe::reads(&format!("{}/{}", self.project, self.name))?;
+            let all = format!("{}{reads}", self.head(&toolchain_folder, reading)?);
+            return hex_digest(api, all.as_bytes());
+        }
         let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
         let mut places = Places { project: self.project.clone(), toolchain: toolchain_folder.clone(), crates: Known::new() };
         let roots = [format!("crates/{}", self.name)];
@@ -178,14 +232,19 @@ impl Question {
             }
         }
         names.sort();
-        let mut all = self.head(&toolchain_folder)?;
+        let mut all = self.head(&toolchain_folder, reading)?;
+        // `all` answers for the bugs of a library by all the files below it, before a state is opened.
+        if self.words.starts_with("all bugs") {
+            let listed = format!("{}/{}/bugs.toml", self.project, self.name);
+            all.push_str(&format!("bugs.toml {}\n", reading.file(api, &listed)?));
+        }
         for name in names {
             let copy = store.map(|store| format!("{store}/{name}")).filter(|copy| stat(api, copy).is_some());
             let place = match copy {
                 Some(copy) => copy,
                 None => places.real(&name),
             };
-            all.push_str(&format!("{name} {}\n", hex_digest(api, &store::read(&place)?)?));
+            all.push_str(&format!("{name} {}\n", reading.file(api, &place)?));
         }
         hex_digest(api, all.as_bytes())
     }
@@ -210,7 +269,11 @@ impl Question {
         if let Some(own) = &self.own {
             return self.own_files().is_ok_and(|now| now == *own);
         }
-        [None, Some(store)].into_iter().all(|store| self.digest(store).is_ok_and(|now| now == self.key))
+        if self.is_compiled {
+            return self.digest(None, &mut Reading::new()).is_ok_and(|now| now == self.key);
+        }
+        let is_same = |store| self.digest(store, &mut Reading::new()).is_ok_and(|now| now == self.key);
+        [None, Some(store)].into_iter().all(is_same)
     }
 
     /// Keeps the answer, and deletes those that no run asked for in a long time.

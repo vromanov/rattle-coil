@@ -33,6 +33,15 @@ fn gcc() -> Result<String, String> {
     }
 }
 
+/// What tells one GCC from another without a run of it: where it lies, and the size and time of the last write of its
+/// `gcc.exe`.
+pub fn stamp(api: &Api) -> Result<String, String> {
+    let gcc = gcc()?;
+    let found = crate::win::stat(api, &gcc);
+    let (_, size, written) = found.ok_or_else(|| format!("{gcc} can't be looked at"))?;
+    Ok(format!("{gcc} {size} {written}"))
+}
+
 /// Runs one of GCC's programs, and gives what it printed. Its temporary files go to `folder`, not to the user's.
 fn ran(api: &Api, program: &str, words: &[&str], folder: &str) -> Result<String, String> {
     let mut all = vec![String::from(program)];

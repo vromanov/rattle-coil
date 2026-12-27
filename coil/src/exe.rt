@@ -269,6 +269,76 @@ fn read_all(api: &Api, folders: &Folders, name: &str, program: Option<&str>) -> 
     Ok(crates)
 }
 
+/// The quoted `#include` lines of a C file or header, as the files that they name from its folder.
+fn included(file: &str, data: &[u8]) -> Vec<String> {
+    let folder = file.rsplit_once('/').map_or(".", |(folder, _)| folder);
+    let mut found = Vec::new();
+    for line in String::from_utf8_lossy(data).lines() {
+        let Some(word) = line.trim_start().strip_prefix('#') else { continue };
+        let Some(rest) = word.trim_start().strip_prefix("include") else { continue };
+        let Some(rest) = rest.trim_start().strip_prefix('"') else { continue };
+        let Some((name, _)) = rest.split_once('"') else { continue };
+        found.push(format!("{folder}/{name}"));
+    }
+    found
+}
+
+/// All that the compile of the program in this folder reads and the digest of the toolchain doesn't hold, a line for
+/// each: the sources and rules of its crates and of the port's kit, the C sources of its stand-in with what they include,
+/// the GCC that makes it, and without one the DLLs of Windows that it names. A build that gets no verdict is kept under it.
+pub fn reads(folder: &str) -> Result<String, String> {
+    let api = Api::open()?;
+    let (project_folder, name) = library_folder(&api, folder)?;
+    let toolchain_folder = trial::toolchain_folder();
+    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+    let folders = Folders {
+        project: project_folder,
+        standard: format!("{toolchain_folder}/{}", toolchain.library),
+        kit: variable("COIL_KIT").unwrap_or_else(|| format!("{toolchain_folder}/kit")),
+        is_plain: false,
+    };
+    let crates = read_all(&api, &folders, &name, None)?;
+    let mut lines = Vec::new();
+    let mut c_files = Vec::new();
+    for one in crates.iter().filter(|one| !matches!(one.place, Place::Standard(_))) {
+        let mut files = rules::files(&one.folder, "src", "")?;
+        files.extend(["BUILD.bazel", "WINDOWS.bazel"].map(String::from));
+        for file in files {
+            let path = format!("{}/{file}", one.folder);
+            if Path::new(&path).is_file() {
+                lines.push(format!("{}/{file} {}", one.name, hex_digest(&api, &store::read(&path)?)?));
+            }
+        }
+        c_files.extend(one.sources.iter().cloned());
+    }
+    let has_standin = !c_files.is_empty();
+    let mut next = 0;
+    while next < c_files.len() {
+        let file = c_files[next].clone();
+        next += 1;
+        let data = store::read(&file)?;
+        lines.push(format!("c {file} {}", hex_digest(&api, &data)?));
+        for other in included(&file, &data) {
+            if Path::new(&other).is_file() && !c_files.contains(&other) {
+                c_files.push(other);
+            }
+        }
+    }
+    if has_standin {
+        lines.push(format!("gcc {}", foreign::stamp(&api)?));
+    } else {
+        let system = variable("SystemRoot").unwrap_or_else(|| String::from("C:/Windows"));
+        for dll in crates.iter().flat_map(|one| &one.dlls) {
+            let path = format!("{system}/System32/{dll}");
+            if Path::new(&path).is_file() {
+                lines.push(format!("dll {dll} {}", hex_digest(&api, &store::read(&path)?)?));
+            }
+        }
+    }
+    lines.sort();
+    Ok(lines.join("\n"))
+}
+
 /// The names of the standard library's files that a program's compiler reads.
 const BUILT: [&str; 4] = ["rti", "rtb", "rtc", "rtg"];
 
