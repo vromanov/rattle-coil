@@ -37,6 +37,14 @@ PROOFS = (
 STARTS = "the program of "
 
 
+def slow(millis: int) -> None:
+    """Under the stand-in of `tests/replay` a call ends at once. A run that is to be found at work needs calls that take
+    a while: it reads how long from this file."""
+    stand_in = toolchain / "replay"
+    if stand_in.is_dir():
+        (stand_in / "delays").write_text(f"{millis} --\n" if millis else "", encoding="utf-8")
+
+
 def write(file: pathlib.Path, text: str) -> None:
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_bytes(text.encode())
@@ -221,6 +229,7 @@ try:
     check("and the other text's outputs are right again", outputs() == second)
 
     # A run that is killed after its first, second and third program: the next one proves what is missing.
+    slow(500)
     for count, text in enumerate(texts[1:4], start=1):
         write(source, text)
         running, log = start("build", "--again")
@@ -251,6 +260,8 @@ try:
     code, said, ran = run("build")
     check("and the next run builds", code == 0, said[-600:])
 
+    slow(0)
+
     # What a run killed while it dropped an old entry leaves: the record, and not the files. The text is one whose entry
     # is still among the four that are kept of a step.
     lost = [path for path in under(state() / "earlier") if path.name == "0"]
@@ -265,9 +276,11 @@ try:
 
     # Two runs on one state at once: one waits for the other, and neither takes the other's files away.
     write(source, texts[4])
+    slow(500)
     pair = [start("build", "--again"), start("build", "--again")]
     results = [finish(running) for running in pair]
     check("two runs at once both pass", all(code == 0 for code, _, _ in results), " / ".join(said[-300:] for _, said, _ in results))
+    slow(0)
     made = outputs()
     write(source, LOW)
     run("build")
