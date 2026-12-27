@@ -74,6 +74,9 @@ After a change of a promise, an invariant or a lemma, a goal can close without i
 commit a library: it takes out all hand proofs of goals on a copy, and names those whose goal doesn't come back, the lemmas that nothing uses,
 and the fewest lemmas for the rule set. `--write FOLDER` puts the slim proofs there. It takes no lemma out of a file, and `build` gives the verdict.
 A theorem that is a promise in itself, such as `readable` in `draw` (each text has a contrast of 4.5), is called unused too: keep it, and say above it what it promises.
+**Then your own small lemmas.** A lemma that says what one more step of a loop does (`has_snoc`, `read_at`, `take_all`) closes the same goal in many functions once it stands in the set.
+In `plan` of rattle-coil 28 names in the set left 43 of 98 proofs by hand and 1,382 of 1,988 lines, and the trial got no slower.
+
 A rule set has a price, since each goal tries its lemmas. Two libraries, tried: in `words` 8 lemmas took 150 of 363 lines away,
 and 12 of 15 bugs were refused by a promise, before 3. In `layout` 4 lemmas took 86 lines away, no more bugs were refused by a promise, and a trial took
 9.0 s, before 2.8 s. So the rule set is right for `words` and wrong for `layout`.

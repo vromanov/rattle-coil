@@ -21,10 +21,6 @@ pub inked_step : (line : List ℕ) (i x : ℕ) → get_elem? line i ≡ some x
     ≡ cond (eqb x 35) 0 (cond (eqb (inked (drop (i + 1) line)) 0 && belongs text-Kind.Space x) 0 (suc (inked (drop (i + 1) line))))
 inked_step line i x found = ap inked (drop_next line i found)
 
-pub other_step : (first : List ℕ) (found : List (List ℕ)) (i : ℕ) (folder : List ℕ) → get_elem? found i ≡ some folder
-  → other_at first i (drop i found) ≡ cond (same_line folder first) (other_at first (suc i) (drop (i + 1) found)) (some i)
-other_step first found i folder here = ap (λ left. other_at first i left) (drop_next found i here)
-
 pub paths-named_folder-returns {𝓁} : paths-named_folder-returns-goal {𝓁}
 paths-named_folder-returns known =
   let line = known.args.line.now in

@@ -31,6 +31,14 @@ pub fn call(function: Function, arguments: &[usize]) -> usize {
     unsafe { function.call(arguments) }
 }
 
+/// Whether the error stream is a console, where a line can be written over. A file and a pipe are none.
+pub fn is_error_console(api: &Api) -> bool {
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    let handle = call(api.kernel.get("GetStdHandle"), &[STD_ERROR_HANDLE as usize]);
+    let mut mode = [0u32; 1];
+    call(api.kernel.get("GetConsoleMode"), &[handle, mode.as_mut_ptr() as usize]) as u32 != 0
+}
+
 /// What failed, with Windows' number for it.
 pub fn failed(what: &str) -> String {
     format!("{what} failed, Windows error {}", last_error())
@@ -57,12 +65,24 @@ pub fn stat(api: &Api, path: &str) -> Option<(u32, u64, u64)> {
 
 /// The attribute of a junction or another link.
 pub const IS_LINK: u32 = 0x400;
+pub const IS_READ_ONLY: u32 = 0x1;
 pub const IS_FOLDER: u32 = 0x10;
 
 pub fn delete_file(api: &Api, path: &str) -> Result<(), String> {
     let units = path_units(path);
     if call(api.kernel.get("DeleteFileW"), &[units.as_ptr() as usize]) as u32 == 0 {
         return Err(failed(&format!("deleting {path}")));
+    }
+    Ok(())
+}
+
+/// Takes every mark off a file or a folder, such as that it is read-only.
+#[unconfined]
+pub fn clear_attributes(api: &Api, path: &str) -> Result<(), String> {
+    let units = path_units(path);
+    // FILE_ATTRIBUTE_NORMAL
+    if call(api.kernel.get("SetFileAttributesW"), &[units.as_ptr() as usize, 0x80]) as u32 == 0 {
+        return Err(failed(&format!("clearing the marks of {path}")));
     }
     Ok(())
 }

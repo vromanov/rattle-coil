@@ -40,8 +40,9 @@ bugs: 2 of 2 as wanted, 0 of them known before
 - Bugs inside the bodies of different functions share one run: a caller never sees a body. A bug is said to be refused
   from a shared run only if an error stands in its own function. Else it runs again alone. `--alone` gives each bug a
   run of its own.
-- Up to 12 runs go at once, one for each processor and each gigabyte of free memory, below the normal priority. That
-  holds for `needless`, `find` and `lazy` too.
+- Runs go at once below the normal priority: one for each 3 GB of free memory, at least 4 and at most 12, and never
+  more than there are processors. Together they have 4 GB for each, 16 GB at least. That holds for `needless`, `find`
+  and `lazy` too.
 
 ## Looking for gaps
 
@@ -95,7 +96,7 @@ tests and examples. `coil lay` writes it, and `coil authors` adds it to a toolch
 |---|---|
 | `coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]` | compiles the program of a crate. It proves nothing |
 | `coil run CRATE[:NAME] [WORD...]` | builds the program as `exe` does, and runs it with the words and 3 GB of memory |
-| `coil extremes CRATE[:NAME]` | runs a program's cases on 1,000 to 1,000,000 items: crashes, and growth of time and memory |
+| `coil extremes CRATE[:NAME]` | runs a program's cases on 1,000 to 1,000,000 items with 1 MB of stack: crashes, and growth of time and memory |
 
 ```
 > coil exe lines_exe lines.exe
@@ -135,6 +136,8 @@ You need these only to build a toolchain from its sources, see [toolchain.md](to
 | `coil lay LINES PORT PROGRAMS [FOLDER]` | makes a new toolchain, in a folder of its own |
 | `coil prepare [TOOLCHAIN] [--full]` | proves what all projects share, about 9 minutes and 14 GB of memory, then takes the toolchain into use |
 | `coil authors PORT TOOLCHAIN` | writes `authors.pack` into a toolchain |
+| `coil dll PORT SOURCES FOLDER` | builds `antt.dll` of the port's sources and the patches, about 25 minutes and 10 GB of memory |
+| `coil rattle PORT SOURCES FOLDER` | builds `rattle.exe` and the names of its functions, about 15 minutes and 17 GB of memory |
 | `coil plan TOOLCHAIN PREFIX THREADS FOLDER...` | prints the steps that a build needs. For work on `coil` |
 | `coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER` | prints the steps of a trial |
 
@@ -156,11 +159,21 @@ No cache of a trial is read.
 Known since DATE TIME: the text, coil and the toolchain are the same. --again checks anew
 ```
 
-The question is the command, `coil.exe`, the toolchain, and each file of the crate and of all below it: `src`,
-`specs`, `lemmas`, `proofs`, `BUILD.bazel`, and for `bugs` also `bugs.toml`. Files count by their path below the
-folder that holds the crates, so each copy of a repository asks the same question. For `needless` the question also has
-the `specs` and `proofs` of the crates beside, and for `find` the authors' documents. The answer of a trial, of
-`needless --write` and a refusal are never kept.
+The question is the command, what `coil.exe` was built from, the toolchain and the files. Files count by their path
+below the folder that holds the crates, so each copy of a repository asks the same question.
+
+| Command | Files of the question |
+|---|---|
+| `build` | `src`, `specs`, `lemmas`, `proofs` and `BUILD.bazel` of the library and of all below it |
+| `bugs`, `lazy`, `needless`, `find` | those of the library, and of each library below only what a trial reads, such as its contracts |
+
+So a changed body in a library below keeps the bugs' answer, and a changed contract there drops it. `bugs` also has
+`bugs.toml`, `needless` the `specs` and `proofs` of the crates beside, and `find` the authors' documents. The answer of
+a trial, of `needless --write` and a refusal are never kept.
+
+What `coil.exe` was built from is each source of its crates, and the toolchain that built it. A source that says
+`Not part of the key of kept answers` in its first lines doesn't count, so a change of it keeps all answers. A new
+file counts.
 
 ## Crates in other folders
 

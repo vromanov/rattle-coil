@@ -73,13 +73,6 @@ closed_next marks (first ∷ edges) zero edge found shut =
   ap (λ one. not one && closed marks edges) still
 closed_next marks (first ∷ edges) (suc k) edge found shut = closed_next marks edges k edge found shut
 
-pub take_one_more : (marks : List Bool) (i : ℕ) (mark : Bool) → get_elem? marks i ≡ some mark
-  → take i marks ++ [ mark ] ≡ take (suc i) marks
-take_one_more [] i mark found = absurd (grind only found)
-take_one_more (first ∷ marks) zero mark found =
-  let same : first ≡ mark = grind in ap (λ one. [ one ]) (sym same)
-take_one_more (first ∷ marks) (suc i) mark found = ap (λ rest. first ∷ rest) (take_one_more marks i mark found)
-
 pub take_all : (marks : List Bool) (i : ℕ) → length marks ≤ i → take i marks ≡ marks
 take_all [] zero all = refl
 take_all [] (suc i) all = refl

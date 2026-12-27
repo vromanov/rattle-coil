@@ -80,12 +80,6 @@ unmarked_set (m ∷ rest) zero found = grind (unmarked, found)
 unmarked_set (true ∷ rest) (suc i) found = grind (unmarked, unmarked_set rest i (grind only found))
 unmarked_set (false ∷ rest) (suc i) found = grind (unmarked, unmarked_set rest i (grind only found))
 
-pub none_marked : (n x : ℕ) → get_or (replicate n false) x false ≡ false
-unfolding replicate
-none_marked zero x = grind (replicate)
-none_marked (suc n) zero = grind (replicate)
-none_marked (suc n) (suc x) = grind (replicate, none_marked n x)
-
 pub marked_at : (marks : List Bool) (x : ℕ) → all_true marks ≡ true → x < length marks → get_or marks x false ≡ true
 marked_at [] x all inside = absurd (grind only inside)
 marked_at (m ∷ rest) zero all inside = grind (all_true, all)
@@ -116,21 +110,6 @@ placed_in (x ∷ rest) marks among all known_in =
   let here : has among x ≡ true = known_in x (grind (all_placed, all)) in
   let others : all_in rest among ≡ true = placed_in rest marks among (grind (all_placed, all)) known_in in
   grind (all_in, here, others)
-
-pub same_or_later : (y : ℕ) (rest : List ℕ) (x : ℕ) → has (y ∷ rest) x ≡ true → (x ≡ y) ⊎ (has rest x ≡ true)
-same_or_later y rest x found =
-  let cases : (x ≡ y) ⊎ (x ≢ y) = grind_qf in
-  elim cases [
-    | inl same ↦ inl same
-    | inr other ↦ inr (grind (has, found, other))
-    ]
-
-pub below_has : (limit : ℕ) (xs : List ℕ) (x : ℕ) → all_below limit xs ≡ true → has xs x ≡ true → x < limit
-below_has limit [] x all found = absurd (grind (has, found))
-below_has limit (y ∷ rest) x all found = elim (same_or_later y rest x found) [
-  | inl same ↦ grind (all_below, all, same)
-  | inr later ↦ below_has limit rest x (grind (all_below, all)) later
-  ]
 
 -- A place that is open and inside the marks reads as not placed.
 pub open_read : (marks : List Bool) (x : ℕ) → x < length marks → get_or marks x false ≡ false
@@ -164,65 +143,6 @@ marked_set marks next x found =
 pub longer : (xs : List ℕ) (y : ℕ) → 1 ≤ length (xs ++ [ y ])
 longer [] y = grind
 longer (x ∷ rest) y = grind
-
--- The walk begins at a library that isn't placed.
-pub walk_init : (deps : List (List ℕ)) (placed : List Bool) (start : ℕ) (visited : List Bool) (path : List ℕ)
-  → visited ≡ set (replicate (length deps) false) start true → path ≡ [ start ]
-  → start < length deps → get_or placed start false ≡ false
-  → (length visited ≡ length deps)
-    × (linked deps path ≡ true)
-    × (1 ≤ length path)
-    × (all_below (length deps) path ≡ true)
-    × (all_open path placed ≡ true)
-    × ((x : ℕ) → get_or visited x false ≡ true → has path x ≡ true)
-walk_init deps placed start visited path marks way inside free =
-  let size : length visited ≡ length deps = grind (marks, length-set, length-replicate) in
-  let chain : linked deps path ≡ true = grind (linked, way) in
-  let some_place : 1 ≤ length path = grind (way) in
-  let below : all_below (length deps) path ≡ true = grind (all_below, way, inside) in
-  let open_way : all_open path placed ≡ true = grind (all_open, way, free) in
-  let marked : (x : ℕ) → get_or visited x false ≡ true → has path x ≡ true = λ x found.
-    elim (marked_set (replicate (length deps) false) start x (subst (λ now. get_or now x false ≡ true) marks found)) [
-      | inl same ↦ grind (has, way, same)
-      | inr before ↦ absurd (grind (none_marked (length deps) x, before))
-      ]
-  in
-  (size, chain, some_place, below, open_way, marked)
-
--- The walk goes on to a dependency that it hasn't marked.
-pub walk_step : (deps : List (List ℕ)) (placed : List Bool) (visited : List Bool) (path : List ℕ) (top next : ℕ)
-  (marks : List Bool) (way : List ℕ)
-  → marks ≡ set visited next true → way ≡ path ++ [ next ]
-  → length visited ≡ length deps → linked deps path ≡ true → all_below (length deps) path ≡ true
-  → all_open path placed ≡ true → ((x : ℕ) → get_or visited x false ≡ true → has path x ≡ true)
-  → get_elem? path (length path - 1) ≡ Some top → has (get_or deps top []) next ≡ true → next < length deps
-  → get_or placed next false ≡ false
-  → (length marks ≡ length deps)
-    × (linked deps way ≡ true)
-    × (1 ≤ length way)
-    × (all_below (length deps) way ≡ true)
-    × (all_open way placed ≡ true)
-    × ((x : ℕ) → get_or marks x false ≡ true → has way x ≡ true)
-walk_step deps placed visited path top next marks way marked_is way_is size chain below open_way marked last
-  is_dependency inside free =
-  let size_now : length marks ≡ length deps = grind (marked_is, size, length-set) in
-  let chain_now : linked deps way ≡ true =
-    subst (λ now. linked deps now ≡ true) (sym way_is) (linked_snoc deps path top next chain last is_dependency) in
-  let some_place : 1 ≤ length way = subst (λ now. 1 ≤ length now) (sym way_is) (longer path next) in
-  let below_now : all_below (length deps) way ≡ true =
-    subst (λ now. all_below (length deps) now ≡ true) (sym way_is) (below_snoc (length deps) path next below inside) in
-  let open_now : all_open way placed ≡ true =
-    subst (λ now. all_open now placed ≡ true) (sym way_is) (open_snoc path placed next open_way free) in
-  let marked_now : (x : ℕ) → get_or marks x false ≡ true → has way x ≡ true = λ x found.
-    let on_longer : has (path ++ [ next ]) x ≡ true =
-      elim (marked_set visited next x (subst (λ now. get_or now x false ≡ true) marked_is found)) [
-        | inl same ↦ grind (has_snoc path next x, same)
-        | inr before ↦ grind (has_snoc path next x, marked x before)
-        ]
-    in
-    subst (λ now. has now x ≡ true) (sym way_is) on_longer
-  in
-  (size_now, chain_now, some_place, below_now, open_now, marked_now)
 
 -- A library whose dependencies are all placed goes to the end of the order.
 pub order_step : (deps : List (List ℕ)) (placed : List Bool) (order : List ℕ) (l : ℕ) (marks : List Bool) (longer_order : List ℕ)
@@ -282,8 +202,3 @@ pub read_true : (marks : List Bool) (x : ℕ) → get_elem? marks x ≡ Some tru
 read_true [] x found = absurd (grind only found)
 read_true (m ∷ rest) zero found = grind (found)
 read_true (m ∷ rest) (suc x) found = read_true rest x (grind only found)
-
-pub drop_all : (xs : List ℕ) (i : ℕ) → length xs ≤ i → drop i xs ≡ []
-drop_all [] i past = grind (drop)
-drop_all (x ∷ rest) zero past = absurd (grind only past)
-drop_all (x ∷ rest) (suc i) past = drop_all rest i (grind only past)

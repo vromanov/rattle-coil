@@ -21,6 +21,7 @@ The tests try `out/coil.exe` on folders that they make. They need Python. `SCRAT
 
 ```
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN     # a kept answer is of its text alone
+py -I tests/key.py out/coil.exe PROJECT EMPTY TOOLCHAIN         # which changes of coil drop the kept answers
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN       # no file is changed by a second name
@@ -40,6 +41,8 @@ The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder w
   contract: only a program that uses it shows that.
 - What decides belongs into a proved library. The program around it reads, calls and prints.
 - A change that alters an answer, such as a verdict or a refusal, comes with a test that shows it.
+- A source that can't decide a verdict may say `//! Not part of the key of kept answers: nothing here may decide a
+  verdict.` in its first lines. Look at who calls it, not at its name. If unsure, leave it out: that costs only time.
 - No path of your computer goes into a file.
 
 ## How a promise is written
@@ -74,3 +77,9 @@ gh api repos/{owner}/{repo}/rulesets --method POST --input .github/ruleset.json
 
 Versions follow [Semantic Versioning](https://semver.org/), from `0.1.0`. A change of a command, of an exit code or
 of what a verdict says is a breaking change. A release has `coil-X.Y.Z-windows-x64.zip` and `SHA256SUMS`.
+
+Before each release:
+
+1. Build `coil` with itself: `coil exe coil out/coil.exe`, then `out/coil.exe exe coil out/release.exe`.
+2. Run `out/release.exe all --again` once over each of the four repositories of Rattle libraries. It takes no kept
+   answer, so a source that is wrongly out of the [key](docs/commands.md#kept-answers) shows here.

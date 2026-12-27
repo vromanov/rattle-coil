@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! What each part of a run took. It is always written to a file of the state, so that a slow run can be looked at after
 //! it, and with `COIL_TIMES` set it is also said on the error stream.
 

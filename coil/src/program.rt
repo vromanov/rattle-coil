@@ -64,7 +64,7 @@ fn ran(api: &Api, folder: &str, program: &str, words: &[String], millis: u32) ->
     // The first word of a command line is the program's own name.
     let line: Vec<String> = std::iter::once(String::from(program)).chain(words.iter().cloned()).collect();
     let job = sandbox::capped_job(api, MEMORY_BYTES)?;
-    let start = Start { program, words: &line, folder: &here, log: &log, environment: None, job };
+    let start = Start { program, words: &line, folder: &here, log: &log, environment: None, job, hidden: false };
     let code = sandbox::run_within(api, &start, millis);
     close(api, job);
     Ok((code?, store::read(&log)?))
@@ -81,6 +81,45 @@ fn built_and_run(api: &Api, folder: &str, target: &str, words: &[String]) -> Res
         println!("the program ended with {}", status_of(code));
     }
     Ok(code == 0)
+}
+
+/// The bytes of the start of a program of the port that hold the size of its main thread's stack, which it takes with
+/// `VirtualAlloc` whatever the header of the file says. Each instruction stands there once, as the port builds it, and the
+/// second field is it with a stack of 2 MiB: 1 MiB for the arguments at the top, as the port has it, and 1 MiB of stack.
+const STACK_INSTRUCTIONS: [(&[u8], &[u8]); 3] = [
+    // mov edx, STACK_BYTES; mov r8d, 0x3000; mov r9d, 4: the size of the `VirtualAlloc`, 64 MiB.
+    (&[0xBA, 0, 0, 0, 4, 0x41, 0xB8, 0, 0x30, 0, 0, 0x41, 0xB9, 4, 0, 0, 0],
+        &[0xBA, 0, 0, 0x20, 0, 0x41, 0xB8, 0, 0x30, 0, 0, 0x41, 0xB9, 4, 0, 0, 0]),
+    // lea r13, [rax + STACK_BYTES - 1 MiB]: where the arguments begin.
+    (&[0x4C, 0x8D, 0xA8, 0, 0, 0xF0, 3], &[0x4C, 0x8D, 0xA8, 0, 0, 0x10, 0]),
+    // lea rax, [r12 + STACK_BYTES - 17408]: where the arguments end.
+    (&[0x49, 0x8D, 0x84, 0x24, 0, 0xBC, 0xFF, 3], &[0x49, 0x8D, 0x84, 0x24, 0, 0xBC, 0x1F, 0]),
+];
+
+/// The stack of the built program, in MiB, that `STACK_INSTRUCTIONS` say: 64 MiB less the top one.
+const BUILT_STACK_MIB: u32 = 63;
+
+/// Gives the program at this path, which is this run's own copy, a stack of 1 MiB. If one of the instructions is missing or
+/// stands there twice, the port's start isn't the one that is known: then nothing is changed, and it is an error.
+fn limit_stack(path: &str) -> Result<(), String> {
+    let mut program = store::read(path)?;
+    let mut places = Vec::new();
+    for (built, _) in STACK_INSTRUCTIONS {
+        let found: Vec<usize> = program.windows(built.len()).enumerate().filter(|(_, bytes)| *bytes == built)
+            .map(|(at, _)| at).collect();
+        let &[at] = found.as_slice() else {
+            return Err(format!(
+                "the stack of this program can't be limited to 1 MB: an instruction of the port's start stands in it {} \
+                times, not once. Nothing was tried",
+                found.len()
+            ));
+        };
+        places.push(at);
+    }
+    for (at, (_, limited)) in places.into_iter().zip(STACK_INSTRUCTIONS) {
+        program[at..at + limited.len()].copy_from_slice(limited);
+    }
+    store::write(path, &program)
 }
 
 /// The text that `judge_extremes` reads: each case of the program with how each of its sizes ended.
@@ -105,13 +144,17 @@ fn cases(api: &Api, folder: &str, program: &str) -> Result<String, String> {
     Ok(text)
 }
 
-/// `coil extremes`: each case of the crate's program on 1,000 to 1,000,000 items, each in a process of its own, with 3 GB
-/// and 5 seconds, and the stack that the program has when its users run it. The answer is whether each case is as it says.
+/// `coil extremes`: each case of the crate's program on 1,000 to 1,000,000 items, each in a process of its own, with 3 GB,
+/// 5 seconds and 1 MB of stack. The port gives a program far more, which would hide a recursion over the data. The answer is whether each case is as it says.
 pub fn extremes(target: &str) -> Result<bool, String> {
     let folder = format!("{}/run/{}", trial::home(), std::process::id());
     std::fs::create_dir_all(&folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
     let api = Api::open()?;
-    let text = built(&folder, target).and_then(|program| program.map(|program| cases(&api, &folder, &program)).transpose());
+    let text = built(&folder, target).and_then(|program| program.map(|program| {
+        limit_stack(&program)?;
+        println!("each case runs with 1 MB of stack, the default of a program of Windows. As built, this one has {BUILT_STACK_MIB} MB.");
+        cases(&api, &folder, &program)
+    }).transpose());
     let _ = store::remove(&api, &folder);
     Ok(text?.is_some_and(|text| outcome::judge_extremes(&text)))
 }

@@ -151,8 +151,10 @@ Measured against the same program in Rust with `-O3` and AVX2 on one desktop com
   The crate is a `rattle_binary`. Without arguments it prints one line for each case, with how its time and its
   memory may grow: `tile:zeros nlog 0`. Time is `1`, `log`, `n` or `nlog`, memory is `0`, `1` or `n`. With `CASE N` it builds that
   input and calls `probe::measure` of `measure` in rattle-base. An example is `crates/extremes` of the disk map.
-  - Each case runs as a process of its own with 1 MB of stack, as in a Windows program. Linux gives 8 MB: a recursion over 100,000
-    items passed there and crashed with 1 MB.
+  - A Windows program built by `coil` has about 63 MiB of stack: its start takes 64 MiB, and the 1 MB in the `.exe` header isn't used.
+    `extremes` tries each case with 1 MB, in a copy of the program that it patches, and says so. With 63 MiB a recursion of 100,000
+    levels with 256-byte frames passes, and it fails only later, on larger data or on a thread, which has 2 MiB. Each case is a
+    process of its own.
   - The tool judges the growth from 10,000 to 1,000,000 items, not the seconds. So a slow computer changes nothing.
   - `takes KB` is the most memory that the work took at once, without its input. `keeps KB` is what the last two of five rounds left behind: a leak,
     or a list with no limit. Three planted bugs were caught: a hidden copy, a list that grows each round, memory that grows like n * n.
@@ -175,6 +177,9 @@ Measured against the same program in Rust with `-O3` and AVX2 on one desktop com
 - **Measure memory in 7 or more runs, in turns with the old program.** One run of the disk map swings by 10 MB, more than most changes.
 - **Let the caller own the buffers.** A function that takes `&mut [T]` and has `no_effects` cannot allocate.
   Allocate at the start, and reuse.
+- **Keep foreign calls out of a library that others prove with.** A program counts a library whole, so one function that calls Windows makes each program
+  above it fail with "foreign or which its crate's theorem leaves out", also if it never calls that function. Put the call into a crate of its own, or write `sliced = True`
+  into the library's rule. With it the program is `proved, if these hold`, with the foreign functions in the list. `measure` in rattle-base does so.
 - **Time a crate** with a second crate, a `rattle_binary` with `proved = False, o3 = True, whole_program = True`, and `coil run`.
   Pass inputs and answers through `std::hint::black_box`, and take the median of several runs.
 - **Compare fairly**: the same algorithm, the same instruction set, equal answers, the median of several runs, both programs in turns.

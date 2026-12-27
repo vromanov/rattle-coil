@@ -9,9 +9,13 @@ with any compiler that builds itself.
 |---|---|---|
 | The toolchain folder | `coil lay tests/toolchain.txt PORT PROGRAMS`, then `coil prepare FOLDER` | a checkout of the port, `rattle.exe` and `antt.dll` |
 | `coil.exe` | `coil exe coil out/coil.exe` | a toolchain that `coil prepare` has proved |
+| `antt.dll` | `coil dll PORT SOURCES FOLDER` | the port's checkout, the patches, Rust `nightly-2026-08-15` |
+| `rattle.exe` | `coil rattle PORT SOURCES FOLDER` | the same, `FOLDER` of `coil dll`, a C compiler, Python 3, and a toolchain whose `rattle.exe` is the seed |
 
-`rattle.exe` and `antt.dll` come from [rattle-windows](https://github.com/vromanov/rattle-windows). Neither command
+`rattle.exe` and `antt.dll` come from [rattle-windows](https://github.com/vromanov/rattle-windows). No command
 puts a path of your computer into what it makes, so two builds from two folders give the same bytes.
+
+The first `rattle.exe` of a computer is a copy of another one's too: it builds its successor.
 
 ## The port's checkout
 
@@ -50,6 +54,52 @@ and `lay` prints it. A folder can be named as a last word instead: it must not e
 Then run `coil prepare FOLDER`. It proves the standard library, in about 9 minutes and 14 GB of memory, and takes the
 toolchain into use: see [commands.md](commands.md#the-toolchain). A folder that you named yourself is taken by
 `COIL_TOOLCHAIN` only.
+
+## The C compiler
+
+`coil rattle` builds the port's layer for Linux's system calls, which is C and assembly. It takes GCC 13.2.0 and
+binutils 2.41 of [WinLibs](https://github.com/brechtsanders/winlibs_mingw/releases):
+
+| | |
+|---|---|
+| file | `winlibs-x86_64-posix-seh-gcc-13.2.0-mingw-w64msvcrt-11.0.1-r4.zip`, 222 MB |
+| SHA-256 | `32959c4557378df2766bb0909126ec920df4688c444fd7f8bd0ad3b3ad97d776` |
+| where it goes | unpack it so that `mingw64/bin/gcc.exe` exists in Coil's home, or name its `mingw64` folder in `COIL_MINGW` |
+
+Nothing goes on `PATH`. Another version of GCC gives other bytes. The port's scripts beside its C need `python` on `PATH`.
+
+## `antt.dll` and `rattle.exe`
+
+A release of `rattle-windows` has both. To build them, `PORT` is the checkout above, and `SOURCES` the repository with
+the patches to it. `FOLDER` gets both programs:
+
+```
+coil dll PORT SOURCES FOLDER
+coil rattle PORT SOURCES FOLDER
+```
+
+| In `FOLDER` | What it is |
+|---|---|
+| `antt.dll` | AnTT and its facade, as Cargo builds them. About 25 minutes and 10 GB of memory |
+| `rattle.exe` | the compiler for Windows |
+| `rattle.exe.map` | a line for each function of `rattle.exe`: its address in the image, its size and its name |
+
+`coil rattle` takes about 17 GB of memory. On a drive with clusters of 4 KB about 4 GB are written by the two
+commands together. Larger clusters cost much more, since most files are small: with 1 MiB it is about 145 GB.
+Both commands look at the free room before they begin.
+
+Cargo doesn't download here: run `cargo fetch` once in `FOLDER/dll-tree` if a crate is missing.
+`CARGO_BUILD_JOBS` limits how many crates it builds at once. The port's compiler runs in `coil`'s container only.
+`coil rattle` also builds AnTT's command line, to print one generated file, and runs it outside the container: inside,
+AnTT can't find the project file of a single module.
+
+`coil rattle` builds `rattle.exe` in two stages: the seed builds a compiler that puts our layer for Linux's system calls
+into Windows programs, and that one builds `rattle.exe`. It refuses:
+
+- a `PORT` at another commit than the patches are for;
+- a layer whose tests fail: it builds the port's `asm/test/harness.c` over the bytes that it just made, and runs its
+  cases and its fuzz. The cases type into a console of their own, which isn't shown;
+- a `dll/antt.shims` that isn't what the new compiler asks for.
 
 ## `coil.exe`
 

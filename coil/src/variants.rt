@@ -6,12 +6,17 @@
 use crate::sandbox::Running;
 use crate::store;
 use crate::trial::{self, Run, conclude, no_answer, said_in, texts};
+use crate::win::is_error_console;
 use plan::Step;
 use std::time::Instant;
 
-/// How many copies are checked at once at most. Each takes about 1 GB, and all together have twice that for each.
+/// How many copies are checked at once. A copy of a small library takes about 1 GB, one of `ntfs` 2.5 GB. So a run starts
+/// for each 3 GB of free memory, but no fewer than four where there are the processors, and all together have 4 GB for
+/// each, 16 GB at least.
+const LEAST_AT_ONCE: usize = 4;
 const MOST_AT_ONCE: usize = 12;
-const MEMORY_BYTES_EACH: u64 = 2 << 30;
+const FREE_BYTES_EACH: u64 = 3 << 30;
+const MEMORY_BYTES_EACH: u64 = 4 << 30;
 
 /// A copy of the library that is tried.
 pub struct Variant {
@@ -56,7 +61,8 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
     let Some(sandbox) = &run.sandbox else {
         return Err(String::from("there is no sandbox"));
     };
-    let workers = sandbox.at_once(MOST_AT_ONCE)?.min(variants.len()).max(1);
+    let fitting = sandbox.at_once(LEAST_AT_ONCE, MOST_AT_ONCE, FREE_BYTES_EACH)?;
+    let workers = fitting.min(variants.len()).max(1);
     let job = sandbox.shared_job(MEMORY_BYTES_EACH * workers.max(4) as u64)?;
     let mut said: Vec<Printed> =
         variants.iter().map(|_| Printed { said: String::new(), no_answer: None, millis: 0 }).collect();
@@ -64,6 +70,7 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
     let mut trying: Vec<Trying> = Vec::new();
     let mut next = 0;
     let mut done = 0;
+    let is_watched = is_error_console(&run.store.api);
     while next < variants.len() || !trying.is_empty() {
         while next < variants.len() {
             let Some(worker) = idle.pop() else {
@@ -112,9 +119,14 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
         said[one.variant] = Printed { said: printed, no_answer: lost, millis: took.as_millis() as u64 };
         idle.push(one.worker);
         done += 1;
-        eprint!("\rcoil: {done} of {} {what}", variants.len());
+        // How far it is, written over and over, is for a person who waits.
+        if is_watched {
+            eprint!("\rcoil: {done} of {} {what}", variants.len());
+        }
     }
-    eprintln!();
+    if is_watched {
+        eprintln!();
+    }
     let megabytes = made.bytes as f64 / 1e6;
     run.clock.say(&format!("  {} copies, {workers} at once", variants.len()));
     run.clock.say(&format!(

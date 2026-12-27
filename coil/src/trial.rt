@@ -99,6 +99,9 @@ pub struct Run {
     /// The trial runs even if its answer is kept, when its stage has no cache of AnTT: what is checked after it starts
     /// from that cache.
     pub needs_cache: bool,
+    /// A walk of the steps wrote new digests of the logic. It stays for the run: the walk that reaches the trial can be a
+    /// later one, after `steps_below`.
+    logic_changed: bool,
     /// The lock of the shared part, while this run holds it.
     shared_lock: Option<usize>,
     /// The pack that the programs of a trial are given: its file and digest. A build checks from disk.
@@ -528,7 +531,16 @@ fn mirror(store: &mut Store, places: &Places, libraries: &[plan::Library]) -> Re
 /// The steps in the order of the plan. The answer is whether the run passes, and what it printed: of a step that
 /// failed, or of the trial's own.
 pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) -> Result<(bool, String), String> {
-    let mut logic_changed = false;
+    walked(run, tools, plan, names, false)
+}
+
+/// The steps that the library's own trial reads from, without the trial: after them each of its inputs is there.
+pub fn steps_below(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) -> Result<(bool, String), String> {
+    walked(run, tools, plan, names, true)
+}
+
+/// `steps`, or with `is_below` all but the trial.
+fn walked(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String], is_below: bool) -> Result<(bool, String), String> {
     let first_output = |step: &Step| step.outputs.first().map(|output| text(output)).unwrap_or_default();
     let last_shared = plan.steps.iter().rposition(|step| is_shared(&first_output(step)));
     for (number, step) in plan.steps.iter().enumerate() {
@@ -546,11 +558,12 @@ pub fn steps(run: &mut Run, tools: &Tools, plan: &plan::Plan, names: &[String]) 
                 let Some(to) = outputs.first() else {
                     return Err(String::from("the step of the logic's digests has no output"));
                 };
-                logic_changed |= run.write_hashes(tools, to)?;
+                run.logic_changed |= run.write_hashes(tools, to)?;
                 run.clock.phase("the logic's digests", hashing);
             }
+            Kind::Trial if is_below => return Ok((true, String::new())),
             Kind::Trial => {
-                if logic_changed {
+                if run.logic_changed {
                     // A step with an axiom refuses its own file of a module that the logic has now.
                     run.open_stage(crate::kind_name(&step.kind))?;
                     for output in texts(&step.outputs) {
@@ -755,7 +768,7 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let state = state.clone();
-    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, shared_lock: None, pack: None };
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, logic_changed: false, shared_lock: None, pack: None };
     open_shared(&mut run, anew)?;
     if pack::IS_USED && !is_build {
         if let Some(found) = pack::load(&api, &format!("{}/{}", run.store.shared, pack::FILE)) {
