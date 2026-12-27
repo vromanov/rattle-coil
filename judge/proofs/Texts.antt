@@ -10,7 +10,3 @@ pub too_long : (start text : List ℕ) → length text < length start → begins
 too_long [] text short = absurd omega
 too_long (x ∷ start) [] short = refl
 too_long (x ∷ start) (y ∷ text) short = grind (too_long start text omega)
-
-pub nothing_left : (text : List ℕ) → empty (drop (length text) text) ≡ true
-nothing_left [] = refl
-nothing_left (x ∷ rest) = nothing_left rest

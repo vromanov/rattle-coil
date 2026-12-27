@@ -12,7 +12,7 @@ pub mod Tomls
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next as take_element
-from Rattle.judge.crate.proofs.Texts use nothing_left, too_long
+from Rattle.judge.crate.proofs.Texts use too_long
 from Rattle.judge.crate.proofs.Reports use no_error_lost, other_count, other_length
 from Rattle.judge.crate.needs use
   steps-measures-loop-i-preserved-goal, cut-declares-returns-goal, cut-unimport-loop-i-preserved-goal,
