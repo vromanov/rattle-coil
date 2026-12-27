@@ -8,14 +8,14 @@ from Rattle.judge.crate.given use growth-largest-given, report-any_has-given, re
   source-lends-given, source-says-given, source-says_of-given, verdict-marked-given, verdict-ended-given, cut-cut-given, cut-unimport-given, steps-loops-given, steps-measures-given,
   steps-value-given, steps-loop_body-given, source-mentions-given,
   toml-quoted-given, toml-read-given, answers-time_limit-given, answers-has_ended-given, answers-spaced-given,
-  answers-list_misplaced-given, source-unchecked-given, source-unit_variants-given, source-variants_in-given, text-places-given,
+  answers-list_misplaced-given, source-unchecked-given, source-variants-given, source-variants_in-given, text-places-given,
   needless-names-given, needless-is_whole-given, needless-opened-given, needless-is_among-given, needless-within-given, needless-tried_answer-given, needless-is_least-given, needless-open_edge-given, needless-reach-given, needless-next_starts-given, needless-heads-given, needless-without-given,
   find-weight-given, find-has_word-given, find-shared-given, find-best-given, find-weakest-given, find-before-given,
   find-least-given, find-shortlist-given, group-earlier-given, group-rounds-given, group-holder-given, group-owner-given, group-number-given, group-up_to_colon-given, group-behind_colon-given, group-defined-given, group-block-given, group-blocks-given, group-is_member-given, group-is_unclear-given, group-lines_of-given, paths-named_folder-given, paths-resolve-given, source-parts-given, source-tupled-given
 from Rattle.judge.crate.proofs.Tomls use with_front
 from Rattle.judge.specs use owned, rounds, holder, owner, number, behind_colon, front_of, error_rest, has_place, place_in, until_colon, blocks_of, among, unclear, lines_of, names, is_whole, opened, within, tried_answer, is_least, closed, covers, grounded, unmarked, next_starts, heads, without_parts, any_has, is_named, only_named, same_lines, arrow, begins, by_proof_only, choose, cut, first_alone, first_broken, first_error, first_goal, first_head, first_promise, in_proof, has, holes, joined,
   largest, lends, loops, measures, missed, refused_bugs, broken_bugs, unknown_bugs, other_error, places, quoted, refusals, says, says_of, marked, last_line, skip, unimport, value_of, body_of, mentions,
-  Reads, any_begins, ended_line, has_line, misplaced, spaced, time_limit, after_brace, unit_variants, variants_in
+  Reads, any_begins, ended_line, has_line, misplaced, spaced, time_limit, after_brace, variants, variants_in
 from Rattle.judge.specs use split, tail_of, tupled, halved, share, has_number, shared_of, best_of, weakest_of, before, least, picks, unset, shortlist
 from Rattle.judge.specs use inked, other_at, one_folder, resolve, row_at
 from Rattle.judge.specs.Words use ANY_IO, DIALECT
@@ -321,11 +321,11 @@ source-unchecked = record {
   loop-i-measure = λ now. length now.lines - now.i;
 }
 
-abbrev pub source-unit_variants {𝓁} : source-unit_variants-given {𝓁, _}
-source-unit_variants = record {
+abbrev pub source-variants {𝓁} : source-variants-given {𝓁, _}
+source-variants = record {
   loop-i = λ now.
     (now.i ≤ length now.lines.now)
-    × (unit_variants now.name.now (drop now.i now.lines.now) ≡ unit_variants now.name.now now.lines.now);
+    × (variants now.name.now (drop now.i now.lines.now) ≡ variants now.name.now now.lines.now);
   loop-i-measure = λ now. length now.lines - now.i;
   loop-open = λ now. (now.open ≤ length now.text) × (after_brace (drop now.open now.text) ≡ after_brace now.text);
   loop-open-measure = λ now. length now.text - now.open;
@@ -335,7 +335,7 @@ abbrev pub source-variants_in {𝓁} : source-variants_in-given {𝓁, _}
 source-variants_in = record {
   loop-i = λ now.
     (now.i ≤ length now.body.now) × (now.depth ≤ now.i)
-    × (now.out ++ variants_in now.depth now.is_next (drop now.i now.body.now) ≡ variants_in 0 true now.body.now);
+    × (now.out ++ variants_in now.depth now.part (drop now.i now.body.now) ≡ variants_in 0 [] now.body.now);
   loop-i-measure = λ now. length now.body - now.i;
 }
 

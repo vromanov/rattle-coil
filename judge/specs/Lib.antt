@@ -827,10 +827,6 @@ capital (x ∷ rest) = leb 65 x && leb x 90
 abbrev pub ends_variant : List ℕ → Bool
 ends_variant text = empty text || (begins COMMA text || (begins CLOSE_BRACE text || begins EQUALS text))
 
-abbrev pub unit_of : List ℕ → Option (List ℕ)
-unit_of text = cond (capital text && ends_variant (skip text-Kind.Space (skip text-Kind.Name text)))
-  (Some (front text-Kind.Name text)) None
-
 abbrev pub declares : List ℕ → List ℕ → Bool
 declares word line =
   (begins ENUM_WORD (skip text-Kind.Blank line) || begins PUB_START (skip text-Kind.Blank line))
@@ -851,22 +847,32 @@ opens_bracket x = eqb x 40 || (eqb x 91 || eqb x 123)
 abbrev pub shuts_bracket : ℕ → Bool
 shuts_bracket x = eqb x 41 || (eqb x 93 || eqb x 125)
 
--- The variants without data in an enum's body, `depth` brackets deep, and with the next variant's name still to come.
-abbrev pub variants_in : ℕ → Bool → List ℕ → List (List ℕ)
-variants_in depth is_next [] = []
-variants_in depth is_next (x ∷ rest) =
-  cond (opens_bracket x) (variants_in (suc depth) is_next rest)
-    (cond (shuts_bracket x) (cond (eqb depth 0) [] (variants_in (depth - 1) is_next rest))
-      (cond (eqb depth 0 && eqb x 44) (variants_in depth true rest)
-        (cond (eqb depth 0 && (is_next && (leb 65 x && leb x 90)))
-          (put_first (unit_of (x ∷ rest)) (variants_in depth false rest))
-          (variants_in depth is_next rest))))
+-- A variant's text, if one was read, before the variants behind it.
+abbrev pub closed_variant : List ℕ → List (List ℕ) → List (List ℕ)
+closed_variant part rest = cond (empty part) rest (part ∷ rest)
 
-abbrev pub unit_variants : List ℕ → List (List ℕ) → List (List ℕ)
-unit_variants name [] = []
-unit_variants name (line ∷ rest) =
-  cond (declares (ENUM_WORD ++ name) line) (variants_in 0 true (after_brace (joined (line ∷ rest))))
-    (unit_variants name rest)
+-- The variant's text with one byte more. It begins at a capital that stands in no bracket.
+abbrev pub grown : ℕ → List ℕ → ℕ → List ℕ
+grown depth [] x = cond (eqb depth 0 && (leb 65 x && leb x 90)) [ x ] []
+grown depth (y ∷ part) x = (y ∷ part) ++ [ x ]
+
+abbrev pub ends_variants : ℕ → Bool
+ends_variants x = eqb x 44 || shuts_bracket x
+
+-- The variants in an enum's body, `depth` brackets deep, with `part` read of the one that is open.
+abbrev pub variants_in : ℕ → List ℕ → List ℕ → List (List ℕ)
+variants_in depth part [] = closed_variant part []
+variants_in depth part (x ∷ rest) =
+  cond (eqb depth 0 && ends_variants x) (closed_variant part (cond (eqb x 44) (variants_in 0 [] rest) []))
+    (cond (opens_bracket x) (variants_in (suc depth) (grown depth part x) rest)
+      (cond (shuts_bracket x) (variants_in (depth - 1) (grown depth part x) rest)
+        (variants_in depth (grown depth part x) rest)))
+
+abbrev pub variants : List ℕ → List (List ℕ) → List (List ℕ)
+variants name [] = []
+variants name (line ∷ rest) =
+  cond (declares (ENUM_WORD ++ name) line) (variants_in 0 [] (after_brace (joined (line ∷ rest))))
+    (variants name rest)
 
 abbrev pub ended_line : List ℕ → List ℕ
 ended_line name = ENDED_PART ++ name

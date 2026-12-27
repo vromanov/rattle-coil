@@ -77,7 +77,7 @@ bugs: 2 of 2 as wanted, 0 of them known before
 | Command | What it does |
 |---|---|
 | `coil promises FOLDER` | lists which functions lack a promise about the answer, the end, the steps or the memory. Where the end or the memory can't be a clause, as for a `main` that prints, a line `/// Ends: why` or `/// Memory: why` above the function says it: the cell shows `in words` |
-| `coil lazy FOLDER [FUNCTION...] [--full] [--again]` | puts an answer that does no work into each body, and says whether the promise lets it pass |
+| `coil lazy FOLDER [FUNCTION...] [--full] [--again]` | puts an answer that does no work into each body, and says whether the promise lets it pass. A `Result` gets an `Ok` and an `Err`, an enum each variant. The last line counts what wasn't tried, and the exit code isn't 0 if nothing was |
 | `coil needless FOLDER [--lemmas] [--write FOLDER] [--again]` | says which proofs written by hand, and which lemmas, aren't needed. With `--lemmas` also which lemmas the crate's rule set can lose. `--write` puts the files without them into another folder |
 | `coil find FOLDER [GOAL...] [--again]` | looks for a lemma or a ready set that closes an open goal |
 
@@ -88,7 +88,7 @@ src/lib.rt            answer    ends      steps     memory    changes
 every function says what it has to
 > coil lazy lines
 count  (0, Steps::none())  refused: returns-clause-right
-holes: 0. Of 1 lazy answers 1 are refused and 0 not tried. Functions without one: 0
+0 holes in 1 function, 0 weren't tried. Of 1 lazy answers 1 are refused and 0 not tried
 ```
 
 `needless` and `find` try copies of the crate. Your files don't change.

@@ -196,7 +196,7 @@ Two more questions to ask:
 ```
 > coil lazy lines
 count  (0, Steps::none())  refused: returns-clause-right
-holes: 0. Of 1 lazy answers 1 are refused and 0 not tried. Functions without one: 0
+0 holes in 1 function, 0 weren't tried. Of 1 lazy answers 1 are refused and 0 not tried
 
 > coil promises lines
 src/lib.rt            answer    ends      steps     memory    changes

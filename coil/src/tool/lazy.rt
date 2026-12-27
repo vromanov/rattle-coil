@@ -21,6 +21,8 @@ struct Function {
     close: usize,
     /// The code of each lazy answer.
     answers: Vec<Vec<u8>>,
+    /// The parts of its type that no answer was made for, though other parts got one.
+    missed: Vec<String>,
     /// Why nothing is tried, when nothing is.
     why: String,
     /// It has a contract and a type that should have an answer, and nothing was tried against it: then the run is no
@@ -148,43 +150,118 @@ pub fn says_clause(text: &str) -> bool {
     ["requires", "ensures", "spec"].iter().any(|word| has_word(text, word))
 }
 
-/// The code of each variant without data of the crate's enum that is written as `written`. `self_type` is the type of the
-/// block around the function, for a result `Self`.
-fn variants_of(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+/// What answers are made from, and what no answer could be made for.
+struct Making<'a> {
+    sources: &'a [Vec<Vec<u8>>],
+    /// Each part of a type that got no answer while its other parts did.
+    missed: Vec<String>,
+    /// How many fields deep: a type can hold itself.
+    depth: usize,
+}
+
+/// The code of a variant as it stands in its enum, behind `path`, with each field at its first lazy answer. `None`, if a
+/// field has no answer.
+fn built(path: &str, variant: &str, self_type: &str, making: &mut Making) -> Option<Vec<u8>> {
+    let end = variant.find(|letter| !in_word(letter)).unwrap_or(variant.len());
+    let (name, rest) = variant.split_at(end);
+    let head = source::variant_code(path.as_bytes(), name.as_bytes());
+    let rest = rest.trim_start();
+    let is_named = rest.starts_with('{');
+    if !is_named && !rest.starts_with('(') {
+        return Some(head);
+    }
+    let inner = &rest[1..rest.rfind(if is_named { '}' } else { ')' })?];
+    let mut values = Vec::new();
+    for field in source::parts(inner.as_bytes()) {
+        let field = String::from_utf8_lossy(&field);
+        let field = field.trim();
+        if field.is_empty() {
+            continue;
+        }
+        let (label, kind) = if is_named {
+            let (label, kind) = field.split_once(':')?;
+            (format!("{}: ", label.trim()), kind)
+        } else {
+            (String::new(), field)
+        };
+        let code = codes_for(kind, self_type, making).into_iter().next()?;
+        values.push(format!("{label}{}", String::from_utf8_lossy(&code)));
+    }
+    let (head, values) = (String::from_utf8_lossy(&head), values.join(", "));
+    Some(if is_named { format!("{head} {{ {values} }}") } else { format!("{head}({values})") }.into_bytes())
+}
+
+/// The code of each variant of the crate's enum that is written as `written`. `self_type` is the type of the block around
+/// the function, for a result `Self`.
+fn variants_of(written: &str, self_type: &str, making: &mut Making) -> Vec<Vec<u8>> {
     let written = written.split_once(" where ").map_or(written, |(before, _)| before);
     let path = written.split('<').next().unwrap_or("").trim();
-    if path.is_empty() || !path.chars().all(|letter| in_word(letter) || letter == ':') {
+    if path.is_empty() || !path.chars().all(|letter| in_word(letter) || letter == ':') || making.depth > 3 {
         return Vec::new();
     }
     let name = path.rsplit("::").next().unwrap_or(path);
     let name = if name == "Self" { self_type } else { name };
-    for lines in sources {
-        let variants = source::unit_variants(lines, name.as_bytes());
-        if !variants.is_empty() {
-            return variants.iter().map(|variant| source::variant_code(path.as_bytes(), variant)).collect();
+    let variants = making.sources.iter().map(|lines| source::variants(lines, name.as_bytes()))
+        .find(|variants| !variants.is_empty()).unwrap_or(Vec::new());
+    let mut codes = Vec::new();
+    making.depth += 1;
+    for variant in &variants {
+        let variant = String::from_utf8_lossy(variant);
+        match built(path, &variant, self_type, making) {
+            Some(code) => codes.push(code),
+            None => {
+                let name = variant.split(|letter| !in_word(letter)).next().unwrap_or("");
+                making.missed.push(format!("`{path}::{name}`, a field of it has no lazy answer"));
+            }
         }
     }
-    Vec::new()
+    making.depth -= 1;
+    codes
 }
 
 /// The code of each lazy answer of a type.
-fn codes_of(kind: Returns, written: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+fn codes_of(kind: Returns, written: &[u8], self_type: &str, making: &mut Making) -> Vec<Vec<u8>> {
     match kind {
-        Returns::Other => variants_of(&String::from_utf8_lossy(written), self_type, sources),
+        Returns::Other => variants_of(&String::from_utf8_lossy(written), self_type, making),
         _ => source::bodies(kind).into_iter().map(source::code_of).collect(),
     }
 }
 
+/// The two sides of a `Result` as written, or its one side for an alias such as `io::Result<T>`.
+fn sides_of(written: &str) -> Option<Vec<String>> {
+    let (path, inner) = written.strip_suffix('>')?.split_once('<')?;
+    if path.rsplit("::").next()?.trim() != "Result" {
+        return None;
+    }
+    let sides = source::parts(inner.as_bytes());
+    let sides = sides.iter().map(|side| String::from(String::from_utf8_lossy(side).trim()));
+    Some(sides.filter(|side| !side.is_empty()).collect())
+}
+
 /// The code of each lazy answer of a type as written. A tuple gets the answers of its parts side by side: the first
 /// takes the first answer of each part, the next the second, and a part without one more keeps its last. Nothing, if a
-/// part has no answer.
-fn codes_for(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+/// part has no answer. A `Result` gets an `Ok` for each answer of its first side and an `Err` for each of its second.
+fn codes_for(written: &str, self_type: &str, making: &mut Making) -> Vec<Vec<u8>> {
     let written = written.trim();
+    if written == "()" {
+        return vec![b"()".to_vec()];
+    }
+    if let Some(sides) = sides_of(written) {
+        let mut codes = Vec::new();
+        for (side, wrap) in sides.iter().zip(["Ok", "Err"]) {
+            let inner = codes_for(side, self_type, making);
+            if inner.is_empty() {
+                making.missed.push(format!("`{wrap}`, no answer can be made for `{}`", cut(side, 40)));
+            }
+            codes.extend(inner.iter().map(|code| format!("{wrap}({})", String::from_utf8_lossy(code)).into_bytes()));
+        }
+        return codes;
+    }
     if let Some(inner) = written.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
         let parts = source::parts(inner.as_bytes());
         if parts.len() > 1 {
             let codes: Vec<Vec<Vec<u8>>> =
-                parts.iter().map(|part| codes_for(&String::from_utf8_lossy(part), self_type, sources)).collect();
+                parts.iter().map(|part| codes_for(&String::from_utf8_lossy(part), self_type, making)).collect();
             if codes.iter().any(|part| part.is_empty()) {
                 return Vec::new();
             }
@@ -195,17 +272,17 @@ fn codes_for(written: &str, self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Ve
             }).collect();
         }
     }
-    codes_of(source::kind_of(written.as_bytes(), 0), written.as_bytes(), self_type, sources)
+    codes_of(source::kind_of(written.as_bytes(), 0), written.as_bytes(), self_type, making)
 }
 
 /// The code of each lazy answer for a signature.
-fn answers_of(signature: &[u8], self_type: &str, sources: &[Vec<Vec<u8>>]) -> Vec<Vec<u8>> {
+fn answers_of(signature: &[u8], self_type: &str, making: &mut Making) -> Vec<Vec<u8>> {
     let Some(after) = source::arrow(signature) else {
-        return codes_of(source::returns(signature), b"", self_type, sources);
+        return codes_of(source::returns(signature), b"", self_type, making);
     };
     let written = String::from_utf8_lossy(&signature[after..]);
     let written = written.split_once(" where ").map_or(&written[..], |(before, _)| before);
-    codes_for(written, self_type, sources)
+    codes_for(written, self_type, making)
 }
 
 /// The lines of each file of the crate's source, without comments.
@@ -254,7 +331,10 @@ fn functions(folder: &str) -> Vec<Function> {
             // `impl-TYPE-` or `impl-TRAIT-for-TYPE-`.
             let block = owner.strip_prefix("impl-").unwrap_or("");
             let self_type = block.split_once("-for-").map_or(block, |(_, of)| of).split('-').next().unwrap_or("");
-            let answers = answers_of(header.signature.as_bytes(), self_type, &sources);
+            let mut making = Making { sources: &sources, missed: Vec::new(), depth: 0 };
+            let answers = answers_of(header.signature.as_bytes(), self_type, &mut making);
+            let mut missed = making.missed;
+            missed.dedup();
             let mut why = String::new();
             let mut is_gap = false;
             let mut is_past_lazy = false;
@@ -282,7 +362,7 @@ fn functions(folder: &str) -> Vec<Function> {
                 declared.push(format!("{owner}{short}"));
             }
             let (open, close) = header.braces.unwrap_or((0, 0));
-            found.push(Function { name, file: String::from(file), open, close, answers, why, is_gap, is_past_lazy });
+            found.push(Function { name, file: String::from(file), open, close, answers, missed, why, is_gap, is_past_lazy });
         }
     }
     for (wanted, at) in inherited {
@@ -412,7 +492,8 @@ fn told(verdict: Lazy, part: &str) -> String {
     }
 }
 
-/// Prints a line for each lazy answer and for each function without one. The answer is whether there is no hole.
+/// Prints a line for each lazy answer and for each function without one, and last what was and wasn't tried. The answer
+/// is whether something was tried and there is no hole.
 pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool, answer: &mut Answer) -> bool {
     let output = &read(output_file);
     let parts: Vec<(&str, &str)> = output.split(PART).skip(1).map(|part| (part.lines().next().unwrap_or(""), part)).collect();
@@ -437,14 +518,14 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool, answer
     let longest = tries.iter().map(|(_, body)| String::from_utf8_lossy(body).chars().count()).max().unwrap_or(0);
     let code_width = longest.max(10) + 2;
     let mut verdicts = Vec::new();
-    let mut without = 0;
+    // The functions that got a verdict, and those of them that only some answers could be made for.
+    let (mut tried, mut partly) = (0, 0);
     let mut gaps = 0;
     let mut past_lazy = Vec::new();
     let mut number = 0;
     let mut left: Vec<Vec<u8>> = Vec::new();
     for function in &functions {
         if !function.why.is_empty() {
-            without += 1;
             gaps += usize::from(function.is_gap);
             if function.is_past_lazy {
                 past_lazy.push(function.name.as_str());
@@ -452,6 +533,7 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool, answer
             answer.say(&format!("{}{}not tried: {}", pad(&function.name, width), pad("-", code_width), function.why));
             continue;
         }
+        let first = verdicts.len();
         for body in &function.answers {
             let part = part_of(&format!("{number}")).unwrap_or("");
             let has_ended = answers::has_ended(&lines, format!("{number}").as_bytes());
@@ -470,6 +552,14 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool, answer
             }
             verdicts.push(verdict);
         }
+        for missed in &function.missed {
+            answer.say(&format!("{}{}not tried: {missed}", pad(&function.name, width), pad("-", code_width)));
+        }
+        let own = report::lazy_tally(&verdicts[first..]);
+        if own.holes + own.refused > 0 {
+            tried += 1;
+            partly += usize::from(!function.missed.is_empty());
+        }
     }
     let tally = report::lazy_tally(&verdicts);
     answer.say(RESTS_ON);
@@ -477,8 +567,6 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool, answer
     if !left.is_empty() {
         answer.say(&String::from_utf8_lossy(&answers::unanswered(&seconds, &left)));
     }
-    answer.say(&format!("holes: {}. Of {} lazy answers {} are refused and {} not tried. Functions without one: {without}",
-        tally.holes, verdicts.len(), tally.refused, tally.not_tried));
     // Last, so that they are read: the contracts that no lazy answer was tried against.
     let functions_of = |count: usize| if count == 1 { "function" } else { "functions" };
     if !past_lazy.is_empty() {
@@ -489,5 +577,13 @@ pub fn judge(folder: &str, output_file: &str, asked: &[&str], full: bool, answer
     if gaps > 0 {
         answer.say(&format!("not tried: {gaps} {} with a contract. That is no pass", functions_of(gaps)));
     }
-    tally.holes == 0 && left.is_empty() && gaps == 0
+    let ones = |count: usize, one: &str, more: &str| format!("{count} {}", if count == 1 { one } else { more });
+    let untried = functions.len() - tried;
+    let in_part = if partly > 0 { format!(", {partly} only in part") } else { String::new() };
+    let is_tried = tally.holes + tally.refused > 0;
+    let no_pass = if is_tried { "" } else { ". Nothing was tried: that is no pass" };
+    answer.say(&format!("{} in {}, {} tried{in_part}. Of {} lazy answers {} are refused and {} not tried{no_pass}",
+        ones(tally.holes, "hole", "holes"), ones(tried, "function", "functions"), ones(untried, "wasn't", "weren't"),
+        verdicts.len(), tally.refused, tally.not_tried));
+    tally.holes == 0 && is_tried && left.is_empty() && gaps == 0
 }

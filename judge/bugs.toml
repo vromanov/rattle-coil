@@ -638,39 +638,39 @@ old = "begins(&lines[i], b\"#![dialect(Rust)]\")"
 new = "begins(&lines[i], b\"#[dialect(Rust)]\")"
 
 [[bug]]
-name = "enum_takes_data_variants"
-meaning = "a variant with data is answered without it"
+name = "enum_drops_fields"
+meaning = "the fields of a variant are left out of its text"
 file = "src/source.rt"
-old = "text[next] != 44 && text[next] != 125 && text[next] != 61 {"
-new = "text[next] != 44 && text[next] != 125 && text[next] != 61 && text[next] != 40 {"
+old = "if !part.is_empty() || depth == 0 && 65 <= byte && byte <= 90 {"
+new = "if depth == 0 && (!part.is_empty() || 65 <= byte && byte <= 90) {"
 
 [[bug]]
 name = "enum_takes_fields"
-meaning = "a type inside a variant is taken for a variant"
+meaning = "a type inside a variant begins a variant"
 file = "src/source.rt"
-old = "} else if depth == 0 && is_next && 65 <= byte"
-new = "} else if is_next && 65 <= byte"
+old = "|| depth == 0 && 65 <= byte"
+new = "|| 65 <= byte"
 
 [[bug]]
 name = "enum_runs_past_its_end"
 meaning = "what stands behind the enum is read as its body"
 file = "src/source.rt"
-old = "            if depth == 0 {\n                return out;\n            }\n            depth -= 1;\n"
-new = "            if depth > 0 {\n                depth -= 1;\n            }\n"
+old = "            if byte != 44 {\n                return out;\n            }\n"
+new = ""
 
 [[bug]]
 name = "enum_one_variant_a_line"
 meaning = "of the variants on one line only the first is read"
 file = "src/source.rt"
-old = "} else if depth == 0 && byte == 44 {"
-new = "} else if depth == 0 && byte == 10 {"
+old = "(byte == 44 || byte == 41"
+new = "(byte == 10 || byte == 41"
 
 [[bug]]
 name = "enum_needs_a_comma"
 meaning = "the last variant without a comma is not read"
 file = "src/source.rt"
-old = "text[next] != 44 && text[next] != 125 && "
-new = "text[next] != 44 && "
+old = "|| byte == 125) {\n            if !part.is_empty() {"
+new = "|| byte == 125) {\n            if byte == 44 && !part.is_empty() {"
 
 [[bug]]
 name = "enum_of_a_longer_name"

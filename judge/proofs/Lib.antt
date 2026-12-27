@@ -21,8 +21,8 @@ from Rattle.judge.crate.needs use
   toml-read-returns-clause-read-goal, needless-name_at-returns-goal,
   needless-open_edge-returns-then-not-marked-clause-found-goal, needless-open_edge-loop-k-preserved-goal,
   needless-reach-loop-marked-init-goal, needless-reach-loop-marked-preserved-goal,
-  needless-reach-loop-marked-smaller-goal, needless-without-loop-i-preserved-goal, source-unit_of-returns-goal,
-  source-unit_variants-returns-then-open-len-goal
+  needless-reach-loop-marked-smaller-goal, needless-without-loop-i-preserved-goal,
+  source-variants-returns-then-open-len-goal, source-variants_in-returns-goal
 from Rattle.judge.crate.proofs.Needless use closed_next, covers_itself, covers_set, front_is_take, grounded_set,
   grounded_start, marked_here, marked_past, open_at, open_below, take_all, unmarked_set, without_next, open_parts,
   without_gone
@@ -220,34 +220,8 @@ steps-measures-loop-i-preserved known =
       grind (default_tactic, here, grows)
   ]
 
-pub source-unit_of-returns {𝓁} : source-unit_of-returns-goal {𝓁}
-source-unit_of-returns known =
-  let text = known.args.text.now in
-  let from = known.args.from in
-  let rest = drop from text in
-  let end = known.skip-end.result in
-  let next = known.skip-next.result in
-  let count : (end - from) + length (skip text-Kind.Name rest) ≡ length rest =
-    grind (length-drop, known.skip-end.ensures.passed, known.skip-end.ensures.inside) in
-  let word = front_is_taken text-Kind.Name rest (end - from) count in
-  let piece : known.index.result.now ≡ front text-Kind.Name rest = known.index.ensures.value ∙ drop-take from end text ∙ word in
-  let first : capital rest ≡ true = grind (default_tactic, drop_next text from known.element-text.is) in
-  elim known.not-then-next-len.branch [
-    | inl way ↦ grind (default_tactic, piece, first, known.skip-end.ensures.passed, known.skip-next.ensures.passed)
-    | inr way ↦ elim way [
-        | inl comma ↦ grind (default_tactic, piece, first, known.skip-end.ensures.passed, known.skip-next.ensures.passed,
-                drop_next text next comma.element-text-2.is)
-        | inr more ↦ elim more [
-            | inl brace ↦ grind (default_tactic, piece, first, known.skip-end.ensures.passed, known.skip-next.ensures.passed,
-                drop_next text next brace.element-text-2.is)
-            | inr equals ↦ grind (default_tactic, piece, first, known.skip-end.ensures.passed, known.skip-next.ensures.passed,
-                drop_next text next equals.element-text-2.is)
-          ]
-      ]
-  ]
-
-pub source-unit_variants-returns-then-open-len {𝓁} : source-unit_variants-returns-then-open-len-goal {𝓁}
-source-unit_variants-returns-then-open-len known =
+pub source-variants-returns-then-open-len {𝓁} : source-variants-returns-then-open-len-goal {𝓁}
+source-variants-returns-then-open-len known =
   let text = known.borrow-join.new in
   let done : known.loop-open.open ≡ length text =
     omega (known.if-open-len-2.is, known.loop-open.invariant.0, known.len-4.ensures.value) in
@@ -546,3 +520,9 @@ group-earlier-loop-i-preserved known =
     | inr way ↦ grind (default_tactic, split, size, take, owned, way.in-None.is, way.found-is, known.i.is,
         known.loop-i-test.is, known.loop-i.invariant)
     ]
+
+pub source-variants_in-returns {𝓁} : source-variants_in-returns-goal {𝓁}
+source-variants_in-returns known =
+  let done : known.loop-i.i ≡ length known.args.body.now =
+    omega (known.loop-i-test.is, known.loop-i.invariant.0, known.len.ensures.value) in
+  grind (default_tactic, done, drop-length known.args.body.now)
