@@ -79,8 +79,8 @@ fn is_prepared(api: &Api, folder: &str) -> bool {
 }
 
 /// Names a prepared folder of `folders()` in `current`, by a rename, and deletes the prepared ones that are older than
-/// the two that `current` then has and that no run holds. One with a `name` line in its `toolchain.txt` stays: it was
-/// made by hand for a use that `current` doesn't tell. A toolchain from elsewhere is left to whoever set it.
+/// the two that `current` then has and that no run holds. One with a file `name` stays: it was made by
+/// hand for a use that `current` doesn't tell. A toolchain from elsewhere is left to whoever set it.
 pub fn switch(api: &Api, folder: &str) -> Result<(), String> {
     let folders = folders();
     let Some(name) = folder.replace('\\', "/").strip_prefix(&format!("{folders}/")).map(String::from) else {

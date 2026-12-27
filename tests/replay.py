@@ -51,9 +51,8 @@ def few(toolchain: pathlib.Path) -> set[pathlib.Path]:
 
 def make(program: pathlib.Path, toolchain: pathlib.Path, new: pathlib.Path, is_recording: bool) -> None:
     new.mkdir(parents=True)
-    named = (toolchain / "toolchain.txt").read_text(encoding="utf-8").rstrip()
-    with (new / "toolchain.txt").open("w", encoding="utf-8", newline="") as out:
-        print(named, f"name {NAME}", sep=chr(10), file=out)
+    shutil.copyfile(toolchain / "toolchain.txt", new / "toolchain.txt")
+    (new / "name").write_text(f"{NAME}{chr(10)}", encoding="utf-8", newline="")
     compiler = pathlib.Path("external/rattle+")
     if is_recording:
         shutil.copytree(

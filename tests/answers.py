@@ -69,6 +69,17 @@ knows("a second one", one)
 knows("the same text in another folder", copy("two"))
 asks("with --again", one, "--again")
 
+# What a toolchain calls itself is said with each answer, and is part of none.
+called = toolchain / "name"
+was = called.read_bytes() if called.exists() else None
+for new in ("one name", "another name", None):
+    called.write_text(f"{new}\n") if new else called.unlink()
+    knows(f"the toolchain's name is now {new}", one)
+    said = [line for line in run("build", str(one / "words"))[1].splitlines() if "calls itself" in line]
+    check(f"and it is said: {new}", said == ([f"the toolchain calls itself: {new}"] if new else []), str(said))
+if was is not None:
+    called.write_bytes(was)
+
 
 def changed(what: str, file: str, new: bytes | None) -> None:
     """Changes one file, or makes it, asks, and puts it back."""

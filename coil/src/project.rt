@@ -74,8 +74,6 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
             "linux_checked" => found.linux_checked = value,
             "logic" => found.logic.push(value),
             "linux" => found.linux_logic.push(value),
-            // Read by `name_of`: it changes nothing that is proved.
-            "name" => {}
             _ => return Err(format!("{file}: unknown key `{key}`")),
         }
     }
@@ -85,11 +83,19 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
     Ok(found)
 }
 
-/// What the toolchain of this folder calls itself, if it does: one that isn't the real one says so there, and `coil`
-/// says it along with what that toolchain answers.
+/// What the toolchain of this folder calls itself, if it does: one that isn't the real one says so in its file `name`.
+/// The file changes nothing that is proved, so it is part of no key, and a toolchain that loses it keeps its proofs.
 pub fn name_of(folder: &str) -> Option<String> {
-    let text = fs::read_to_string(format!("{folder}/toolchain.txt")).ok()?;
-    text.lines().find_map(|line| line.strip_prefix("name ").map(String::from))
+    let text = fs::read_to_string(format!("{folder}/name")).ok()?;
+    Some(String::from(text.trim()))
+}
+
+/// Says what the toolchain in use calls itself, if it does: before what it answers, and never as a part of an answer
+/// that is kept, since the name can change.
+pub fn say_name() {
+    if let Some(name) = name_of(&crate::trial::toolchain_folder()) {
+        println!("the toolchain calls itself: {name}");
+    }
 }
 
 fn bytes(text: &str) -> Vec<u8> {

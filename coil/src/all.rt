@@ -424,9 +424,7 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
     }
     store::remove(&api, &logs)?;
     say_times(&api, words, started.elapsed().as_secs_f64(), before, pooled, &parts, &ran);
-    if let Some(name) = crate::project::name_of(&crate::trial::toolchain_folder()) {
-        println!("the toolchain calls itself: {name}");
-    }
+    crate::project::say_name();
     for (what, [wanted, of, known]) in ["builds", "bugs"].into_iter().zip(tallies) {
         println!("{what}: {wanted} of {of} as wanted, {known} of them known before");
     }

@@ -105,9 +105,6 @@ pub fn judged(
     for line in &notes.lines {
         answer.say(line);
     }
-    if let Some(name) = project::name_of(&trial::toolchain_folder()) {
-        answer.say(&format!("the toolchain calls itself: {name}"));
-    }
     Ok(true)
 }
 

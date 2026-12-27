@@ -114,7 +114,9 @@ try:
 
     for name, is_prepared in (("0old", True), ("0held", True), ("0named", True), ("0raw", False)):
         (home / "toolchains" / name / "proved").mkdir(parents=True)
-        (home / "toolchains" / name / "toolchain.txt").write_text("name kept by hand\n" if name == "0named" else "")
+        (home / "toolchains" / name / "toolchain.txt").write_text("")
+        if name == "0named":
+            (home / "toolchains" / name / "name").write_text("kept by hand\n")
         if is_prepared:
             (home / "toolchains" / name / "proved" / "prepared-0").write_text("")
     with (home / "toolchains" / "0held" / "toolchain.txt").open("rb"):
