@@ -72,6 +72,7 @@ py -I tests/pool.py out/coil.exe SCRATCH NEW                     # the test, on 
 ```
 
 `py -I tests/run.py out/coil.exe out/replay.exe TOOLCHAIN SCRATCH` runs all such tests side by side.
+`closed_bodies.py` asks the prover itself what a goal reads, so it has no records and needs the real one.
 
 "No record of this call" means that the call differs from every recorded one: its words, or a file of a library.
 After such a change that you meant, record the test again through the real prover, and commit the records:

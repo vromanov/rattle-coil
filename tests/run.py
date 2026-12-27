@@ -24,6 +24,7 @@ WORDS: dict[str, list[str]] = {
     "pool": ["{coil}", "{work}", "{toolchain}"],
     "few_files": ["{coil}", "{work}", "{toolchain}"],
     "licenses": ["{work}"],
+    "kept_bugs": ["{coil}", "{work}", "{toolchain}"],
     "rerun": ["{coil}", "{work}", "{toolchain}"],
     "shared": ["{coil}", "{work}", "{toolchain}"],
 }

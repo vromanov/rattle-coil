@@ -1,0 +1,46 @@
+code 1
+cache crates/kept/kept.trial.cache
+log
+error: `twice` has goals that its tactic doesn't prove
+ --> crates/kept/src/lib.rt:6:1
+  |
+6 | pub fn twice(n: u8) -> u8
+  | ^
+      this-call : ThisCall
+      args : { n : ℕ; }
+      requires : ⟦n < 100⟧ where n = args.n
+      ranges : { n : args.n < (2 ^ 8); }
+    goal returns, line 10 : ⟦result ≡ doubled n⟧ where n = args.n, result = args.n
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.kept.contracts.twice-ensures-as-written {𝓁} record {} known.this-call known.args.n known.args.n`, at `known.args.n` = `1`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.kept.crate.needs use twice-returns-goal
+      pub twice-returns {𝓁} : twice-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      twice-returns known = grind_qf
+
+error: `next` has goals that its tactic doesn't prove
+  --> crates/kept/src/lib.rt:13:1
+   |
+13 | pub fn next(n: u8) -> u8
+   | ^
+      this-call : ThisCall
+      args : { n : ℕ; }
+      requires : ⟦n < 200⟧ where n = args.n
+      ranges : { n : args.n < (2 ^ 8); }
+    goal returns, line 17 : ⟦result ≡ n + 1⟧ where n = args.n, result = args.n
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.kept.contracts.next-ensures-as-written {𝓁} record {} known.this-call known.args.n known.args.n`, at `known.args.n` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.kept.crate.needs use next-returns-goal
+      pub next-returns {𝓁} : next-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      next-returns known = grind_qf
+
+found 2 errors
