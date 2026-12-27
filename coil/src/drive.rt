@@ -1,0 +1,53 @@
+//! What a drive costs `coil`, which keeps many small files: a note, at most once a day, when the home lies on a drive
+//! whose clusters are large. `coil` never makes a drive and asks for no rights: `docs/dev-drive.md` says how a person
+//! does. Not part of the key of kept answers: nothing here may decide a verdict.
+
+use crate::win::{Api, call, path_units, stat};
+
+/// A file takes one cluster at least. Above this size the note is said.
+const LARGE: u64 = 64 * 1024;
+/// A day, in the 100 ns that Windows counts time in.
+const A_DAY: u64 = 24 * 60 * 60 * 10_000_000;
+/// Below the home: written when the note was said.
+const SAID: &str = "told-of-clusters";
+
+/// The size of a cluster of the drive that holds this folder.
+fn cluster(api: &Api, folder: &str) -> Option<u64> {
+    let units = path_units(folder);
+    let mut root: Vec<u16> = vec![0; 1024];
+    let found = call(api.kernel.get("GetVolumePathNameW"), &[units.as_ptr() as usize, root.as_mut_ptr() as usize, root.len()]);
+    if found as u32 == 0 {
+        return None;
+    }
+    // Sectors in a cluster, bytes in a sector, free clusters, clusters.
+    let mut counts = [0u32; 4];
+    let first = counts.as_mut_ptr();
+    let done = call(api.kernel.get("GetDiskFreeSpaceW"), &[
+        root.as_ptr() as usize, first as usize, first as usize + 4, first as usize + 8, first as usize + 12,
+    ]);
+    if done as u32 == 0 { None } else { Some(counts[0] as u64 * counts[1] as u64) }
+}
+
+/// Says the note if the home is there, its drive has large clusters, and it wasn't said for a day. Nothing here fails a
+/// run.
+pub fn note(home: &str) {
+    let Ok(api) = Api::open() else { return };
+    let Some(size) = cluster(&api, home) else { return };
+    if size <= LARGE || stat(&api, home).is_none() {
+        return;
+    }
+    let marker = format!("{home}/{SAID}");
+    let mut now = [0u64; 1];
+    call(api.kernel.get("GetSystemTimeAsFileTime"), &[now.as_mut_ptr() as usize]);
+    if stat(&api, &marker).is_some_and(|(_, _, said)| now[0].saturating_sub(said) < A_DAY) {
+        return;
+    }
+    // A marker that can't be written would have the note said at each run.
+    if std::fs::write(&marker, b"").is_ok() {
+        eprintln!(
+            "coil: the drive of {home} has clusters of {} KB: each of coil's many small files takes that much at least. \
+             docs/dev-drive.md says how to move the home",
+            size / 1024
+        );
+    }
+}

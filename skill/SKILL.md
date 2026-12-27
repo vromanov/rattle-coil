@@ -62,6 +62,9 @@ Run a long one in the background, not under `timeout`.
 A run never waits in silence: `coil: waiting for ...` on stderr names the other run, or the program and its log. After
 an hour it gives up and ends the program, which is no answer about the crate. `COIL_WAIT_SECONDS` sets another limit.
 `all` says such a line of its own commands only when one takes 10 times what it last took, or 5 minutes.
+If `coil` says that the drive of its home has large clusters, tell the user and name `docs/dev-drive.md`. Never make a
+drive yourself: that takes administrator rights.
+
 Old states are deleted by `coil sweep`, a process that goes on after a run. A later run says `coil: deleted ...`.
 
 ## What all code promises

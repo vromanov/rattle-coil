@@ -28,5 +28,7 @@ The first version that others can use.
 - A proved toolchain can be copied to another computer: it is checked there file by file, and proves nothing again.
 - A run says what it waits for, also below `all`, and gives up after a limit that `COIL_WAIT_SECONDS` can change.
 - Old states are deleted after the answer, by a process that gives way to everything else.
+- A note, once a day at most, when the home lies on a drive with clusters over 64 KB, and `docs/dev-drive.md` with a
+  script that makes a Dev Drive. Both are in the zip of a release.
 - The Apache License 2.0.
 - The folder `licenses` of a release, made from the sources by `release/licenses.py`.

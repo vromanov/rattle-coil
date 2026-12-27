@@ -48,6 +48,7 @@ py -I tests/waits.py out/coil.exe EMPTY TOOLCHAIN                # every wait is
 py -I tests/stages.py out/coil.exe EMPTY TOOLCHAIN               # a step sees its inputs alone in a shared stage
 py -I tests/sweep.py out/coil.exe EMPTY TOOLCHAIN                # no run waits for the clean-up
 py -I tests/blocked.py out/coil.exe EMPTY TOOLCHAIN SHARED       # a run that nobody reads holds up no other
+py -I tests/drive.py out/coil.exe EMPTY [EMPTY_ON_LARGE_CLUSTERS] # the note of a drive with large clusters
 ```
 
 The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of

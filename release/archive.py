@@ -39,6 +39,9 @@ def noted(toolchain: Path) -> Iterator[str]:
 
 def entries(coil: Path, toolchain: Path, licenses: Path) -> Iterator[tuple[Path, str]]:
     yield coil, "coil.exe"
+    # The note of a drive with large clusters names this page.
+    docs = Path(__file__).resolve().parent.parent / "docs"
+    yield from ((docs / name, f"docs/{name}") for name in ("dev-drive.md", "dev-drive.ps1"))
     yield from ((toolchain / name, f"toolchain/{name}") for name in noted(toolchain))
     yield from (
         (file, f"licenses/{file.relative_to(licenses).as_posix()}")

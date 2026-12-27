@@ -214,6 +214,8 @@ All of it lies in its **home folder**: the toolchain, the proofs that all projec
 project folder with its outputs. The home is the folder that `COIL_HOME` names, else the folder of `coil.exe` if a
 toolchain lies there, else `%LOCALAPPDATA%\coil`.
 
+If the home's drive has clusters over 64 KB, `coil` says so once a day at most: see [dev-drive.md](dev-drive.md).
+
 | Variable | Meaning |
 |---|---|
 | `COIL_HOME` | the folder of all that `coil` writes |

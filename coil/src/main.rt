@@ -24,6 +24,7 @@ mod clock;
 mod cost;
 mod crates;
 mod all;
+mod drive;
 mod exe;
 mod foreign;
 mod imports;
@@ -166,6 +167,9 @@ fn main() -> ExitCode {
         if let Err(problem) = win::Api::open().and_then(|api| chosen::choose(&api, asked)) {
             return answered(Err(problem));
         }
+    }
+    if words.first().map(String::as_str) != Some("sweep") {
+        drive::note(&trial::home());
     }
     if let Err(problem) = line_ends::check(&words) {
         return answered(Err(problem));
