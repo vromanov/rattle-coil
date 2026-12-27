@@ -213,6 +213,9 @@ def write(parts: list[Part], out: Path) -> None:
         "",
         "No library and no header of GCC or mingw-w64 is in a program that Rattle makes: the layer that it links",
         "into each Windows program is compiled from the port's own C and assembly.",
+        "",
+        "Microsoft's C runtime is linked into antt.dll. For its terms see",
+        "https://visualstudio.microsoft.com/license-terms/",
     ]
     (partial / "README.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     partial.rename(out)

@@ -1,5 +1,5 @@
 //! Writes the steps down, as Bazel's rules of Rattle do. Nothing here is promised but what a caller needs: that the
-//! steps are right is checked by a build afterwards, and that they are Bazel's by comparing them with `bazel aquery`.
+//! steps are right is checked by a build afterwards. `check.rt` says what no plan may lack.
 
 use crate::{Kind, Library, Step, Tools};
 
@@ -654,7 +654,7 @@ fn trial_step(steps: &mut Vec<Step>, libraries: &[Library], tools: &Tools, numbe
     if !named.is_empty() {
         words.pair(b"--library-crates", &named);
     }
-    // As the lab's trial script has them: the checked logic before the logic's libraries.
+    // As the trial script of Rattle's Bazel rules has them: the checked logic before the logic's libraries.
     words.pair(b"--logic-hashes", &tools.hashes);
     words.pair(b"--checked-logic", &tools.checked);
     for root in &tools.logic {

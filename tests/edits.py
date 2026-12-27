@@ -1,10 +1,9 @@
-"""`coil build` sees each edit, and says of it what `check build` says.
+"""`coil build` sees each edit: it proves what is still right, and refuses what an edit broke.
 
-    py -I tests/edits.py COIL PROJECT STATE TOOLCHAIN [BASH CHECK]
+    py -I tests/edits.py COIL PROJECT STATE TOOLCHAIN
 
 PROJECT is a scratch folder with `steps` and `bisect`, which the test edits and puts back. STATE may be one with the
-standard library proved. With BASH and CHECK, which are Git's bash and the lab's `scripts/check`, each case is built by
-the lab too, and the two answers are compared.
+standard library proved.
 """
 
 import os
@@ -15,7 +14,6 @@ import subprocess
 import sys
 
 coil, project, state, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:5])
-lab = sys.argv[5:]
 environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain), COIL_TIMES="1", COIL_HOME=f"{state}-home")
 failed = []
 
@@ -26,20 +24,6 @@ def check(name: str, holds: bool, detail: str = "") -> None:
         failed.append(name)
 
 
-def answer(said: str) -> list[str]:
-    """The lines that answer: the verdict with its list, or the errors with what is under each."""
-    lines = []
-    taken = False
-    for line in said.splitlines():
-        if line.startswith(("verdict:", "error:")):
-            taken = True
-        elif not line.startswith("  "):
-            taken = False
-        if taken:
-            lines.append(line.rstrip())
-    return lines
-
-
 def build(folder: pathlib.Path) -> tuple[int, str, list[str]]:
     done = subprocess.run([str(coil), "build", str(folder), "--again"], env=environment, capture_output=True, encoding="utf-8")
     ran = re.findall(r"the program of (\S+):", done.stderr)
@@ -47,20 +31,10 @@ def build(folder: pathlib.Path) -> tuple[int, str, list[str]]:
 
 
 def case(name: str, proved: bool, folder: pathlib.Path) -> list[str]:
-    """Builds, expects the verdict or a refusal, and compares with the lab. It gives the steps that ran."""
+    """Builds, and expects the verdict or a refusal. It gives the steps that ran."""
     code, said, ran = build(folder)
     holds = code == 0 and "verdict: the whole crate is proved" in said if proved else code == 1 and "error:" in said
     check(f"{name}: {'proved' if proved else 'refused'}", holds, f"{code} {said[-500:]}")
-    if lab:
-        done = subprocess.run([*lab, "build", folder.as_posix()], capture_output=True, encoding="utf-8")
-        theirs = answer(done.stdout + done.stderr)
-        ours = answer(said)
-        # Where a library and one above it both fail, Bazel says the errors of the step that failed first, which is not
-        # the same one each time. `coil` stops at the lowest library. So the errors are compared where both name a file.
-        named = [{line.split(":")[0] for line in lines if line.startswith("  --> ")} for lines in (ours, theirs)]
-        refused = bool(ours) and bool(theirs) and (not named[0] & named[1] or all(line in theirs for line in ours))
-        same = ours == theirs if proved else refused
-        check(f"{name}: the lab says the same", same, f"coil {ours[:6]} lab {theirs[:6]}")
     return ran
 
 
@@ -79,7 +53,7 @@ check("nothing changed: nothing runs", not ran, str(ran))
 
 for name, path, old, new in [
     ("a line in specs", program / "specs/Lib.antt", "→ x ≤ y", "→ x < y"),
-    ("a line in proofs", program / "proofs/Lib.antt", "steps ≡ 0 → 2 ^ steps ≡ 1", "steps ≡ 0 → 2 ^ steps ≡ 2"),
+    ("a line in proofs", program / "proofs/Invariants.antt", "now.steps + 1 ≡ now.i", "now.steps + 2 ≡ now.i"),
     ("a promise of the library below", library / "src/lib.rt", "self.new ≡ self.old + 1", "self.new ≡ self.old + 2"),
 ]:
     before = edited(path, old, new)

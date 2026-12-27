@@ -101,6 +101,7 @@ if status == 0:
     check("the crate's text is in", f"the text of {CRATE}" in texts.get("crates/itoa-1.0.18.txt", ""), str(sorted(texts)))
     check("notices are in NOTICE", all(f"the text of {name}" in texts["NOTICE"] for name in REQUIRED if name.endswith("NOTICE") and "x86/" not in name))
     check("what isn't shipped isn't in", not any("not shipped" in text for text in texts.values()))
+    check("Microsoft's runtime is named", "Microsoft's C runtime is linked into antt.dll" in texts["README.txt"])
     check("no folder of this computer is named", not any(str(root) in text or root.as_posix() in text for text in texts.values()))
 
 for name in [*REQUIRED, *THIRD_PARTY]:

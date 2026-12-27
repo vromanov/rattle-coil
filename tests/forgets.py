@@ -1,15 +1,13 @@
 """Does `coil` refuse to give a plan that forgets something? The builder of the steps has no proof, so each mutation here
 makes it forget one thing, builds coil with it and asks for a plan.
 
-usage: py -I forgets.py WORK ROOT [NAME...]
+    py -I tests/forgets.py COIL WORK TOOLCHAIN CRATES [NAME...]
 
-It builds with out/coil.exe, by `coil exe`. JUDGE names the folder of the `judge` crate.
-
-ROOT is a folder that `make_root.sh` laid out, WORK a new folder outside the repository, which this script fills and
-deletes. The exit code is 0 if every mutated coil refuses to give the plan.
+COIL builds each mutated coil, by `coil exe`. WORK doesn't exist yet: the script fills and deletes it. TOOLCHAIN is a
+toolchain folder, whose standard library the plans read, and CRATES a folder of crates that has `words`, such as
+`crates` of rattle-base. The exit code is 0 if every mutated coil refuses to give the plan.
 """
 
-import os
 import pathlib
 import shutil
 import subprocess
@@ -17,7 +15,9 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 PROJECT = HERE.parent
-JUDGE = pathlib.Path(os.environ.get("JUDGE", pathlib.Path.home() / ".claude/skills/rattle/tool/judge"))
+# What a plan reads of a library.
+PARTS = ("BUILD.bazel", "src", "specs", "lemmas", "proofs")
+STANDARD = "external/rattle+/library"
 # name: (what is forgotten, the text in plan/src/make.rt, what stands for it, the command that asks)
 MUTATIONS = {
     "proof_file": (
@@ -65,11 +65,29 @@ MUTATIONS = {
 }
 
 
-def build(tree: pathlib.Path) -> subprocess.CompletedProcess[str]:
+def copy_parts(source: pathlib.Path, target: pathlib.Path) -> None:
+    target.mkdir(parents=True)
+    for part in PARTS:
+        if (source / part).is_dir():
+            shutil.copytree(source / part, target / part)
+        elif (source / part).is_file():
+            shutil.copyfile(source / part, target / part)
+
+
+def lay_root(root: pathlib.Path, toolchain: pathlib.Path, crates: pathlib.Path) -> None:
+    """The folder that the plans are asked in: the crates in `crates`, and the standard library."""
+    for library in sorted((toolchain / STANDARD).iterdir()):
+        copy_parts(library, root / STANDARD / library.name)
+    for crate in sorted(crates.iterdir()):
+        if (crate / "BUILD.bazel").is_file():
+            copy_parts(crate, root / "crates" / crate.name)
+
+
+def build(coil: pathlib.Path, tree: pathlib.Path) -> subprocess.CompletedProcess[str]:
     (tree / "out").mkdir()
-    shutil.copytree(JUDGE, tree / "judge")
+    shutil.copytree(PROJECT / "judge", tree / "judge")
     words = ["exe", str(tree / "coil"), str(tree / "out" / "coil.exe")]
-    return subprocess.run([str(PROJECT / "out" / "coil.exe"), *words], capture_output=True, text=True)
+    return subprocess.run([str(coil), *words], capture_output=True, text=True)
 
 
 def ask(coil: pathlib.Path, command: str, root: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -79,11 +97,19 @@ def ask(coil: pathlib.Path, command: str, root: pathlib.Path) -> subprocess.Comp
 
 
 def main() -> int:
-    work, root = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
-    names = sys.argv[3:] or list(MUTATIONS)
+    coil, work, toolchain, crates = (pathlib.Path(word).resolve() for word in sys.argv[1:5])
+    names = sys.argv[5:] or list(MUTATIONS)
     work.mkdir(parents=True, exist_ok=False)
+    root = work / "root"
     failed = 0
     try:
+        lay_root(root, toolchain, crates)
+        # A refusal says nothing if the folder can't be planned anyway.
+        for command in ("plan", "plan-trial"):
+            done = ask(coil, command, root)
+            if done.returncode:
+                print(f"{coil} gives no `{command}` of these folders: {(done.stderr or done.stdout).strip()[:300]}")
+                return 1
         for name in names:
             meaning, old, new, command = MUTATIONS[name]
             tree = work / name
@@ -96,7 +122,7 @@ def main() -> int:
                 failed += 1
                 continue
             source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
-            built = build(tree)
+            built = build(coil, tree)
             if built.returncode:
                 print(f"{name}: broken, it doesn't build: {(built.stdout + built.stderr)[-300:]}")
                 failed += 1
