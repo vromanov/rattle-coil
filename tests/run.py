@@ -25,6 +25,7 @@ WORDS: dict[str, list[str]] = {
     "few_files": ["{coil}", "{work}", "{toolchain}"],
     "licenses": ["{work}"],
     "rerun": ["{coil}", "{work}", "{toolchain}"],
+    "shared": ["{coil}", "{work}", "{toolchain}"],
 }
 
 

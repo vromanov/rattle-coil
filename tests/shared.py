@@ -1,8 +1,8 @@
 """What all projects share: proved by one run at a time, nothing believed of a run that was killed, and read only.
 
-    py -I tests/shared.py COIL PROJECT SCRATCH TOOLCHAIN
+    py -I tests/shared.py COIL SCRATCH TOOLCHAIN
 
-PROJECT is a folder with `steps`. SCRATCH is an empty folder on the toolchain's disk: the states and the shared part are
+The project is `steps` of `tests/libs`. SCRATCH is an empty folder on the toolchain's disk: the states and the shared part are
 made under it, so none that is in use is touched. Trials only, whose shared steps take about a minute.
 """
 
@@ -14,7 +14,11 @@ import subprocess
 import sys
 import time
 
-coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from stand_in import slow  # noqa: E402
+
+coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+project = pathlib.Path(__file__).resolve().parent / "libs"
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
     if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
@@ -49,6 +53,8 @@ def check(name: str, holds: bool, detail: str = "") -> None:
         failed.append(name)
 
 
+# A run has to be long enough to be met by a second one, and to be killed in the middle.
+slow(toolchain, 500)
 first = start("one", "together")
 time.sleep(1)
 second = start("two", "together")
@@ -77,6 +83,8 @@ done = steps_run("".join(seen) + rest)
 check("after a killed run the next passes", after.returncode == 0, said_after[-600:])
 check("it takes what was finished", not (ran & done), str(ran & done))
 check("and runs all that wasn't", ran == everything - done, f"ran {len(ran)}, finished before {len(done)}, all {len(everything)}")
+
+slow(toolchain, 0)
 
 # The container may read the shared part, and nothing more.
 (part,) = [folder for folder in (scratch / "together").iterdir() if (folder / "used").exists()]

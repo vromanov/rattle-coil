@@ -28,7 +28,7 @@ py -I tests/kept_compiled.py out/coil.exe SCRATCH NEW TOOLCHAIN OTHER  # a build
 py -I tests/key.py out/coil.exe PROJECT EMPTY TOOLCHAIN         # which changes of coil drop the kept answers
 py -I tests/logic.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # new digests of the logic drop a trial's cache
 py -I tests/place.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # a toolchain at a new place, two first runs at once
-py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
+py -I tests/shared.py out/coil.exe EMPTY TOOLCHAIN               # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
 py -I tests/kept_bugs.py out/coil.exe EMPTY TOOLCHAIN           # which planted bugs run again after a change
 py -I tests/closed_bodies.py out/coil.exe EMPTY TOOLCHAIN       # no goal reads another function's body
