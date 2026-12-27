@@ -42,5 +42,28 @@ ran "a set of which nothing is needed" "$root/steps"
 says "it is told that no goal needs one" "lemmas: no goal needs one"
 says "and the set is named" "default_tactic = (auto)$"
 
+# Two hand proofs that call `at_bound`, a lemma of the authors' library that no crate has: the search of `find` names it.
+cp -r "$tests/ready_set" "$root/bisect"
+cat >"$root/bisect/proofs/Lib.antt" <<'EOF'
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.bisect.crate.needs use is_sorted-returns-clause-sorted-goal, lower_bound-loop-low-init-goal
+
+pub ruleset default_tactic = (auto)
+
+pub is_sorted-returns-clause-sorted {𝓁} : is_sorted-returns-clause-sorted-goal {𝓁}
+is_sorted-returns-clause-sorted known = grind (default_tactic, at_bound, known)
+
+pub lower_bound-loop-low-init {𝓁} : lower_bound-loop-low-init-goal {𝓁}
+lower_bound-loop-low-init known = grind (default_tactic, at_bound, known)
+EOF
+ran "a lemma of the authors' library" "$root/bisect"
+says "both hand proofs are needless with it" "2 needless with"
+says "and the set names it" "default_tactic = (auto, at_bound)$"
+
 [ $failed = 0 ] && echo "needless --lemmas: all as wanted"
 exit $failed

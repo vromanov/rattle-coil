@@ -59,6 +59,10 @@ lemmas that cite no goal, and keep guesses out of the proof by a check of their 
 its general part out as a lemma about your notions, put that into the rule set, and look whether the goal and its neighbours now close by themselves.
 Keep in the rule set only lemmas without which a goal comes back.
 A new lemma can also break a goal that was closed, as `append_assoc` did in `draw_header` of the disk map: after each one run the whole trial.
+**Which lemmas belong in the set.** Those that close a goal, whoever wrote them: your own, the authors' and those of `List` or `Bits`. Never add all ready
+sets that fit the code at once: one lemma can lead a proof away from another, and then nothing closes. `coil needless CRATE --lemmas` finds them: it takes out
+the hand proofs, runs the search of `find` on the open goals, and keeps the fewest lemmas. Tried on `scan` of the disk map: with the crate's own lemmas alone
+the search gave up and no proof went, and with those that `find` names 11 of 34 hand proofs went.
 **State once in the body what two goals need.** `prove! { cluster ≡ specs.cluster_bytes bytes.now };` adds the goal `prove`, and every goal behind it has the fact
 `known.prove`, also those that Rattle proves itself. A second one is `known.prove-2`. It never runs, and it is no part of the promise. Tried on `boot_sector` of `ntfs`:
 four answers each derived the same two facts. With two `prove!` they are derived once, the proofs went from 37 lines to 22, and one of the answers wasn't needed any more.
