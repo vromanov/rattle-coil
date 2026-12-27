@@ -54,6 +54,15 @@ its own, the **stage**. If `coil` ends, its programs end.
 Before a step, the stage is made to hold the step's declared inputs and nothing else. So a step that reads anything
 else by name fails at once.
 
+A file in a stage is a second name of the file that is kept, and the logic has some 5,000 files. A step of a build
+keeps nothing in its stage, so all libraries of a project take the same two: one for the compiler's steps, which take
+no logic, and one for the prover's. So the logic is linked once, and between two steps only the files that differ are
+changed. Each library has its own stage for its trial and for each copy that `bugs` tries: they keep AnTT's cache there.
+
+The logic can't stand in one shared folder that a stage only points to. A stage holds the logic and the outputs of the
+check of it together, under paths below the stage, and the prover doesn't follow a junction of Windows: the port takes
+one for a symbolic link that it can't read.
+
 | The sandbox may | Where |
 |---|---|
 | read | the toolchain and the shared part |

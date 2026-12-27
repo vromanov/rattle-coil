@@ -119,8 +119,10 @@ fn grown(api: &Api, used: &Used<'_>, apart: &[&str]) -> Result<u64, String> {
         return weighed(api, folder, apart);
     };
     *parts.entry(String::from("store")).or_insert(0) += used.grown;
-    let part = format!("stage/{}", used.library);
-    parts.insert(part.clone(), taken(api, &format!("{folder}/{part}"), &mut BTreeSet::new(), true)?);
+    for name in [used.library, store::BUILD_STAGES] {
+        let part = format!("stage/{name}");
+        parts.insert(part.clone(), taken(api, &format!("{folder}/{part}"), &mut BTreeSet::new(), true)?);
+    }
     let mut seen = BTreeSet::new();
     let own = listed(api, &format!("{folder}/stage"))?.1 + rest(api, folder, &mut seen)?;
     parts.insert(String::from("rest"), own);

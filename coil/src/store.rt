@@ -81,6 +81,10 @@ pub fn remove(api: &Api, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The folder below `stage` of the two stages that every library's steps of a build take, one after another: the
+/// compiler's and the prover's. A crate's name has no `.`, so no library has this one.
+pub const BUILD_STAGES: &str = "all.builds";
+
 /// The toolchain, the store and the stage, and the digests that were asked for.
 pub struct Store {
     pub api: Api,
@@ -91,8 +95,10 @@ pub struct Store {
     pub shared: String,
     /// The stage of the step that runs: `use_stage` names it.
     pub stage: String,
-    /// The folder of the stages of the library that is checked.
+    /// The folder of the stages of the library that is checked: its trial's and its copies'.
     stages: String,
+    /// The folder of the stages of a build's steps, which the libraries of the project share.
+    build_stages: String,
     /// The file that keeps the digests of the store's files between runs.
     cache: String,
     /// Every file of the logic, as the plan names it. Each is the toolchain's: `coil` writes none.
@@ -216,6 +222,7 @@ impl Store {
             shared: String::new(),
             stage: String::new(),
             stages: format!("{state}/stage/{library}"),
+            build_stages: format!("{state}/stage/{BUILD_STAGES}"),
             cache: format!("{state}/digests"),
             logic: logic.into_iter().collect(),
             digests: BTreeMap::new(),
@@ -254,8 +261,17 @@ impl Store {
         write(&self.cache, lines.as_bytes())
     }
 
+    /// A trial's stage keeps its cache, and a copy's holds one, so each library has its own. A step of a build keeps
+    /// nothing in its stage, so the libraries share those, and the logic is linked once, not for each library anew.
+    /// The compiler's steps take no logic: in the prover's stage each would delete it, and the next link it again.
     pub fn use_stage(&mut self, kind: &str) {
-        self.stage = format!("{}/{kind}", self.stages);
+        self.stage = if kind == "trial" || kind.starts_with("bug") {
+            format!("{}/{kind}", self.stages)
+        } else if kind == "interface" || kind == "bodies" {
+            format!("{}/compiler", self.build_stages)
+        } else {
+            format!("{}/prover", self.build_stages)
+        };
     }
 
     pub fn exists(&self, path: &str) -> bool {
