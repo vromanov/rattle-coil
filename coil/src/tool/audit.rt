@@ -49,7 +49,7 @@ fn steps_words(above: &[&str]) -> String {
         if line.starts_with("/// Steps:") {
             words.push_str(line.trim_start_matches("/// "));
         } else if !words.is_empty() {
-            if !line.starts_with("///") || line.starts_with("/// Memory:") || line.starts_with("/// Depth:") {
+            if !line.starts_with("///") || ["Ends", "Memory", "Depth"].iter().any(|word| line.starts_with(&format!("/// {word}:"))) {
                 break;
             }
             words.push(' ');
@@ -284,7 +284,7 @@ fn audit(lines: &[&str], at: usize, indent: &str, name: &str, known: &Crate, pla
             Answer::NoneToSay => "-",
             Answer::Missing => MISSING,
         },
-        if is_total { "yes" } else { MISSING },
+        if is_total { "yes" } else if said("Ends") { "in words" } else { MISSING },
         match state {
             State::Once => "once",
             State::Bounded => "bounded",
