@@ -3,6 +3,7 @@
 //! that fails leaves no state held. Nothing here is promised.
 
 use crate::answers::{self, Answer, Question, Reading};
+use crate::clock::Clock;
 use crate::sandbox;
 use crate::store;
 use crate::win::{Api, RUN_AGAIN, WAITING, program_path};
@@ -119,6 +120,24 @@ impl Usual {
     }
 }
 
+/// Adds to `all/times.log` of the home where the time of an `all` went, and says it too with `COIL_TIMES`.
+fn say_times(api: &Api, words: &[String], whole: f64, before: f64, pooled: f64, ran: &[(String, f64)]) {
+    let folder = format!("{}/all", crate::trial::home());
+    // A time that can't be written fails no run.
+    let _ = std::fs::create_dir_all(&folder);
+    let is_loud = std::env::var_os("COIL_TIMES").is_some();
+    let mut clock = Clock::open(api, format!("{folder}/times.log"), is_loud, &format!("all {}", words.join(" ")));
+    let after = whole - before - pooled;
+    clock.say(&format!(
+        "  {whole:.1} s: {before:.1} s before the pool, {pooled:.1} s the pool, {after:.1} s after it, with {} commands",
+        ran.len()
+    ));
+    for (what, seconds) in ran {
+        clock.say(&format!("  {what}: a command of its own, {seconds:.1} s"));
+    }
+    clock.finish();
+}
+
 /// What the pool said of the bugs of a library, and the question that its answer is kept under, asked before it ran.
 struct Ahead {
     question: Option<Question>,
@@ -133,7 +152,8 @@ struct Ahead {
 fn prove_ahead(
     reading: &mut Reading, libraries: &[(String, String)], left: &[String], unfit: &[String], outside: &[(String, String)],
     full: bool, again: bool,
-) -> (BTreeMap<String, String>, BTreeMap<String, Ahead>) {
+) -> (BTreeMap<String, String>, BTreeMap<String, Ahead>, f64) {
+    let mut pooled = 0.0;
     let flag: &[&str] = if full { &["--full"] } else { &[] };
     let build_words = [&["build"], flag].concat();
     let bugs_words = [&["bugs"], flag].concat();
@@ -176,16 +196,18 @@ fn prove_ahead(
     wanted.sort_by(|one, other| one.project.cmp(&other.project));
     let mut answers = crate::ahead::Answers { builds: BTreeMap::new(), bugs: BTreeMap::new() };
     if !wanted.is_empty() {
+        let started = Instant::now();
         if let Err(problem) = crate::ahead::prove(&wanted, full, again, &mut answers) {
             println!("coil: proving side by side stopped, so each command proves on its own: {problem}");
         }
+        pooled = started.elapsed().as_secs_f64();
     }
     let mut ahead = BTreeMap::new();
     for (folder, (is_refused, said)) in answers.bugs {
         let question = questions.remove(&folder).flatten();
         ahead.insert(folder, Ahead { question, is_refused, said });
     }
-    (answers.builds, ahead)
+    (answers.builds, ahead, pooled)
 }
 
 /// Under `--sample`, the folders and names of the libraries whose bugs are not run: those whose `bugs.toml` doesn't say
@@ -219,6 +241,9 @@ fn outside_sample(libraries: &[(String, String)]) -> Result<Vec<(String, String)
 /// say against a library is told first and once. A run that ends with neither yes nor no is run once more if its failure
 /// can pass, and then told as that.
 pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bool, String> {
+    let started = Instant::now();
+    // What `all` itself took, apart from its pool: each command that it starts after it says its own times in its state.
+    let mut ran: Vec<(String, f64)> = Vec::new();
     let api = Api::open()?;
     let libraries = named(&api, words)?;
     let outside = if sample { outside_sample(&libraries)? } else { Vec::new() };
@@ -241,7 +266,8 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
     }
     let build_words: &[&str] = if full { &["build", "--full"] } else { &["build"] };
     let stopped = stopped(&mut reading, &libraries, build_words, again);
-    let (mut built, mut ahead) = prove_ahead(&mut reading, &libraries, &stopped, &unfit, &outside, full, again);
+    let (mut built, mut ahead, pooled) = prove_ahead(&mut reading, &libraries, &stopped, &unfit, &outside, full, again);
+    let before = started.elapsed().as_secs_f64() - pooled;
     for (folder, name) in &libraries {
         if unfit.contains(name) && !stopped.contains(name) {
             tallies[1][1] += 1;
@@ -279,6 +305,7 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
                 store::write(&log, b"")?;
                 let started = Instant::now();
                 let code = sandbox::run_command(&api, &told, folder, &log, format!("{action} {name}"), usual.took.get(&timed).copied())?;
+                ran.push((timed.clone(), started.elapsed().as_secs_f64()));
                 usual.note(timed.clone(), started.elapsed().as_secs())?;
                 let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
                 // What the limit of the states deleted is told, also of a command that was as wanted.
@@ -359,6 +386,7 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
         }
     }
     store::remove(&api, &logs)?;
+    say_times(&api, words, started.elapsed().as_secs_f64(), before, pooled, &ran);
     if let Some(name) = crate::project::name_of(&crate::trial::toolchain_folder()) {
         println!("the toolchain calls itself: {name}");
     }

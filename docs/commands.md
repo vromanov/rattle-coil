@@ -265,7 +265,7 @@ If the home's drive has clusters over 64 KB, `coil` says so once a day at most: 
 | `COIL_SWEEP_WAIT` | set it, and a run ends only when the clean-up after it has |
 | `COIL_CONTAINER` | a name, and the run's programs start in a container of that name's own. For tests alone, which delete it |
 | `COIL_PLACES` | a name, and the run counts places of its own with those of the same name. For tests alone: such a run keeps no limit with the others |
-| `COIL_TIMES` | set it, and each step prints its seconds |
+| `COIL_TIMES` | set it, and each step prints its seconds. Where the time of each `all` went is in `all/times.log` of the home, set or not |
 | `COIL_WAIT_SECONDS` | the longest that `coil` waits for a lock or a program. Without it: an hour, and 4 hours for a whole command that `all` runs |
 
 `coil` never waits in silence. It says what it waits for: at once for another run, after 10 s for a program. When the
