@@ -298,6 +298,11 @@ pub fn reads(folder: &str) -> Result<String, String> {
         is_plain: false,
     };
     let crates = read_all(&api, &folders, &name, None)?;
+    read_lines(&api, &crates)
+}
+
+/// The lines of `reads` for these crates.
+fn read_lines(api: &Api, crates: &[Crate]) -> Result<String, String> {
     let mut lines = Vec::new();
     let mut c_files = Vec::new();
     for one in crates.iter().filter(|one| !matches!(one.place, Place::Standard(_))) {
@@ -306,7 +311,7 @@ pub fn reads(folder: &str) -> Result<String, String> {
         for file in files {
             let path = format!("{}/{file}", one.folder);
             if Path::new(&path).is_file() {
-                lines.push(format!("{}/{file} {}", one.name, hex_digest(&api, &store::read(&path)?)?));
+                lines.push(format!("{}/{file} {}", one.name, hex_digest(api, &store::read(&path)?)?));
             }
         }
         c_files.extend(one.sources.iter().cloned());
@@ -317,7 +322,7 @@ pub fn reads(folder: &str) -> Result<String, String> {
         let file = c_files[next].clone();
         next += 1;
         let data = store::read(&file)?;
-        lines.push(format!("c {file} {}", hex_digest(&api, &data)?));
+        lines.push(format!("c {file} {}", hex_digest(api, &data)?));
         for other in included(&file, &data) {
             if Path::new(&other).is_file() && !c_files.contains(&other) {
                 c_files.push(other);
@@ -325,13 +330,13 @@ pub fn reads(folder: &str) -> Result<String, String> {
         }
     }
     if has_standin {
-        lines.push(format!("gcc {}", foreign::stamp(&api)?));
+        lines.push(format!("gcc {}", foreign::stamp(api)?));
     } else {
         let system = variable("SystemRoot").unwrap_or_else(|| String::from("C:/Windows"));
         for dll in crates.iter().flat_map(|one| &one.dlls) {
             let path = format!("{system}/System32/{dll}");
             if Path::new(&path).is_file() {
-                lines.push(format!("dll {dll} {}", hex_digest(&api, &store::read(&path)?)?));
+                lines.push(format!("dll {dll} {}", hex_digest(api, &store::read(&path)?)?));
             }
         }
     }
@@ -533,15 +538,15 @@ fn split(target: &str) -> (&str, Option<&str>) {
 /// Builds the program of the crate into `file`. The answer is whether the compiler made it.
 pub fn exe(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
     let started = Instant::now();
-    let made = compiled(target, file, words)?;
+    let made = compiled(target, file, words, false)?;
     if made {
         println!("{file}: built in {:.2} s", started.elapsed().as_secs_f64());
     }
     Ok(made)
 }
 
-/// `exe` without its last line.
-pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, String> {
+/// `exe` without its last line. With `is_kept`, a program that was compiled before from the same is taken.
+pub fn compiled(target: &str, file: &str, words: &[String], is_kept: bool) -> Result<bool, String> {
     let asked = asked(words)?;
     let system = asked.system;
     let api = Api::open()?;
@@ -563,9 +568,8 @@ pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, Stri
     let state = format!("{}/exe/{}", trial::home(), &hex_digest(&api, project_folder.as_bytes())?[..16]);
     std::fs::create_dir_all(&state).map_err(|error| format!("{state} can't be made: {error}"))?;
     let held = wait_lock(&api, &format!("{state}/lock"), "another run that builds a program of this project")?;
-    let made = stand_in(&api, &state, system, &mut crates).and_then(|()| {
-        compile(&state, &toolchain_folder, &toolchain.rattle, project, &crates, &output, &asked)
-    }).and_then(|built| {
+    let made = program_of(&state, &toolchain_folder, &toolchain.rattle, project, &mut crates, &output, &asked, is_kept)
+        .and_then(|built| {
         if let Some(built) = &built {
             // The folders of FILE are made if they are missing.
             let beside = file.replace('\\', "/");
@@ -586,6 +590,52 @@ pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, Stri
     made
 }
 
+/// The program of these crates: with `is_kept`, the one that was compiled before from the same, or else one that is
+/// compiled now. `None` if the compiler refused. The words of the compiler, what it reads and the toolchain say whether
+/// a program is the same one: a new `coil` alone compiles nothing anew.
+fn program_of(
+    state: &str, toolchain_folder: &str, compiler: &str, project: &str, crates: &mut [Crate], output: &str,
+    asked: &Asked, is_kept: bool,
+) -> Result<Option<String>, String> {
+    let api = Api::open()?;
+    let (built, toolchain_key) = standard_built(Api::open()?, toolchain_folder, state, crates)?;
+    let Some(first) = crates.first_mut() else {
+        return Err(String::from("a program has no crate"));
+    };
+    let name = first.name.clone();
+    // Where `stand_in` makes it. The compiler's words name it, so it is set before they are asked for.
+    let is_stood_in = asked.system == SYSTEMS[0] && !first.sources.is_empty();
+    let standin = is_stood_in.then(|| format!("{state}/standin-{name}/{name}.standin.dll"));
+    first.standin.clone_from(&standin);
+    let words = words_of(crates, project, compiler, output, asked.system)?;
+    let from = format!("toolchain {toolchain_key}\nplain {}\n{}\n{}", asked.is_plain, words.join("\n"), read_lines(&api, crates)?);
+    let from = hex_digest(&api, from.as_bytes())?;
+    let program = format!("{state}/stage/{name}/{output}");
+    let files: Vec<&str> = [Some(program.as_str()), standin.as_deref()].into_iter().flatten().collect();
+    let record = format!("{state}/built/{name}");
+    let is_same = is_kept && std::fs::read_to_string(&record)
+        .is_ok_and(|kept| record_of(&api, &from, &files).is_ok_and(|now| now == kept));
+    if is_same {
+        return Ok(Some(program));
+    }
+    store::remove(&api, &record)?;
+    stand_in(&api, state, asked.system, crates)?;
+    let made = compile(state, toolchain_folder, compiler, project, crates, &built, &toolchain_key, words, output, asked)?;
+    if made.is_some() {
+        store::write(&record, record_of(&api, &from, &files)?.as_bytes())?;
+    }
+    Ok(made)
+}
+
+/// The record of a compiled program: what it was compiled from, and each file that came of it as it is now.
+fn record_of(api: &Api, from: &str, files: &[&str]) -> Result<String, String> {
+    let mut record = format!("{from}\n");
+    for file in files {
+        record.push_str(&format!("{}\n", hex_digest(api, &store::read(file)?)?));
+    }
+    Ok(record)
+}
+
 /// Makes the stand-in of a program that calls foreign code, if it has one.
 fn stand_in(api: &Api, state: &str, system: &str, crates: &mut [Crate]) -> Result<(), String> {
     let Some(program) = crates.first_mut().filter(|one| !one.sources.is_empty()) else { return Ok(()) };
@@ -597,12 +647,9 @@ fn stand_in(api: &Api, state: &str, system: &str, crates: &mut [Crate]) -> Resul
     Ok(())
 }
 
-/// Runs the compiler in the stage of this program, and gives the program that it made, or `None` if it refused.
-fn compile(
-    state: &str, toolchain_folder: &str, compiler: &str, project: &str, crates: &[Crate], output: &str, asked: &Asked,
-) -> Result<Option<String>, String> {
-    let (built, toolchain_key) = standard_built(Api::open()?, toolchain_folder, state, crates)?;
-    let words = match link::command(&units(crates, project), 0, compiler.as_bytes(), output.as_bytes(), asked.system.as_bytes()) {
+/// What the compiler is asked to make the program of these crates.
+fn words_of(crates: &[Crate], project: &str, compiler: &str, output: &str, system: &str) -> Result<Vec<String>, String> {
+    let words = match link::command(&units(crates, project), 0, compiler.as_bytes(), output.as_bytes(), system.as_bytes()) {
         Ok(words) => words,
         Err(Error::Unknown) => return Err(String::from("a crate depends on one that isn't there")),
         Err(Error::Circle(circle)) => {
@@ -617,11 +664,17 @@ fn compile(
                 Place::Kit(_) => String::from("it is of the port's Windows kit"),
                 _ => format!("its `extern` blocks name {}", one.dlls.join(" and ")),
             };
-            let system = asked.system;
             return Err(format!("the program can't be built for {system}: it takes the crate {}, and {why}", one.name));
         }
     };
-    let mut words: Vec<String> = words.iter().map(|word| text(word)).collect();
+    Ok(words.iter().map(|word| text(word)).collect())
+}
+
+/// Runs the compiler in the stage of this program, and gives the program that it made, or `None` if it refused.
+fn compile(
+    state: &str, toolchain_folder: &str, compiler: &str, project: &str, crates: &[Crate], built: &str,
+    toolchain_key: &str, mut words: Vec<String>, output: &str, asked: &Asked,
+) -> Result<Option<String>, String> {
     // What the compiler was asked, a word on each line, to repeat it by hand.
     store::write(&format!("{state}/{}.words", crates[0].name), format!("{}\n", words.join("\n")).as_bytes())?;
 
@@ -640,11 +693,11 @@ fn compile(
     let program = format!("{toolchain_folder}/{compiler}");
     let loaded = format!("{}/antt.dll", trial::parent(&program));
     sandbox.grant(&[program.clone(), loaded], false, &format!("{state}/rights"))?;
-    fill(&api, &stage, project, &built, crates, asked)?;
+    fill(&api, &stage, project, built, crates, asked)?;
     for one in crates {
         let Place::Project(name) = &one.place else { continue };
         if Path::new(&format!("{}/{SOURCES}", one.folder)).is_file() {
-            let digest = sources_digest(&api, &toolchain_key, crates)?;
+            let digest = sources_digest(&api, toolchain_key, crates)?;
             store::write(&format!("{stage}/{}/{SOURCES}", below(project, name)), digest.as_bytes())?;
         }
     }

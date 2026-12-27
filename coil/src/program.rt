@@ -51,7 +51,7 @@ pub fn run(target: &str, words: &[String]) -> Result<bool, String> {
 /// The program of the crate, built into the folder, or `None` if the compiler refused it.
 fn built(folder: &str, target: &str) -> Result<Option<String>, String> {
     let program = format!("{folder}/program.exe");
-    let made = exe::compiled(target, &program, &[String::from("--quiet")])?;
+    let made = exe::compiled(target, &program, &[String::from("--quiet")], false)?;
     Ok(made.then_some(program))
 }
 

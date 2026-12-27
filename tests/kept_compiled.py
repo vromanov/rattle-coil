@@ -19,7 +19,7 @@ coil, project, scratch, toolchain, other = (pathlib.Path(word).resolve() for wor
 for given in (toolchain, other):
     if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
         sys.exit(f"{given} is the installed toolchain that all runs use: give this test a toolchain of its own")
-environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_") or name == "COIL_GCC"}
+environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_") or name in ("COIL_GCC", "COIL_PLACES")}
 environment |= {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(toolchain)}
 # No clean-up goes on after a run: the test looks at its folders, and deletes them.
 environment["COIL_SWEEP_WAIT"] = "1"
@@ -43,13 +43,29 @@ def run(*words: str) -> tuple[int, str]:
 
 def built(program: str, *more: str) -> tuple[int, str, bool]:
     code, said = run("build", str(scratch / "project" / program), *more)
-    return code, said, said.rstrip().splitlines()[-1].startswith("Known since")
+    return code, said, any(line.startswith("Known since") for line in said.splitlines())
+
+
+def compiled_at(program: str) -> int:
+    """When the compiler last ran for this program."""
+    return max((log.stat().st_mtime_ns for log in (scratch / "home/exe").glob(f"*/{program}.log")), default=0)
+
+
+def without_answers(program: str, words: str) -> None:
+    """A new build of `coil` reads no kept answer: the program runs again, and nothing is compiled."""
+    shutil.rmtree(scratch / "home/answers")
+    before = compiled_at(program)
+    code, said, is_known = built(program)
+    check(f"{program}: without its kept answer it runs anew", code == 1 and words in said and not is_known, f"{code} {said[-600:]}")
+    check(f"{program}: and is not compiled anew", before != 0 and compiled_at(program) == before, f"{before} {compiled_at(program)}")
 
 
 def anew_then_known(program: str, words: str, after: str) -> None:
     """The answer after a change: made anew, and then kept."""
+    before = compiled_at(program)
     code, said, is_known = built(program)
     check(f"{program}: {after} makes it run anew", code == 1 and words in said and not is_known, f"{code} {said[-600:]}")
+    check(f"{program}: {after} makes it compile anew", compiled_at(program) != before)
     code, said, is_known = built(program)
     check(f"{program}: and then it is known", code == 1 and words in said and is_known, f"{code} {said[-600:]}")
 
@@ -66,12 +82,15 @@ for program, words, library in (("pipe_check", FOREIGN, "pipe"), ("kept_check", 
     code, said, is_known = built(program)
     check(f"{program}: the second is known, and no yes", code == 1 and words in said and is_known, f"{code} {said[-600:]}")
     check(f"{program}: it never says proved of the program", "whole crate is proved" not in said, said[-600:])
+    without_answers(program, words)
     added(scratch / "project" / program / "src/main.rt", "\n// another line\n")
     anew_then_known(program, words, "a line of the program")
     added(scratch / "project" / library / "src/lib.rt", "\n// another line\n")
     anew_then_known(program, words, "a line of a library that it calls")
+    before = compiled_at(program)
     code, said, is_known = built(program, "--again")
     check(f"{program}: --again runs anew", code == 1 and not is_known, said[-600:])
+    check(f"{program}: --again compiles anew", compiled_at(program) != before)
 
 # The stand-in, and a header that it includes from outside `src`.
 standin = scratch / "project/pipe_check/src/standin.c"
@@ -83,6 +102,7 @@ added(standin, '\n#include "../near.h"\n')
 anew_then_known("pipe_check", FOREIGN, "a new include")
 header.write_text("/* two */\n")
 anew_then_known("pipe_check", FOREIGN, "a line of the included header")
+without_answers("pipe_check", FOREIGN)
 
 # Another toolchain: what was kept under this one says nothing there.
 environment["COIL_TOOLCHAIN"] = str(other)

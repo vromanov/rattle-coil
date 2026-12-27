@@ -233,6 +233,10 @@ question is all that the compile reads:
 - the C files of the stand-in, what they include with `#include "..."`, and `gcc.exe` by its size and time;
 - without a stand-in, the Windows DLLs that the crates name.
 
+A new `coil` reads no answer that an older one kept, so such a program runs again. It is compiled again only if the
+question, the toolchain or the compiler's words changed: else the program that was compiled then is taken. `--again` and
+`coil exe` compile.
+
 The C files and `gcc.exe` count by their full paths, so a moved project asks this question anew. A header that a C
 file names in another way, such as by a macro, is not seen. `--again` compiles and runs anew.
 

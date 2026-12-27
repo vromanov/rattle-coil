@@ -265,9 +265,9 @@ pub fn prepare(full: bool) -> Result<bool, String> {
 
 /// The build of a program whose rule says `proved = False`: that it compiles is all that can be said. The answer is
 /// that nothing is proved. It ended as wanted if there is an answer to keep.
-fn unproved(folder: &str, name: &str) -> Result<Option<Answer>, String> {
+fn unproved(folder: &str, name: &str, is_kept: bool) -> Result<Option<Answer>, String> {
     let program = format!("{}/exe/built-{}-{name}.exe", trial::home(), std::process::id());
-    let made = crate::exe::compiled(folder, &program, &[]);
+    let made = crate::exe::compiled(folder, &program, &[], is_kept);
     let _ = std::fs::remove_file(&program);
     if !made? {
         return Ok(None);
@@ -280,12 +280,12 @@ fn unproved(folder: &str, name: &str) -> Result<Option<Answer>, String> {
 /// The build of a program that calls foreign code: it is made with its stand-in and run. That is no verdict, so the
 /// answer is that nothing is proved. It ended as wanted if it says `answers::ONLY_TRIED`, and then what the program
 /// printed is part of the answer that is kept.
-fn tried(api: &Api, folder: &str, name: &str) -> Result<Option<Answer>, String> {
+fn tried(api: &Api, folder: &str, name: &str, is_kept: bool) -> Result<Option<Answer>, String> {
     let scratch = format!("{}/exe/tried-{}-{name}", trial::home(), std::process::id());
     std::fs::create_dir_all(&scratch).map_err(|error| format!("{scratch} can't be made: {error}"))?;
     let program = format!("{scratch}/{name}.exe");
     let mut answer = Answer::new();
-    let ran = crate::exe::compiled(folder, &program, &[]).and_then(|made| {
+    let ran = crate::exe::compiled(folder, &program, &[], is_kept).and_then(|made| {
         if !made {
             return Ok(false);
         }
@@ -319,7 +319,7 @@ fn without_verdict(
             return Ok(false);
         }
     }
-    let answer = if is_proved { tried(api, folder, name)? } else { unproved(folder, name)? };
+    let answer = if is_proved { tried(api, folder, name, !again)? } else { unproved(folder, name, !again)? };
     if let (Some(question), Some(answer)) = (&question, &answer) {
         if question.is_unchanged("") {
             question.keep(answer)?;
