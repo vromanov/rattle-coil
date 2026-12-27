@@ -74,7 +74,9 @@ check("the list has the proofs too", any(f" proved/{key}/store/" in line for lin
 
 # As a release is unpacked: each file is new, and none has the rights that the prover needs.
 unpacked = scratch / "unpacked"
-shutil.copytree(noted, unpacked, ignore=shutil.ignore_patterns("lock", "used", "digests", "placing"))
+# By the exact name, and files only: `ignore_patterns` doesn't look at the case here, and the library has a `Lock`.
+left = MADE_HERE - {"contents", "placed"}
+shutil.copytree(noted, unpacked, ignore=lambda at, names: [n for n in names if n in left and os.path.isfile(os.path.join(at, n))])
 code, said = run(unpacked, "build", str(scratch / "project/steps"))
 check("a build there takes the toolchain over, and says so", "new at its place" in said, said[-900:])
 check("and it passes: the prover reads the proofs", code == 0 and "verdict: the whole crate is proved" in said, said[-900:])
