@@ -395,20 +395,19 @@ impl Judging {
         self.rounds.take(&self.bugs, printed);
     }
 
-    /// The answer of `bugs`, if each bug is refused: it is kept if the files are still those. Otherwise nothing.
-    pub fn answer(self, store: &str) -> Result<Option<String>, String> {
+    /// What `bugs` says of them, and whether each is refused: that answer is kept if the files are still those. Nothing
+    /// if a run said nothing of the library.
+    pub fn answer(self, store: &str) -> Result<Option<(bool, String)>, String> {
         let said = self.rounds.said()?;
         if said.iter().any(|printed| printed.no_answer.is_some()) {
             return Ok(None);
         }
         let mut answer = Answer::quiet();
-        if !judged(&self.bugs, &said, self.bugs.len(), self.full, &mut answer) {
-            return Ok(None);
-        }
-        if let Some(question) = self.question.filter(|question| question.is_unchanged(store)) {
+        let all_refused = judged(&self.bugs, &said, self.bugs.len(), self.full, &mut answer);
+        if let Some(question) = self.question.filter(|question| all_refused && question.is_unchanged(store)) {
             question.keep(&answer)?;
         }
-        Ok(Some(answer.text))
+        Ok(Some((all_refused, answer.text)))
     }
 }
 

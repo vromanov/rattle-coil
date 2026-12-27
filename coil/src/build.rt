@@ -11,7 +11,7 @@ use crate::pack::{self, Packed};
 use crate::project::{self, Places};
 use crate::rules;
 use crate::sandbox;
-use crate::store;
+use crate::store::{self, Store};
 use crate::win::{Api, wait_lock};
 use crate::trial::{self, Opened, show, text, texts};
 use std::collections::BTreeSet;
@@ -53,13 +53,13 @@ fn adapters(theorem: &[u8], name: &str, found: &mut BTreeSet<String>) {
 
 /// What the verdict takes as given, a line for each: the axioms that a program's verdict lists, or
 /// the adapters that the theorems name, and the modules that a rule leaves unproved.
-fn given(opened: &Opened) -> Result<Vec<String>, String> {
-    let kept = |name: &str| opened.run.store.home(name);
+fn given(store: &Store, planned: &plan::Plan, libraries: &[plan::Library]) -> Result<Vec<String>, String> {
+    let kept = |name: &str| store.home(name);
     // Only what a step of this plan wrote: a file that an older version of the library left is not read.
-    let written: BTreeSet<String> = opened.planned.steps.iter().flat_map(|step| texts(&step.outputs)).collect();
+    let written: BTreeSet<String> = planned.steps.iter().flat_map(|step| texts(&step.outputs)).collect();
     let mut lines: Vec<Vec<u8>> = Vec::new();
     let mut unproved = Vec::new();
-    for library in &opened.libraries {
+    for library in libraries {
         let folder = text(&library.folder);
         if !folder.starts_with("crates/") {
             continue;
@@ -88,9 +88,12 @@ fn given(opened: &Opened) -> Result<Vec<String>, String> {
     Ok(given)
 }
 
-/// Says what a build that passed has proved. The answer is whether anything is.
-fn judged(opened: &Opened, notes: &Notes, answer: &mut Answer) -> Result<bool, String> {
-    let given = given(opened)?;
+/// Says what a build that passed has proved. The answer is whether anything is. `planned` and `libraries` are those of
+/// the one library that was built.
+pub fn judged(
+    store: &Store, planned: &plan::Plan, libraries: &[plan::Library], notes: &Notes, answer: &mut Answer,
+) -> Result<bool, String> {
+    let given = given(store, planned, libraries)?;
     if given.is_empty() {
         answer.say(if notes.is_partial { notes::PARTLY } else { "verdict: the whole crate is proved" });
     } else {
@@ -104,6 +107,9 @@ fn judged(opened: &Opened, notes: &Notes, answer: &mut Answer) -> Result<bool, S
     }
     Ok(true)
 }
+
+/// The last line of what a build says of a library that passed.
+pub const RESTS_ON_NO_TRIAL: &str = "No cache of a trial is read.";
 
 /// The program whose build proves all that projects share: it reaches the whole standard library, and a program's
 /// verdict needs the second check of the logic.
@@ -344,7 +350,7 @@ pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
     let mut answer = Answer::new();
     let proved = match done {
-        Ok((true, _)) => judged(&opened, &notes::of(folder), &mut answer),
+        Ok((true, _)) => judged(&opened.run.store, &opened.planned, &opened.libraries, &notes::of(folder), &mut answer),
         Ok((false, said)) => {
             show(&said, full);
             Ok(false)
@@ -353,7 +359,7 @@ pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     };
     // Only an answer that is as wanted is kept: an error can come from the machine too.
     let is_wanted = matches!(proved, Ok(true));
-    answer.say("No cache of a trial is read.");
+    answer.say(RESTS_ON_NO_TRIAL);
     if let Some(question) = &question {
         if is_wanted && question.is_unchanged(&opened.run.store.store) {
             question.keep(&answer)?;

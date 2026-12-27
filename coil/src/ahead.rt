@@ -7,9 +7,12 @@
 //! does it. Each program that runs has a stage of its own, so it sees its step's inputs only, and takes a place of the
 //! computer's limit. Nothing here is promised.
 
+use crate::answers::{Answer, Question, Reading};
 use crate::bugs::Judging;
+use crate::notes;
 use crate::sandbox::Running;
-use crate::slots::{self, Slots};
+use crate::slots::{self, Memory, Slots};
+use crate::store;
 use crate::trial::{self, Call, Checked, Opened, Unchecked, Unmade, is_shared, said_in, texts};
 use crate::variants::{Batch, Variant};
 use crate::win::{Api, BUSY, BUSY_TRIES, close, is_error_console, wait_busy};
@@ -17,11 +20,93 @@ use plan::{Kind, Step};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
-/// What all programs of a job may hold together, for each place, and at least.
+/// What all programs of a job may commit together, for each place, and at least.
 const MEMORY_EACH: u64 = 6 << 30;
 const MEMORY_AT_LEAST: u64 = 16 << 30;
-/// No further program starts beside others while less memory than this is free.
-const FREE_AT_LEAST: u64 = 4 << 30;
+/// What the computer keeps free: a further program starts beside others only if all that run can still grow to what
+/// their kind took before, the new one too, and this is left.
+const KEPT_FREE: Memory = Memory { resident: 8 << 30, committed: 16 << 30 };
+/// What a program is taken to need of which no earlier one of its kind is known.
+const UNKNOWN_NEED: Memory = Memory { resident: 5 << 29, committed: 6 << 30 };
+/// The seat of the stage of a step that runs while the pool waits: no program of the pool sits there.
+const SEAT_ALONE: usize = 100;
+
+/// What the pool answers, by a library's folder.
+pub struct Answers {
+    /// What `build` says of a library that passed, kept.
+    pub builds: BTreeMap<String, String>,
+    /// Whether each of the library's bugs is refused, and what `bugs` says of them.
+    pub bugs: BTreeMap<String, (bool, String)>,
+}
+
+/// The most that a program of each kind and library took, as its command last saw: a line `RESIDENT COMMITTED KIND
+/// LIBRARY` each, in MB.
+struct Needs {
+    file: String,
+    before: BTreeMap<String, (u64, u64)>,
+    seen: BTreeMap<String, (u64, u64)>,
+}
+
+impl Needs {
+    fn read(file: String) -> Needs {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let before = text.lines().filter_map(|line| {
+            let mut fields = line.splitn(3, ' ');
+            let resident = fields.next()?.parse().ok()?;
+            let committed = fields.next()?.parse().ok()?;
+            Some((String::from(fields.next()?), (resident, committed)))
+        });
+        Needs { before: before.collect(), seen: BTreeMap::new(), file }
+    }
+
+    /// What a program of this kind and library is taken to need: the most of its own kind, if it is known, else of any
+    /// library's.
+    fn of(&self, key: &str) -> Memory {
+        let kind = key.split(' ').next().unwrap_or(key);
+        let mut found = self.seen.get(key).or_else(|| self.before.get(key)).copied();
+        if found.is_none() {
+            for (known, &(resident, committed)) in self.before.iter().chain(&self.seen) {
+                if known.split(' ').next() == Some(kind) {
+                    let (most_resident, most_committed) = found.unwrap_or((0, 0));
+                    found = Some((resident.max(most_resident), committed.max(most_committed)));
+                }
+            }
+        }
+        found.map_or(UNKNOWN_NEED, |(resident, committed)| Memory { resident: resident << 20, committed: committed << 20 })
+    }
+
+    fn note(&mut self, key: &str, peak: Memory) {
+        // One that couldn't be asked says nothing.
+        if peak.resident == 0 {
+            return;
+        }
+        let (resident, committed) = self.seen.get(key).copied().unwrap_or((0, 0));
+        self.seen.insert(String::from(key), ((peak.resident >> 20).max(resident), (peak.committed >> 20).max(committed)));
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let mut all = self.before.clone();
+        for (key, &took) in &self.seen {
+            all.insert(key.clone(), took);
+        }
+        let text: String = all.iter().map(|(key, (resident, committed))| format!("{resident} {committed} {key}\n")).collect();
+        store::write(&self.file, text.as_bytes())
+    }
+}
+
+/// A library whose build the pool judges once its steps are made.
+struct Built {
+    name: String,
+    folder: String,
+    /// The plan of its build alone, the names of the libraries that it numbers, and those libraries.
+    plan: plan::Plan,
+    names: Vec<String>,
+    libraries: Vec<plan::Library>,
+    /// The steps of the pool that make what its plan makes.
+    below: Vec<usize>,
+    question: Question,
+    is_done: bool,
+}
 
 /// What the run doesn't know of the libraries of one project.
 pub struct Wanted {
@@ -79,6 +164,7 @@ struct Project {
     needed: Vec<Vec<usize>>,
     /// The digests of the logic are new, so what a trial wrote before goes.
     logic_changed: bool,
+    built: Vec<Built>,
     bugged: Vec<Bugged>,
     /// The numbers of the copies that run: each names a stage and a log.
     workers: BTreeSet<usize>,
@@ -96,6 +182,11 @@ struct Proving {
     slot: usize,
     project: usize,
     program: Program,
+    /// Its kind and library, what it is taken to need, and the most that it was seen to take.
+    key: String,
+    need: Memory,
+    peak: Memory,
+    since: Instant,
 }
 
 /// What all projects share while they are proved.
@@ -108,12 +199,16 @@ struct Pool {
     proving: Vec<Proving>,
     /// A program waits for a place or for memory.
     is_full: bool,
+    needs: Needs,
+    /// How often a program had to wait for memory.
+    short: usize,
     /// What the programs took, to say it at the end.
     busy: f64,
     most: usize,
     steps: usize,
     trials: usize,
     copies: usize,
+    started: Instant,
 }
 
 /// Whether a step that reads `input` reads what one that writes `output` wrote.
@@ -141,7 +236,7 @@ fn named(step: &Step, names: &[String]) -> String {
 }
 
 /// Opens the state of a project and plans all that the pool proves there.
-fn open_project(wanted: &Wanted) -> Result<Project, String> {
+fn open_project(wanted: &Wanted, full: bool) -> Result<Project, String> {
     let mut names = wanted.builds.clone();
     for (name, _) in &wanted.bugs {
         if !names.contains(name) {
@@ -152,9 +247,9 @@ fn open_project(wanted: &Wanted) -> Result<Project, String> {
     let count = opened.planned.steps.len();
     let mut project = Project {
         opened, state: vec![State::Waiting; count], is_wanted: vec![false; count], needed: Vec::new(),
-        logic_changed: false, bugged: Vec::new(), workers: BTreeSet::new(),
+        logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(),
     };
-    match planned(&mut project, wanted) {
+    match planned(&mut project, wanted, full) {
         Ok(()) => Ok(project),
         Err(problem) => {
             // The state is held until it is closed.
@@ -164,7 +259,7 @@ fn open_project(wanted: &Wanted) -> Result<Project, String> {
     }
 }
 
-fn planned(project: &mut Project, wanted: &Wanted) -> Result<(), String> {
+fn planned(project: &mut Project, wanted: &Wanted, full: bool) -> Result<(), String> {
     let steps = &project.opened.planned.steps;
     let outputs = outputs_of(steps);
     project.needed = steps.iter().enumerate().map(|(at, step)| writers(steps, &outputs, step, at)).collect();
@@ -205,22 +300,42 @@ fn planned(project: &mut Project, wanted: &Wanted) -> Result<(), String> {
         }
     }
     project.bugged = bugged;
+    let words = if full { "build --full" } else { "build" };
+    for name in &wanted.builds {
+        let folder = format!("{}/{name}", wanted.project);
+        // Asked before any step runs, as `build` asks it. One that can't be asked is left to `build`.
+        let Some(question) = crate::build::question(&mut Reading::new(), &folder, name, words) else {
+            continue;
+        };
+        let (plan, names, libraries) = project.opened.build_of(&wanted.project, name)?;
+        let steps = &project.opened.planned.steps;
+        let made: Vec<Option<usize>> = plan.steps.iter().filter(|step| !matches!(step.kind, Kind::Hashes)).map(|step| {
+            let first = step.outputs.first().map(|output| trial::text(output))?;
+            steps.iter().position(|known| known.outputs.first().is_some_and(|output| trial::text(output) == first))
+        }).collect();
+        let below: Vec<usize> = made.iter().filter_map(|&at| at).collect();
+        if below.len() == made.len() {
+            let name = name.clone();
+            project.built.push(Built { name, folder, plan, names, libraries, below, question, is_done: false });
+        }
+    }
     Ok(())
 }
 
-/// Proves what the run doesn't know. `answers` gets, by folder, what `bugs` says of each library whose bugs it answered.
-pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut BTreeMap<String, String>) -> Result<(), String> {
+/// Proves what the run doesn't know. `answers` gets each library whose build or bugs it answered.
+pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) -> Result<(), String> {
     let api = Api::open()?;
     let mut projects: Vec<Project> = Vec::new();
     for one in wanted {
-        match open_project(one) {
+        match open_project(one, full) {
             Ok(project) => projects.push(project),
             Err(problem) => println!("coil: {} isn't proved side by side: {problem}", one.project),
         }
     }
     let mut pool = Pool {
         slots: Slots::new(api), places: 0, steps_job: 0, copies_job: 0, proving: Vec::new(), is_full: false, busy: 0.0,
-        most: 0, steps: 0, trials: 0, copies: 0,
+        most: 0, steps: 0, trials: 0, copies: 0, needs: Needs::read(format!("{}/all/memory", trial::home())), short: 0,
+        started: Instant::now(),
     };
     let done = side_by_side(&api, &mut pool, &mut projects, full, again, answers);
     // What still runs after a failure ends with its job.
@@ -231,11 +346,12 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut BTreeMap<
     }
     // After a failure places are still held, and the commands that follow need them.
     pool.slots.free_all();
+    let noted = pool.needs.save();
     let dropped = drop_copies(&mut projects);
     for project in projects {
         project.opened.close()?;
     }
-    done.and(dropped)
+    done.and(noted).and(dropped)
 }
 
 fn drop_copies(projects: &mut [Project]) -> Result<(), String> {
@@ -278,14 +394,41 @@ fn start_shared(project: &mut Project) -> Result<(), String> {
     Ok(())
 }
 
-/// A place for one more program, if the computer has one and, beside others, the memory.
-fn place(api: &Api, pool: &mut Pool) -> Result<Option<usize>, String> {
+/// Whether the computer has room for one more program that needs this much, beside what those that run can still take.
+fn fits(api: &Api, pool: &mut Pool, need: Memory) -> Result<bool, String> {
+    let (mut resident, mut committed) = (need.resident + KEPT_FREE.resident, need.committed + KEPT_FREE.committed);
+    for one in &mut pool.proving {
+        let (now, peak) = slots::memory_of(api, one.running.process());
+        one.peak = Memory { resident: peak.resident.max(one.peak.resident), committed: peak.committed.max(one.peak.committed) };
+        resident += one.need.resident.saturating_sub(now.resident);
+        committed += one.need.committed.saturating_sub(now.committed);
+    }
+    let free = slots::free_memory(api)?;
+    Ok(resident <= free.resident && committed <= free.committed)
+}
+
+/// A place for one more program, if the computer has one and, beside others, the memory that its kind took before.
+fn place(api: &Api, pool: &mut Pool, key: &str) -> Result<Option<usize>, String> {
     if pool.is_full {
         return Ok(None);
     }
-    let slot = if pool.proving.is_empty() || slots::free_memory(api)? >= FREE_AT_LEAST { pool.slots.take()? } else { None };
+    let need = pool.needs.of(key);
+    let slot = if pool.proving.is_empty() || fits(api, pool, need)? {
+        pool.slots.take()?
+    } else {
+        pool.short += 1;
+        None
+    };
     pool.is_full = slot.is_none();
     Ok(slot)
+}
+
+/// Adds a program that has started to those that run.
+fn proves(pool: &mut Pool, running: Running, slot: usize, project: usize, key: String, program: Program) {
+    let need = pool.needs.of(&key);
+    let peak = Memory { resident: 0, committed: 0 };
+    pool.proving.push(Proving { running, slot, project, program, key, need, peak, since: Instant::now() });
+    pool.most = pool.most.max(pool.proving.len());
 }
 
 /// Sets the seat of the first stage of this kind that no running program has: one that was linked before has the logic.
@@ -327,12 +470,15 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
         if project.needed[at].iter().any(|&before| project.state[before] != State::Made) {
             continue;
         }
-        let Some(slot) = place(api, pool)? else {
+        let step = &project.opened.planned.steps[at];
+        let kind = crate::kind_name(&step.kind);
+        let name = named(step, &project.opened.names);
+        let key = format!("{kind} {}", step.library.and_then(|number| project.opened.names.get(number)).map_or("logic", |name| name.as_str()));
+        let Some(slot) = place(api, pool, &key)? else {
             return Ok(());
         };
-        free_seat(project, pool, crate::kind_name(&project.opened.planned.steps[at].kind));
+        free_seat(project, pool, kind);
         let step = &project.opened.planned.steps[at];
-        let name = named(step, &project.opened.names);
         let Some(open) = project.opened.run.unmade(step, &name)? else {
             project.state[at] = State::Made;
             pool.slots.free(slot);
@@ -343,15 +489,45 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
         project.opened.run.ran += 1;
         project.state[at] = State::Running;
         let program = Program::Step { at, open, stage: call.stage, log: call.log };
-        pool.proving.push(Proving { running, slot, project: number, program });
-        pool.most = pool.most.max(pool.proving.len());
+        proves(pool, running, slot, number, key, program);
         pool.steps += 1;
     }
     Ok(())
 }
 
+/// Says of each library whose steps are all made what `build` says of it, and keeps that. One with a step that failed
+/// is left to `build`.
+fn judge_builds(project: &mut Project, answers: &mut Answers) -> Result<(), String> {
+    for built in &mut project.built {
+        if built.is_done || built.below.iter().any(|&at| matches!(project.state[at], State::Waiting | State::Running)) {
+            continue;
+        }
+        built.is_done = true;
+        if built.below.iter().any(|&at| project.state[at] == State::Left) {
+            continue;
+        }
+        let run = &mut project.opened.run;
+        // The steps are walked as `build` walks them, which finds each one made. One that isn't runs here, alone, in a
+        // stage that no other program has.
+        run.store.seat = SEAT_ALONE;
+        let (passes, _) = trial::steps(run, &project.opened.tools, &built.plan, &built.names)?;
+        if !passes {
+            continue;
+        }
+        let mut answer = Answer::quiet();
+        crate::build::judged(&run.store, &built.plan, &built.libraries, &notes::of(&built.folder), &mut answer)?;
+        answer.say(crate::build::RESTS_ON_NO_TRIAL);
+        if built.question.is_unchanged(&run.store.store) {
+            built.question.keep(&answer)?;
+            run.clock.say(&format!("  {}: judged beside {}", built.name, "the other steps"));
+            answers.builds.insert(built.folder.clone(), answer.text);
+        }
+    }
+    Ok(())
+}
+
 /// Once its healthy trial has passed: the bugs' known answer, or their first copies.
-fn judge(project: &mut Project, number: usize, full: bool, again: bool, answers: &mut BTreeMap<String, String>)
+fn judge(project: &mut Project, number: usize, full: bool, again: bool, answers: &mut Answers)
     -> Result<(), String> {
     let run = &mut project.opened.run;
     let library = &mut project.bugged[number];
@@ -363,7 +539,8 @@ fn judge(project: &mut Project, number: usize, full: bool, again: bool, answers:
     };
     if !again {
         if let Some(known) = judging.known() {
-            answers.insert(library.folder.clone(), known);
+            // Only an answer that each bug is refused is kept.
+            answers.bugs.insert(library.folder.clone(), (true, known));
             return Ok(());
         }
     }
@@ -372,7 +549,7 @@ fn judge(project: &mut Project, number: usize, full: bool, again: bool, answers:
 }
 
 /// The next copies of a library's bugs, or its answer once each bug has one.
-fn next_round(project: &mut Project, number: usize, answers: &mut BTreeMap<String, String>) -> Result<(), String> {
+fn next_round(project: &mut Project, number: usize, answers: &mut Answers) -> Result<(), String> {
     let run = &mut project.opened.run;
     let library = &mut project.bugged[number];
     library.phase = Phase::Done;
@@ -382,7 +559,7 @@ fn next_round(project: &mut Project, number: usize, answers: &mut BTreeMap<Strin
     library.copies = judging.copies();
     if library.copies.is_empty() {
         if let Some(said) = judging.answer(&run.store.store)? {
-            answers.insert(library.folder.clone(), said);
+            answers.bugs.insert(library.folder.clone(), said);
         }
         return Ok(());
     }
@@ -396,7 +573,7 @@ fn next_round(project: &mut Project, number: usize, answers: &mut BTreeMap<Strin
 /// Starts the healthy trials of the libraries whose steps below are made.
 fn start_trials(
     api: &Api, pool: &mut Pool, project: &mut Project, number: usize, full: bool, again: bool,
-    answers: &mut BTreeMap<String, String>,
+    answers: &mut Answers,
 ) -> Result<(), String> {
     for at in 0..project.bugged.len() {
         if project.bugged[at].phase != Phase::Waiting {
@@ -409,7 +586,8 @@ fn start_trials(
         if project.bugged[at].below.iter().any(|&step| project.state[step] != State::Made) {
             continue;
         }
-        let Some(slot) = place(api, pool)? else {
+        let key = format!("trial {}", project.bugged[at].name);
+        let Some(slot) = place(api, pool, &key)? else {
             return Ok(());
         };
         // Its plan can have a step that the builds' plan does another way: that one runs here, alone.
@@ -463,8 +641,7 @@ fn start_trials(
         let running = begin(pool, project, &call, false)?;
         project.opened.run.give_pack(false)?;
         project.opened.run.ran += 1;
-        pool.proving.push(Proving { running, slot, project: number, program: Program::Trial { library: at, open, call, tries: 0 } });
-        pool.most = pool.most.max(pool.proving.len());
+        proves(pool, running, slot, number, key, Program::Trial { library: at, open, call, tries: 0 });
         pool.trials += 1;
     }
     Ok(())
@@ -488,7 +665,8 @@ fn start_copies(api: &Api, pool: &mut Pool, projects: &mut [Project]) -> Result<
         let Some((_, number, at)) = chosen else {
             return Ok(());
         };
-        let Some(slot) = place(api, pool)? else {
+        let key = format!("copy {}", projects[number].bugged[at].name);
+        let Some(slot) = place(api, pool, &key)? else {
             return Ok(());
         };
         let project = &mut projects[number];
@@ -516,8 +694,7 @@ fn start_copies(api: &Api, pool: &mut Pool, projects: &mut [Project]) -> Result<
         library.running += 1;
         project.workers.insert(worker);
         let program = Program::Copy { library: at, variant, worker, since };
-        pool.proving.push(Proving { running, slot, project: number, program });
-        pool.most = pool.most.max(pool.proving.len());
+        proves(pool, running, slot, number, key, program);
         pool.copies += 1;
     }
 }
@@ -525,10 +702,19 @@ fn start_copies(api: &Api, pool: &mut Pool, projects: &mut [Project]) -> Result<
 /// Takes over what a program that ended wrote and printed.
 fn ended(
     pool: &mut Pool, projects: &mut [Project], one: Proving, full: bool, again: bool,
-    answers: &mut BTreeMap<String, String>,
+    answers: &mut Answers,
 ) -> Result<(), String> {
-    let Proving { running, slot, project: number, program } = one;
+    let Proving { running, slot, project: number, program, key, need, mut peak, since } = one;
     let project = &mut projects[number];
+    let (_, last) = slots::memory_of(&project.opened.api, running.process());
+    peak = Memory { resident: last.resident.max(peak.resident), committed: last.committed.max(peak.committed) };
+    pool.needs.note(&key, peak);
+    let ended = pool.started.elapsed().as_secs_f64();
+    project.opened.run.clock.say(&format!(
+        "  ran {key}: from {:.1} to {ended:.1} s of the pool, {} MB resident and {} MB committed at most, {} MB taken \
+         as its need", ended - since.elapsed().as_secs_f64(), peak.resident >> 20, peak.committed >> 20,
+        need.committed >> 20
+    ));
     let Some(sandbox) = &project.opened.run.sandbox else {
         return Err(String::from("there is no sandbox"));
     };
@@ -562,7 +748,7 @@ fn ended(
                 let running = begin(pool, project, &call, false)?;
                 project.opened.run.give_pack(false)?;
                 let program = Program::Trial { library: at, open, call, tries: tries + 1 };
-                pool.proving.push(Proving { running, slot, project: number, program });
+                proves(pool, running, slot, number, key, program);
                 return Ok(());
             }
             run.store.stage = call.stage;
@@ -601,9 +787,9 @@ fn ended(
 
 fn side_by_side(
     api: &Api, pool: &mut Pool, projects: &mut [Project], full: bool, again: bool,
-    answers: &mut BTreeMap<String, String>,
+    answers: &mut Answers,
 ) -> Result<(), String> {
-    let started = Instant::now();
+    pool.started = Instant::now();
     pool.places = slots::places(api)?;
     for project in projects.iter_mut() {
         start_shared(project)?;
@@ -614,6 +800,9 @@ fn side_by_side(
         pool.is_full = false;
         for (number, project) in projects.iter_mut().enumerate() {
             start_steps(api, pool, project, number)?;
+        }
+        for project in projects.iter_mut() {
+            judge_builds(project, answers)?;
         }
         for (number, project) in projects.iter_mut().enumerate() {
             start_trials(api, pool, project, number, full, again, answers)?;
@@ -645,15 +834,15 @@ fn side_by_side(
     if is_watched && pool.most > 0 {
         eprintln!();
     }
-    let took = started.elapsed().as_secs_f64();
+    let took = pool.started.elapsed().as_secs_f64();
     if let Some(project) = projects.first_mut() {
         let run = &mut project.opened.run;
         let peak = |job: usize| run.sandbox.as_ref().filter(|_| job != 0).map_or(0.0, |sandbox| sandbox.peak(job) as f64 / 1e9);
         let (steps_peak, copies_peak) = (peak(pool.steps_job), peak(pool.copies_job));
         run.clock.say(&format!(
             "  side by side: {} steps, {} trials and {} copies in {took:.0} s, {} at once at most, {:.1} processors \
-             busy on average, {steps_peak:.1} GB and for the copies {copies_peak:.1} GB at most",
-            pool.steps, pool.trials, pool.copies, pool.most, pool.busy / took.max(1.0)
+             busy on average, {steps_peak:.1} GB and for the copies {copies_peak:.1} GB at most, {} waits for memory",
+            pool.steps, pool.trials, pool.copies, pool.most, pool.busy / took.max(1.0), pool.short
         ));
     }
     Ok(())

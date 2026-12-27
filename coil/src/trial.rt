@@ -963,14 +963,27 @@ fn open_named(
 impl Opened {
     /// The plan of the trial of another library of the project, and the names of the libraries that it numbers.
     pub fn trial_of(&self, project_folder: &str, name: &str) -> Result<(plan::Plan, Vec<String>), String> {
+        let (planned, names, _) = self.plan_of(project_folder, name, false)?;
+        Ok((planned, names))
+    }
+
+    /// The plan of the build of one library of the project, the names of the libraries that it numbers, and those.
+    pub fn build_of(&self, project_folder: &str, name: &str)
+        -> Result<(plan::Plan, Vec<String>, Vec<plan::Library>), String> {
+        self.plan_of(project_folder, name, true)
+    }
+
+    fn plan_of(&self, project_folder: &str, name: &str, is_build: bool)
+        -> Result<(plan::Plan, Vec<String>, Vec<plan::Library>), String> {
         let toolchain_folder = toolchain_folder();
         let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
         let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
         let roots = [format!("crates/{name}")];
-        let libraries = project::libraries(&self.api, &roots, "", &toolchain, &mut places, false)?;
+        let libraries = project::libraries(&self.api, &roots, "", &toolchain, &mut places, is_build)?;
         let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
-        let planned = plan::trial(&libraries, &self.tools, 0).map_err(|error| crate::refusal(&error, &names))?;
-        Ok((planned, names))
+        let made = if is_build { plan::plan(&libraries, &self.tools) } else { plan::trial(&libraries, &self.tools, 0) };
+        let planned = made.map_err(|error| crate::refusal(&error, &names))?;
+        Ok((planned, names, libraries))
     }
 
     /// Takes the pack of the shared part, which the programs of a trial are given.

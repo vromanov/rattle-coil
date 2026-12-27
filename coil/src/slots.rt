@@ -23,18 +23,37 @@ pub struct Slots {
     held: Vec<(usize, usize, usize)>,
 }
 
-/// The physical memory of the computer, all of it and what is free, in bytes.
-fn memory_status(api: &Api) -> Result<(u64, u64), String> {
-    // MEMORYSTATUSEX: its size and the load, then the physical memory, all and free.
+/// Physical memory and committed memory, in bytes: what is free, or what a program has or needs.
+#[derive(Clone, Copy)]
+pub struct Memory {
+    pub resident: u64,
+    pub committed: u64,
+}
+
+/// MEMORYSTATUSEX: its size and the load, then the physical memory, all and free, then what can be committed, all and
+/// free.
+fn memory_status(api: &Api) -> Result<[u64; 8], String> {
     let mut status: [u64; 8] = [64, 0, 0, 0, 0, 0, 0, 0];
     if call(api.kernel.get("GlobalMemoryStatusEx"), &[status.as_mut_ptr() as usize]) as u32 == 0 {
         return Err(failed("GlobalMemoryStatusEx"));
     }
-    Ok((status[1], status[2]))
+    Ok(status)
 }
 
-pub fn free_memory(api: &Api) -> Result<u64, String> {
-    Ok(memory_status(api)?.1)
+/// What is free now.
+pub fn free_memory(api: &Api) -> Result<Memory, String> {
+    let status = memory_status(api)?;
+    Ok(Memory { resident: status[2], committed: status[4] })
+}
+
+/// What the process has now, and the most that it had. Of one that can't be asked, nothing.
+pub fn memory_of(api: &Api, process: usize) -> (Memory, Memory) {
+    // PROCESS_MEMORY_COUNTERS_EX: its size and the page faults, the working set at most and now, four numbers of the
+    // system's pools, then the committed memory: now, at most, and private.
+    let mut counters: [u64; 10] = [80, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    call(api.kernel.get("K32GetProcessMemoryInfo"), &[process, counters.as_mut_ptr() as usize, 80]);
+    let now = Memory { resident: counters[2], committed: counters[7] };
+    (now, Memory { resident: counters[1], committed: counters[8] })
 }
 
 /// The number of places of this computer: one for each two processors and each 4 GB of its memory, at least one.
@@ -42,7 +61,7 @@ pub fn places(api: &Api) -> Result<usize, String> {
     // ALL_PROCESSOR_GROUPS
     let processors = call(api.kernel.get("GetActiveProcessorCount"), &[0xffff]) as u32 as usize;
     // What a computer calls 64 GB is a little less.
-    let memory = ((memory_status(api)?.0 + (BYTES_EACH / 2)) / BYTES_EACH) as usize;
+    let memory = ((memory_status(api)?[1] + (BYTES_EACH / 2)) / BYTES_EACH) as usize;
     Ok((processors / PROCESSORS_EACH).min(memory).clamp(1, MOST))
 }
 

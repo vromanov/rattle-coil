@@ -109,6 +109,13 @@ pub struct Running {
     said_in: String,
 }
 
+impl Running {
+    /// The handle of the program's process, until it is finished.
+    pub fn process(&self) -> usize {
+        self.process
+    }
+}
+
 /// A command of `coil` that runs: the lines of its log on what it waits for are passed on as they come. It is itself
 /// waited for in silence, unless it takes far longer than it did before.
 struct Passed {
