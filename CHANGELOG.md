@@ -24,7 +24,8 @@ The first version that others can use.
 - `dll` and `rattle`: `antt.dll` and `rattle.exe` built on Windows from a fork of the port, the same bytes from any
   folder, with a map of the functions of `rattle.exe`.
 - Kept answers: the same question is answered at once, also after a change that can't alter the answer, and after
-  the toolchain is copied or moved.
+  the toolchain is copied or moved. `bugs` keeps each refused bug too: after a change inside one function only its
+  bugs run again.
 - `all` proves all its libraries together, several programs at once: the steps of their builds, their healthy trials
   and their planted bugs. One limit of programs holds for the whole computer.
 - A proved toolchain can be copied to another computer: it is checked there file by file, and proves nothing again.

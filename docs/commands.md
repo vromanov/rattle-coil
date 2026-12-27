@@ -195,7 +195,16 @@ what its files hold, so a copy of it, on this drive or another computer, asks th
 
 So a changed body in a library below keeps the bugs' answer, and a changed contract there drops it. `bugs` also has
 `bugs.toml`, `needless` the `specs` and `proofs` of the crates beside, and `find` the authors' documents. The answer of
-a trial, of `needless --write` and a refusal are never kept.
+a trial, of `needless --write` and a refusal are never kept, except the refusal of a planted bug:
+
+`bugs` also keeps each refused bug by itself. Its question has what the question of the whole run has, and the bug's
+name, file, `old` and `new`. But it leaves out the lines inside the bodies of the other functions, since a caller has
+only the callee's contract. So after a change inside one function only its bugs run again, and a change outside the
+bodies runs all. A body stays in the question if another goal may read it: that of a `const fn`, of an `async fn`, of a
+function whose result is an `impl Trait`, one that declares an item, and each of a module that a specification or a
+proof names. With a `macro_rules` in the library nothing is left out. Only a refusal by an error in the goals or the
+proofs of the bug's own function is kept: a missed bug, a broken one and a bug outside every body run each time.
+`--again`, `--full` and `--alone` run all.
 
 A program with foreign code, or whose rule says `proved = False`, gets no verdict. Its `build` is kept too, if the
 program compiled, and ran with its stand-in without a fault. It says the same words as before and ends with 1. Its

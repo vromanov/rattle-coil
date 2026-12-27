@@ -1,0 +1,138 @@
+//! What the kept refusal of one bug rests on. A goal of a function reads its own text, the contracts of what it calls,
+//! the types, the specifications, the rules and the lemmas, but no other function's body. So the bodies of the other
+//! functions are left out of the key, unless a goal can read one. `tests/closed_bodies.py` asks the prover that it still
+//! can't. Nothing here is promised.
+
+use crate::share::File;
+use crate::tool::lazy::{Body, bodies_of};
+
+/// In a body, these show an item, which can be seen outside of it.
+const ITEMS: [&str; 10] = ["fn", "impl", "const", "static", "struct", "enum", "trait", "use", "mod", "macro_rules"];
+
+/// In a header, these show a function whose body others read: a constant runs it, or it gives the result's type.
+const READ: [&str; 3] = ["const", "async", "impl"];
+
+/// The words that begin a clause.
+const CLAUSES: [&str; 7] = ["requires", "ensures", "spec", "always", "canceled", "total_if", "panics_only_if"];
+
+/// The parts of `Rattle.CRATE.crate` that the compiler makes: a path into one is no path into the program.
+const MADE: [&str; 6] = ["proofs", "needs", "types", "given", "contracts", "goals"];
+
+fn has_one(line: &str, wanted: &[&str]) -> bool {
+    line.split(|letter: char| !letter.is_alphanumeric() && letter != '_').any(|word| wanted.contains(&word))
+}
+
+fn code_of(line: &str) -> &str {
+    line.split("//").next().unwrap_or("").trim_end()
+}
+
+/// The modules of the program that the specifications, the proofs or a `ghost` block name, by their files' stems.
+/// Nothing, if one can't be told: then every body stays.
+fn reached(files: &[File]) -> Option<Vec<String>> {
+    let mut modules = Vec::new();
+    for file in files {
+        let text = String::from_utf8_lossy(&file.text);
+        for line in text.lines() {
+            let line = if file.path.ends_with(".antt") { line.split("--").next().unwrap_or("") } else { code_of(line) };
+            for path in line.split("Rattle.").skip(1) {
+                let word = path.split([' ', ',', ')', '}', ';']).next().unwrap_or("");
+                let mut parts = word.split('.').skip(1);
+                if parts.next() != Some("crate") {
+                    continue;
+                }
+                let part = parts.next()?;
+                if MADE.contains(&part) {
+                    continue;
+                }
+                let stem = format!("src/{part}.rt");
+                let folder = format!("src/{part}/");
+                if !files.iter().any(|file| file.path == stem || file.path.starts_with(&folder)) {
+                    return None;
+                }
+                modules.push(String::from(part));
+            }
+        }
+    }
+    Some(modules)
+}
+
+/// The lines of the braces of this body, if what is between them can be left out: no other goal reads it, and the
+/// braces are surely those of the body and not of a clause.
+fn left_out(code: &[&str], body: &Body) -> Option<(usize, usize)> {
+    let (open, close) = body.braces?;
+    let head = code.get(body.head)?;
+    let indent = &head[..head.len() - head.trim_start().len()];
+    let (first, last) = (code.get(open)?, code.get(close)?);
+    let is_opened = first.strip_prefix(indent) == Some("{") || first.ends_with(" {");
+    if !is_opened || last.strip_prefix(indent) != Some("}") {
+        return None;
+    }
+    let mut header: Vec<&str> = code[body.head..open].to_vec();
+    header.push(first.strip_suffix('{')?);
+    let count = |brace: char| header.iter().map(|line| line.matches(brace).count()).sum::<usize>();
+    let waits = |line: &&str| {
+        let word = line.trim_start().split([' ', '*']).next().unwrap_or("");
+        CLAUSES.contains(&word) && !line.contains('{')
+    };
+    if header.iter().any(|line| has_one(line, &READ)) || header.iter().any(waits) || count('{') != count('}') {
+        return None;
+    }
+    let is_inside = |line: &&str| {
+        line.is_empty() || line.strip_prefix(indent).is_some_and(|rest| rest.starts_with(' '))
+    };
+    let inner = &code[open + 1..close];
+    (inner.iter().all(is_inside) && !inner.iter().any(|line| has_one(line, &ITEMS))).then_some((open, close))
+}
+
+/// What can be left out of each source file: of each body that no other goal reads, the line of its `fn` and the lines
+/// of its braces.
+pub struct Spare {
+    files: Vec<(String, Vec<(usize, usize, usize)>)>,
+}
+
+impl Spare {
+    pub fn of(files: &[File]) -> Spare {
+        let is_source = |file: &&File| file.path.ends_with(".rt");
+        let has_macros = files.iter().filter(is_source)
+            .any(|file| String::from_utf8_lossy(&file.text).contains("macro_rules"));
+        let mut spare = Spare { files: Vec::new() };
+        let Some(modules) = reached(files).filter(|_| !has_macros) else {
+            return spare;
+        };
+        let is_reached = |path: &str| {
+            modules.iter().any(|part| path == format!("src/{part}.rt") || path.starts_with(&format!("src/{part}/")))
+        };
+        for file in files.iter().filter(is_source).filter(|file| !is_reached(&file.path)) {
+            let Ok(text) = std::str::from_utf8(&file.text) else {
+                continue;
+            };
+            let code: Vec<&str> = text.split('\n').map(code_of).collect();
+            let bodies = bodies_of(&file.path, text).iter()
+                .filter_map(|body| left_out(&code, body).map(|(open, close)| (body.head, open, close)))
+                .collect();
+            spare.files.push((file.path.clone(), bodies));
+        }
+        spare
+    }
+
+    /// The source files as the key of a bug in the function at the line `head` of `path` has them: each without the
+    /// inner lines of the other functions' bodies. A file that is read whole isn't given.
+    pub fn rest(&self, files: &[File], path: &str, head: usize) -> Vec<(String, Vec<u8>)> {
+        let mut rest = Vec::new();
+        for (name, bodies) in &self.files {
+            let Some(file) = files.iter().find(|file| file.path == *name) else {
+                continue;
+            };
+            let lines: Vec<&[u8]> = file.text.split(|&byte| byte == b'\n').collect();
+            let mut is_out = vec![false; lines.len()];
+            for &(at, open, close) in bodies {
+                if !(name.as_str() == path && at == head) {
+                    is_out[open + 1..close].iter_mut().for_each(|out| *out = true);
+                }
+            }
+            let kept: Vec<&[u8]> = lines.iter().zip(&is_out).filter(|&(_, &out)| !out).map(|(line, _)| *line).collect();
+            rest.push((name.clone(), kept.join(&b'\n')));
+        }
+        rest
+    }
+}

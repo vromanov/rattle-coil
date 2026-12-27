@@ -569,6 +569,8 @@ fn judge(project: &mut Project, number: usize, full: bool, again: bool, answers:
             return Ok(());
         }
     }
+    let mut judging = judging;
+    judging.record(&library.folder, step, &mut run.store, !again);
     library.judging = Some(judging);
     next_round(project, number, answers)
 }

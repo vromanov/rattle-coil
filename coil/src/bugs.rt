@@ -5,7 +5,8 @@
 //! each says is judged by `judge`. Nothing here is promised.
 
 use crate::variants::{self, Printed, Variant};
-use crate::answers::{Answer, Question};
+use crate::answers::{Answer, Question, Reading};
+use crate::kept::Spare;
 use crate::share::{Change, File, Sharing};
 use crate::store::{self, Store};
 use crate::trial::{self, RESTS_ON, Run, chosen_lines, cut, show, text, texts};
@@ -110,7 +111,7 @@ fn goal_of(output: &str, line: usize) -> Option<&str> {
 }
 
 /// Prints a line for each bug. The answer is whether each of them is refused.
-fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut Answer) -> bool {
+fn judged(bugs: &[Bug], said: &[Printed], total: usize, known: usize, full: bool, answer: &mut Answer) -> bool {
     let width = bugs.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();
     // The bugs that no promise is named for: the reader has to look at them.
@@ -167,6 +168,11 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut
     }
     if tally.unknown > 0 {
         answer.say(&format!("unknown: {}. Nothing says that the bug is refused: `bugs --full` shows the output", tally.unknown));
+    }
+    if known > 0 {
+        answer.say(&format!(
+            "{known} of them are refusals of earlier runs: their functions and all that these read are the same. --again runs all"
+        ));
     }
     answer.say(RESTS_ON);
     if verdicts.len() == total {
@@ -257,6 +263,12 @@ struct Rounds {
     /// Of each run of this round: the files with its bugs in them, and the bugs.
     asked: Vec<(Vec<File>, Vec<usize>)>,
     said: Vec<Option<Printed>>,
+    /// Where the refusal of each bug is kept, if it can be.
+    records: Vec<Option<Question>>,
+    /// Whether this run saw an error of the bug in the goals or the proofs of the function that it is inside of.
+    is_at_home: Vec<bool>,
+    /// How many bugs have their refusal from an earlier run.
+    known: usize,
 }
 
 impl Rounds {
@@ -278,7 +290,56 @@ impl Rounds {
                 }
             }
         }
-        Rounds { files, sharing, groups, asked: Vec::new(), said: bugs.iter().map(|_| None).collect() }
+        Rounds {
+            files, sharing, groups, asked: Vec::new(), said: bugs.iter().map(|_| None).collect(),
+            records: bugs.iter().map(|_| None).collect(), is_at_home: vec![false; bugs.len()], known: 0,
+        }
+    }
+
+    /// Says where each bug's refusal is kept, and with `recall`, takes those that are there: such a bug gets no run.
+    fn record(&mut self, folder: &str, trial: &Step, store: &mut Store, bugs: &[Bug], recall: bool) {
+        let spare = Spare::of(&self.files);
+        let mut reading = Reading::new();
+        for (number, bug) in bugs.iter().enumerate() {
+            let Some(home) = &self.sharing.homes[number] else {
+                continue;
+            };
+            let rest = spare.rest(&self.files, &bug.file, home.head);
+            let text = [bug.name.as_str(), bug.file.as_str(), bug.old.as_str(), bug.new.as_str()];
+            // A bug that has no question is run, and nothing of it is kept.
+            let Ok(question) = Question::of_bug(folder, trial, store, &mut reading, &rest, text) else {
+                continue;
+            };
+            if recall {
+                if let Some(said) = question.recall() {
+                    self.said[number] = Some(Printed { said, no_answer: None, millis: 0 });
+                    self.known += 1;
+                }
+            }
+            self.records[number] = Some(question);
+        }
+        for group in &mut self.groups {
+            group.retain(|&bug| self.said[bug].is_none());
+        }
+        self.groups.retain(|group| !group.is_empty());
+    }
+
+    /// Keeps each refusal that an error in the bug's own function gave. A bug that isn't refused is never kept.
+    fn keep_refusals(&self, bugs: &[Bug]) -> Result<(), String> {
+        for (number, bug) in bugs.iter().enumerate() {
+            let (Some(record), Some(printed)) = (&self.records[number], &self.said[number]) else {
+                continue;
+            };
+            if !self.is_at_home[number] || printed.no_answer.is_some() {
+                continue;
+            }
+            let lines: Vec<Vec<u8>> = printed.said.lines().map(|line| line.as_bytes().to_vec()).collect();
+            let verdict = report::verdict(&lines, bug.file.as_bytes());
+            if matches!(verdict, Verdict::Goal(_) | Verdict::Invariant(_) | Verdict::DoesIo | Verdict::OtherCode) {
+                record.keep_text(&printed.said)?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether some of the next round's runs has more than one bug.
@@ -313,6 +374,7 @@ impl Rounds {
     fn take(&mut self, bugs: &[Bug], printed: Vec<Printed>) {
         for ((changed, members), printed) in std::mem::take(&mut self.asked).into_iter().zip(printed) {
             if let [bug] = members[..] {
+                self.is_at_home[bug] = self.sharing.refuses_at_home(&printed.said, &changed, bug);
                 self.said[bug] = Some(printed);
                 continue;
             }
@@ -329,7 +391,11 @@ impl Rounds {
             };
             for (bug, answer) in members.into_iter().zip(answers) {
                 match answer {
-                    Some(text) => self.said[bug] = Some(Printed { said: text, no_answer: None, millis: printed.millis }),
+                    Some(text) => {
+                        // A shared run refuses a bug only by the errors of its function.
+                        self.is_at_home[bug] = true;
+                        self.said[bug] = Some(Printed { said: text, no_answer: None, millis: printed.millis });
+                    }
                     None => self.groups.push(vec![bug]),
                 }
             }
@@ -342,15 +408,13 @@ impl Rounds {
     }
 }
 
-/// Runs the trials of the bugs, and gives what each said, in their order.
-fn said_of(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: Vec<File>, alone: bool)
-    -> Result<Vec<Printed>, String> {
-    let mut rounds = Rounds::of(name, files, bugs, alone);
+/// Runs the trials of the bugs that have no answer yet, round by round.
+fn run_rounds(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], rounds: &mut Rounds) -> Result<(), String> {
     let what = if rounds.is_shared() { "runs" } else { "bugs" };
     loop {
         let copies = rounds.copies(bugs);
         if copies.is_empty() {
-            return rounds.said();
+            return Ok(());
         }
         let printed = variants::tried(run, name, step, &copies, what)?;
         rounds.take(bugs, printed);
@@ -381,6 +445,11 @@ impl Judging {
         Ok(Some(Judging { bugs, rounds, question, full }))
     }
 
+    /// Says where each bug's refusal is kept, and with `recall`, takes those that are there.
+    pub fn record(&mut self, folder: &str, trial: &Step, store: &mut Store, recall: bool) {
+        self.rounds.record(folder, trial, store, &self.bugs, recall && !self.full);
+    }
+
     /// The answer that an earlier run of `bugs` kept for the same files.
     pub fn known(&self) -> Option<String> {
         self.question.as_ref().and_then(|question| question.recall())
@@ -398,13 +467,18 @@ impl Judging {
     /// What `bugs` says of them, and whether each is refused: that answer is kept if the files are still those. Nothing
     /// if a run said nothing of the library.
     pub fn answer(self, store: &str) -> Result<Option<(bool, String)>, String> {
+        let is_unchanged = self.question.as_ref().is_some_and(|question| question.is_unchanged(store));
+        if is_unchanged {
+            self.rounds.keep_refusals(&self.bugs)?;
+        }
+        let known = self.rounds.known;
         let said = self.rounds.said()?;
         if said.iter().any(|printed| printed.no_answer.is_some()) {
             return Ok(None);
         }
         let mut answer = Answer::quiet();
-        let all_refused = judged(&self.bugs, &said, self.bugs.len(), self.full, &mut answer);
-        if let Some(question) = self.question.filter(|question| all_refused && question.is_unchanged(store)) {
+        let all_refused = judged(&self.bugs, &said, self.bugs.len(), known, self.full, &mut answer);
+        if let Some(question) = self.question.filter(|_| all_refused && is_unchanged) {
             question.keep(&answer)?;
         }
         Ok(Some((all_refused, answer.text)))
@@ -460,7 +534,20 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
         show(&printed, full);
         return Err(String::from("the unbroken crate doesn't pass, so the bugs say nothing"));
     }
-    let said = match said_of(&mut opened.run, &opened.name, &opened.planned.steps[at], &bugs, files, alone) {
+    let mut rounds = Rounds::of(&opened.name, files, &bugs, alone);
+    let trial_step = &opened.planned.steps[at];
+    // `--full` shows what the compiler says of the lines of today, and `--alone` asks whether sharing told the truth.
+    rounds.record(folder, trial_step, &mut opened.run.store, &bugs, !again && !full && !alone);
+    if let Err(problem) = run_rounds(&mut opened.run, &opened.name, trial_step, &bugs, &mut rounds) {
+        opened.close()?;
+        return Err(problem);
+    }
+    let is_unchanged = question.as_ref().is_some_and(|question| question.is_unchanged(&opened.run.store.store));
+    if is_unchanged {
+        rounds.keep_refusals(&bugs)?;
+    }
+    let known = rounds.known;
+    let said = match rounds.said() {
         Ok(said) => said,
         Err(problem) => {
             opened.close()?;
@@ -472,10 +559,9 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
     if !lost.is_empty() {
         opened.run.store.distrust();
     }
-    let is_unchanged = question.as_ref().is_some_and(|question| question.is_unchanged(&opened.run.store.store));
     opened.close()?;
     let mut answer = Answer::new();
-    let all_refused = judged(&bugs, &said, total, full, &mut answer);
+    let all_refused = judged(&bugs, &said, total, known, full, &mut answer);
     if let Some(question) = &question {
         if all_refused && lost.is_empty() && is_unchanged {
             question.keep(&answer)?;

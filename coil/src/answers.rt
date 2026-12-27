@@ -163,6 +163,40 @@ impl Question {
         Ok(question)
     }
 
+    /// The question of one bug of a library: of what the goals of its function read, and of the bug's text. `rest` has
+    /// each source file of which a part is left out, by its path in the library's folder, as `kept` made it.
+    pub fn of_bug(folder: &str, trial: &Step, store: &mut Store, reading: &mut Reading, rest: &[(String, Vec<u8>)],
+        bug: [&str; 4]) -> Result<Question, String> {
+        let api = Api::open()?;
+        let (project, name) = crate::trial::library_folder(&api, folder)?;
+        let words = String::from("refusal");
+        let mut question = Question { api, words, project, name, is_build: false, is_compiled: false, key: String::new(), own: None };
+        let mut all = question.head(&crate::trial::toolchain_folder(), reading)?;
+        for word in texts(&trial.words) {
+            all.push_str(&format!("word {word}\n"));
+        }
+        let own = format!("crates/{}/", question.name);
+        for input in &trial.inputs {
+            let input = text(input);
+            let left = input.strip_prefix(own.as_str()).and_then(|path| rest.iter().find(|(known, _)| known == path));
+            let digest = match left {
+                Some((_, data)) => hex_digest(&question.api, data)?,
+                None => store.digest(&input)?,
+            };
+            all.push_str(&format!("{input} {digest}\n"));
+        }
+        for part in bug {
+            all.push_str(&format!("bug {}\n", hex_digest(&question.api, part.as_bytes())?));
+        }
+        question.key = hex_digest(&question.api, all.as_bytes())?;
+        Ok(question)
+    }
+
+    /// Keeps a text under the question's key, as `recall` gives it back.
+    pub fn keep_text(&self, text: &str) -> Result<(), String> {
+        store::write(&self.kept(), text.as_bytes())
+    }
+
     /// What every key begins with: `coil`, the toolchain and the words.
     fn head(&self, toolchain: &str, reading: &mut Reading) -> Result<String, String> {
         // A coil.exe that doesn't say what it was built from is known by all of its bytes.

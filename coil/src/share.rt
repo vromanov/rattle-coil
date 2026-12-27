@@ -64,6 +64,16 @@ pub struct Sharing {
     folder: String,
     /// The function of each bug that can share a run.
     pub owners: Vec<Option<usize>>,
+    /// The innermost function around each bug, whether or not it can share a run.
+    pub homes: Vec<Option<Home>>,
+}
+
+/// A function that a bug is inside of.
+pub struct Home {
+    /// Its number among the functions.
+    function: usize,
+    /// The line of its `fn`, from 0, in the bug's file.
+    pub head: usize,
 }
 
 impl Sharing {
@@ -83,7 +93,7 @@ impl Sharing {
                 let is_read = read.iter().any(|read| read == short || *read == body.name);
                 let is_twice = names.contains(&body.name);
                 let can_share = !has_macros && !is_const && !is_read && !is_twice;
-                bodies.push((file.path.clone(), body.braces, names.len(), can_share));
+                bodies.push((file.path.clone(), body.braces, names.len(), can_share, body.head));
                 names.push(body.name);
             }
         }
@@ -91,15 +101,29 @@ impl Sharing {
         let twice: Vec<usize> = (0..names.len())
             .filter(|&at| names.iter().enumerate().any(|(other, name)| other != at && *name == names[at]))
             .collect();
-        let owners = changes.iter().map(|change| {
-            let file = files.iter().find(|file| file.path == change.file)?;
-            let from = file.text.windows(change.old.len().max(1)).position(|window| window == change.old)?;
+        // The functions around a bug, the outermost first.
+        let around = |change: &Change| {
+            let Some(file) = files.iter().find(|file| file.path == change.file) else {
+                return Vec::new();
+            };
+            let Some(from) = file.text.windows(change.old.len().max(1)).position(|window| window == change.old) else {
+                return Vec::new();
+            };
             let (first, last) = lines_at(&file.text, from, from + change.old.len());
-            let mut around = bodies.iter().filter(|(path, braces, _, _)| {
-                path == change.file && braces.is_some_and(|(open, close)| open < first && last < close)
-            });
-            let (_, _, function, can_share) = around.next()?;
-            (around.next().is_none() && *can_share && !twice.contains(function)).then_some(*function)
+            bodies.iter()
+                .filter(|(path, braces, _, _, _)| {
+                    path == change.file && braces.is_some_and(|(open, close)| open < first && last < close)
+                })
+                .map(|&(_, _, function, can_share, head)| (function, can_share, head))
+                .collect::<Vec<_>>()
+        };
+        let owners = changes.iter().map(|change| match around(change)[..] {
+            [(function, true, _)] if !twice.contains(&function) => Some(function),
+            _ => None,
+        }).collect();
+        let homes = changes.iter().map(|change| {
+            let &(function, _, head) = around(change).last()?;
+            (!twice.contains(&function)).then_some(Home { function, head })
         }).collect();
         let prefixes: Vec<Vec<u8>> = names.iter().map(|name| format!("{name}-").into_bytes()).collect();
         let mut proofs = Vec::new();
@@ -123,7 +147,7 @@ impl Sharing {
                 }
             }
         }
-        Sharing { names, proofs, folder, owners }
+        Sharing { names, proofs, folder, owners, homes }
     }
 
     /// The lines of each function of the source as it is in a run, with that run's changes.
@@ -141,6 +165,17 @@ impl Sharing {
             }
         }
         spans
+    }
+
+    /// Whether the output of a run with the bug `bug` has an error in the goals or the proofs of the function that the
+    /// bug is inside of. `sources` are the source files as the run had them.
+    pub fn refuses_at_home(&self, output: &str, sources: &[File], bug: usize) -> bool {
+        let Some(home) = &self.homes[bug] else {
+            return false;
+        };
+        let lines: Vec<Vec<u8>> = output.lines().map(|line| line.as_bytes().to_vec()).collect();
+        let spans = self.spans(sources);
+        !group::lines_of(&lines, &group::blocks(&lines), &spans, home.function).is_empty()
     }
 
     /// What a run with the bugs `members` says of each of them: the lines of the errors of its function, if they refuse

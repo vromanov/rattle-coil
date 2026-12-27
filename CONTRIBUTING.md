@@ -30,6 +30,8 @@ py -I tests/logic.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # new digests of
 py -I tests/place.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # a toolchain at a new place, two first runs at once
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
+py -I tests/kept_bugs.py out/coil.exe EMPTY TOOLCHAIN           # which planted bugs run again after a change
+py -I tests/closed_bodies.py out/coil.exe EMPTY TOOLCHAIN       # no goal reads another function's body
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN       # no file is changed by a second name
 py -I tests/few_files.py out/coil.exe EMPTY TOOLCHAIN           # a state that holds less still answers right
 py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN        # the limit of what is kept
