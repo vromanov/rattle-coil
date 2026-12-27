@@ -2,7 +2,7 @@
 //! same call, at once. `coil` knows nothing of it. Nothing here is promised, and nothing it says proves anything.
 //!
 //! A call is known by its words and by the files below `crates/` of its stage. Its record lies in the folder `replay`
-//! beside this program. A file that a step wrote is given back as a short text made from its path and the digest of what
+//! of the toolchain. A file that a step wrote is given back as a short text made from its path and the digest of what
 //! the real one wrote, so the records are small, and a later call that reads it finds the same record again.
 //!
 //! If the folder `replay` has a file `real`, the program records: it runs the program that this file names, and writes
@@ -241,7 +241,8 @@ fn stand_in() -> Result<i32, String> {
         words = file.lines().map(String::from).collect();
     }
     let me = own_path()?;
-    let records = format!("{}/replay", parent(&me));
+    // Beside `external`, whose files are the toolchain's key: a record that is added must not change that.
+    let records = format!("{}/replay", parent(parent(parent(&me))));
     let real = fs::read_to_string(format!("{records}/real")).ok();
     let (name, made_of) = call_of(&words, real.is_some());
     pause(&records, &words.join(" "));

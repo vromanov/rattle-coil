@@ -37,10 +37,10 @@ def make(program: pathlib.Path, toolchain: pathlib.Path, new: pathlib.Path, is_r
     compiler = pathlib.Path("external/rattle+")
     shutil.copytree(
         toolchain / "external", new / "external", copy_function=os.link,
-        ignore=lambda folder, names: {"rattle.exe", "antt.dll", "replay"} & set(names),
+        ignore=lambda folder, names: {"rattle.exe", "antt.dll"} & set(names),
     )
     shutil.copy(program, new / compiler / "rattle.exe")
-    records = new / compiler / "replay"
+    records = new / "replay"
     records.mkdir()
     if is_recording:
         shutil.copy(toolchain / compiler / "antt.dll", new / compiler / "antt.dll")
@@ -58,7 +58,7 @@ def make(program: pathlib.Path, toolchain: pathlib.Path, new: pathlib.Path, is_r
 
 def keep(new: pathlib.Path) -> None:
     RECORDS.mkdir(exist_ok=True)
-    records = [*(new / "external/rattle+/replay").glob("*.call"), *(new / "external/rattle+/replay").glob("*.keep")]
+    records = [*(new / "replay").glob("*.call"), *(new / "replay").glob("*.keep")]
     # A record is for every computer: one that names a drive is told and not kept.
     drive = re.compile(rb"(?<![A-Za-z])[A-Za-z]:[\\/]")
     named = [record.name for record in records if drive.search(record.read_bytes())]
