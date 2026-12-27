@@ -314,11 +314,62 @@ impl Store {
     }
 
     /// Deletes the stages of the copies that `bugs`, `needless`, `find` and `lazy` tried: no later run takes them, and
-    /// each library would keep its own.
+    /// each library would keep its own. So do the files that this run copied for its programs.
     pub fn drop_copies(&self) -> Result<(), String> {
         for entry in list(&self.api, &self.stages)? {
             if entry.name.starts_with("bug") {
                 self.remove(&format!("{}/{}", self.stages, entry.name))?;
+            }
+        }
+        self.drop_inputs()
+    }
+
+    /// What a run copies for its programs, every later run copies anew: deleting it as the run ends writes nothing more,
+    /// and no file lies there twice between runs. A trial's cache stays, and so do the second names of the logic, which
+    /// take no room and would take long to make again.
+    fn drop_inputs(&self) -> Result<(), String> {
+        for stage in list(&self.api, &self.build_stages)? {
+            for part in ["crates", "tmp"] {
+                self.remove(&format!("{}/{}/{part}", self.build_stages, stage.name))?;
+            }
+        }
+        self.remove(&format!("{}/trial/tmp", self.stages))?;
+        let crates = format!("{}/trial/crates", self.stages);
+        for library in list(&self.api, &crates)? {
+            let folder = format!("{crates}/{}", library.name);
+            for entry in list(&self.api, &folder)? {
+                if entry.attributes & IS_FOLDER == 0 || !entry.name.ends_with(".cache") {
+                    self.remove(&format!("{folder}/{}", entry.name))?;
+                }
+            }
+        }
+        // The copies of the library that `needless`, `find` and `lazy` made. What they found stays: it is read later.
+        let tools = format!("{}/tool", self.store.strip_suffix("/store").unwrap_or(&self.store));
+        for tool in list(&self.api, &tools)? {
+            for entry in list(&self.api, &format!("{tools}/{}", tool.name))? {
+                if entry.attributes & IS_FOLDER != 0 && entry.name != "notes" {
+                    self.remove(&format!("{tools}/{}/{}", tool.name, entry.name))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `copy` with a second name of each file in place of its bytes, so that what is kept twice takes room once. No
+    /// kept file is written in place: each is replaced whole, by a rename, or deleted, and its other name keeps what it
+    /// had. No second name is made as `.new`: `write` would write through one that a killed run left.
+    pub fn name_again(&self, from: &str, to: &str) -> Result<(), String> {
+        folder_for(to)?;
+        self.remove(to)?;
+        let mut waiting = vec![(String::from(from), String::from(to))];
+        while let Some((from, to)) = waiting.pop() {
+            if self.is_folder(&from) {
+                fs::create_dir_all(&to).map_err(|error| format!("{to} can't be made: {error}"))?;
+                for entry in list(&self.api, &from)? {
+                    waiting.push((format!("{from}/{}", entry.name), format!("{to}/{}", entry.name)));
+                }
+            } else {
+                hard_link(&self.api, &to, &from)?;
             }
         }
         Ok(())

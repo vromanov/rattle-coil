@@ -371,13 +371,15 @@ impl Run {
         Ok(format!("{}/earlier/{}/{}", self.state, first.replace('/', "_"), &digest[..16]))
     }
 
-    /// Keeps a copy of the files under their record, and drops the oldest of the step's beyond `REMEMBERED`. The record
-    /// is written last: a folder without it has nothing.
-    fn remember(&self, folder: &str, text: &[u8], files: &[String]) -> Result<(), String> {
+    /// Keeps the files under the record at `record`, each as a second name, and drops the oldest of the step's beyond
+    /// `REMEMBERED`. The record goes first and is named last: a folder without it has nothing.
+    fn remember(&self, folder: &str, record: &str, files: &[String]) -> Result<(), String> {
+        let text = format!("{folder}/text");
+        self.store.remove(&text)?;
         for (number, file) in files.iter().enumerate() {
-            self.store.copy(file, &format!("{folder}/{number}"))?;
+            self.store.name_again(file, &format!("{folder}/{number}"))?;
         }
-        store::write(&format!("{folder}/text"), text)?;
+        self.store.name_again(record, &text)?;
         let step = parent(folder);
         let mut all: Vec<(u64, String)> = list(&self.store.api, step)?.into_iter().map(|entry| {
             let written = stat(&self.store.api, &format!("{step}/{}/text", entry.name)).map_or(0, |(_, _, written)| written);
@@ -463,7 +465,7 @@ impl Run {
         if is_own && self.store.exists(&its_record) {
             for (number, output) in wanted.iter().enumerate() {
                 self.store.forget(output);
-                self.store.copy(&format!("{earlier}/{number}"), &self.store.home(output))?;
+                self.store.name_again(&format!("{earlier}/{number}"), &self.store.home(output))?;
             }
             let now = self.record(step, name, inputs, wanted)?;
             if !keep::has_to_run(&store::read(&its_record)?, &now) {
@@ -493,7 +495,7 @@ impl Run {
         store::write(kept, &now)?;
         if is_own {
             let homes: Vec<String> = wanted.iter().map(|output| self.store.home(output)).collect();
-            self.remember(&earlier, &now, &homes)?;
+            self.remember(&earlier, &kept, &homes)?;
         }
         Ok(Ok(()))
     }
@@ -526,7 +528,7 @@ impl Run {
         let earlier = self.earlier(cache, &now)?;
         let its_record = format!("{earlier}/text");
         if is_answered && self.store.exists(&its_record) && !keep::has_to_run(&store::read(&its_record)?, &now) {
-            self.store.copy(&format!("{earlier}/0"), &said_before)?;
+            self.store.name_again(&format!("{earlier}/0"), &said_before)?;
             store::write(&kept, &now)?;
             return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
         }
@@ -549,7 +551,7 @@ impl Run {
         if code == 0 && !has_theorem {
             store::write(&said_before, said.as_bytes())?;
             store::write(&kept, &now)?;
-            self.remember(&earlier, &now, &[said_before.clone()])?;
+            self.remember(&earlier, &kept, &[said_before.clone()])?;
         }
         Ok((code, said))
     }

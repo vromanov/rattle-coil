@@ -39,6 +39,8 @@ of opening thousands of them. A build reads the files themselves.
 - A state belongs to one project folder, so two copies of a repository have their own.
 - Of each step of a library, the outputs of its last 4 texts are kept. Going back to one of them, as `git switch`
   does, runs no step.
+- What is kept twice is one file with two names, so an earlier text's outputs take room only where they differ. No kept
+  file is written in place. A byte that changes on the disk changes under both names: the step then runs again.
 - A new compiler or prover empties the state.
 
 The states and the shared parts take at most 40 GB of the disk together, counted in the clusters that it gave each file
@@ -66,6 +68,7 @@ A file in a stage is a second name of the file that is kept, and the logic has s
 keeps nothing in its stage, so all libraries of a project take the same two: one for the compiler's steps, which take
 no logic, and one for the prover's. So the logic is linked once, and between two steps only the files that differ are
 changed. Each library has its own stage for its trial and for each copy that `bugs` tries: they keep AnTT's cache there.
+As a run ends, what it copied for its programs goes, since a later run copies it anew anyway.
 
 The logic can't stand in one shared folder that a stage only points to. A stage holds the logic and the outputs of the
 check of it together, under paths below the stage, and the prover doesn't follow a junction of Windows: the port takes

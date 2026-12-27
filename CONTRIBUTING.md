@@ -31,6 +31,7 @@ py -I tests/place.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # a toolchain at
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN       # no file is changed by a second name
+py -I tests/few_files.py out/coil.exe EMPTY TOOLCHAIN           # a state that holds less still answers right
 py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN        # the limit of what is kept
 sh tests/kept_searches.sh out/coil.exe EMPTY                    # when lazy, needless and find give a kept answer
 sh tests/needless_lemmas.sh out/coil.exe EMPTY                  # which lemmas of a rule set can go
