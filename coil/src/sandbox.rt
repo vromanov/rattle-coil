@@ -474,9 +474,9 @@ fn icacls(api: &Api, changes: &[(String, [String; 2])], log: &str) -> Result<(),
     for (folder, said, started) in running {
         let problem = match end(api, started, limit(STEP_LIMIT), None) {
             Ok((0, _)) => continue,
-            Ok(_) => {
+            Ok((code, _)) => {
                 let said = fs::read_to_string(&said).unwrap_or_default();
-                format!("the rights on {folder} can't be changed: {}", said.trim())
+                format!("the rights on {folder} can't be changed: icacls ended with {} {}", crate::program::status_of(code), said.trim())
             }
             Err(problem) => problem,
         };

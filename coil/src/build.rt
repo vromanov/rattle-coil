@@ -228,7 +228,8 @@ pub fn prepare(full: bool) -> Result<bool, String> {
         chosen::switch(&api, &toolchain)?;
         return Ok(true);
     }
-    let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
+    // Side by side: the standard library's theorems don't wait for those below them.
+    let (mut opened, done) = crate::ahead::every_step(opened);
     let proved = match done {
         Ok((true, _)) => Ok(true),
         Ok((false, said)) => {

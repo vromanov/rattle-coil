@@ -189,6 +189,8 @@ struct Project {
     bugged: Vec<Bugged>,
     /// The numbers of the copies that run: each names a stage and a log.
     workers: BTreeSet<usize>,
+    /// The first step that failed, with how its program ended and what it said.
+    failed: Option<(String, u32, String)>,
 }
 
 /// A program that runs, and what to do when it ends.
@@ -286,7 +288,7 @@ fn open_project(wanted: &Wanted, full: bool, again: bool, once: &mut Once) -> Re
     let count = opened.planned.steps.len();
     let mut project = Project {
         opened, state: vec![State::Waiting; count], is_wanted: vec![false; count], needed: Vec::new(),
-        logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(),
+        logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(), failed: None,
     };
     std::mem::swap(once, &mut project.opened.run.store.once);
     let hashed = hash_shared(&mut project, again);
@@ -421,21 +423,8 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
     };
     let done = side_by_side(&api, &mut pool, &mut projects, &labels, full, again, answers);
     let since = Instant::now();
-    // What still runs after a failure ends with its job.
-    for job in [pool.steps_job, pool.copies_job] {
-        if job != 0 {
-            close(&api, job);
-        }
-    }
-    // Ended with its job, each program that still ran is taken in: its log's handle is this process's, and the commands
-    // that follow write that log.
-    for one in std::mem::take(&mut pool.proving) {
-        if let Some(sandbox) = &projects[one.project].opened.run.sandbox {
-            let _ = sandbox.finish(one.running);
-        }
-    }
     // After a failure places are still held, and the commands that follow need them.
-    pool.slots.free_all();
+    stop(&api, &mut pool, &mut projects);
     let noted = pool.needs.save();
     let dropped = drop_copies(&mut projects);
     for project in projects {
@@ -868,16 +857,141 @@ fn start_copies(api: &Api, pool: &mut Pool, projects: &mut [Project]) -> Result<
     }
 }
 
-/// Takes over what a program that ended wrote and printed.
-fn ended(
-    pool: &mut Pool, projects: &mut [Project], one: Proving, full: bool, again: bool,
-    answers: &mut Answers,
+/// Takes over what a step's program wrote and printed, which has ended.
+fn step_ended(
+    project: &mut Project, at: usize, open: Unmade, stage: String, log: String, kept: Option<String>, code: u32,
+    how: String,
 ) -> Result<(), String> {
-    let Proving { running, slot, project: number, program, key, need, mut peak, since } = one;
-    let project = &mut projects[number];
+    let step = &project.opened.planned.steps[at];
+    let name = named(step, &project.opened.names);
+    let mut said = said_in(&log)?;
+    // A program that ended at a stored proof leaves its step to `build`, which runs it again without them.
+    if let Some(kept) = kept {
+        found::take(&stage, &kept)?;
+        found::say(&mut said, &name);
+    }
+    let run = &mut project.opened.run;
+    run.clock.say(&format!("  {name}: proved {how} on a processor"));
+    // Its outputs lie in the stage that it ran in.
+    run.store.stage = stage;
+    project.state[at] = match run.made(step, &name, open, code, said)? {
+        Ok(()) => State::Made,
+        Err((code, said)) => {
+            project.failed.get_or_insert((name, code, said));
+            State::Left
+        }
+    };
+    Ok(())
+}
+
+/// Makes each step of one project side by side, what all projects share too, each as soon as what it reads is there:
+/// `prepare`'s steps. The answer is that of `trial::steps`: whether all were made, and if not, what the first that
+/// failed said.
+pub fn every_step(opened: Opened) -> (Opened, Result<(bool, String), String>) {
+    let count = opened.planned.steps.len();
+    let mut project = Project {
+        opened, state: vec![State::Waiting; count], is_wanted: vec![true; count], needed: Vec::new(),
+        logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(), failed: None,
+    };
+    let done = all_made(&mut project);
+    (project.opened, done)
+}
+
+fn all_made(project: &mut Project) -> Result<(bool, String), String> {
+    let api = Api::open()?;
+    // What all projects share is proved by one run at a time.
+    project.opened.run.lock_shared()?;
+    // The logic's digests come first: the plan names them as no step's output.
+    let Opened { run, tools, planned, .. } = &mut project.opened;
+    for (at, step) in planned.steps.iter().enumerate() {
+        if matches!(step.kind, Kind::Hashes) {
+            let outputs = texts(&step.outputs);
+            let Some(to) = outputs.first() else {
+                return Err(String::from("the step of the logic's digests has no output"));
+            };
+            project.logic_changed |= run.write_hashes(tools, to)?;
+            project.state[at] = State::Made;
+        }
+    }
+    let steps = &project.opened.planned.steps;
+    let outputs = outputs_of(steps);
+    project.needed = steps.iter().enumerate().map(|(at, step)| writers(steps, &outputs, step, at)).collect();
+    let mut pool = Pool {
+        slots: Slots::new(api), places: slots::places(&api)?, steps_job: 0, copies_job: 0, proving: Vec::new(),
+        is_full: false, busy: 0.0, most: 0, steps: 0, trials: 0, copies: 0,
+        needs: Needs::read(format!("{}/all/memory", trial::home())), short: 0, tight: None, started: Instant::now(),
+        once: Once::new(),
+    };
+    let walked = steps_side_by_side(&api, &mut pool, project);
+    stop(&api, &mut pool, std::slice::from_mut(project));
+    let noted = pool.needs.save();
+    walked.and(noted)?;
+    let Some((name, code, said)) = project.failed.take() else {
+        return match project.state.iter().all(|state| *state == State::Made) {
+            true => Ok((true, String::new())),
+            false => Err(String::from("some steps never started")),
+        };
+    };
+    // Without a message the program was ended, by the cap on memory above all.
+    let silent = || said.trim().is_empty().then(|| format!("it ended with code {code:#x} and no message"));
+    match trial::no_answer(&said, code).or_else(silent) {
+        Some(why) => Err(project.opened.run.without_answer(&name, &why)),
+        None => Ok((false, said)),
+    }
+}
+
+fn steps_side_by_side(api: &Api, pool: &mut Pool, project: &mut Project) -> Result<(), String> {
+    loop {
+        pool.is_full = false;
+        start_steps(api, pool, project, 0)?;
+        if pool.proving.is_empty() {
+            if !pool.is_full {
+                return Ok(());
+            }
+            // Others hold all places: the first that is free starts the next program.
+            let slot = pool.slots.wait()?;
+            pool.slots.free(slot);
+            continue;
+        }
+        let Some(sandbox) = &project.opened.run.sandbox else {
+            return Err(String::from("there is no sandbox"));
+        };
+        let waited: Vec<&Running> = pool.proving.iter().map(|one| &one.running).collect();
+        let at = sandbox.wait_any(&waited)?;
+        let Proving { running, slot, program, key, need, peak, since, .. } = pool.proving.remove(at);
+        let (code, busy) = taken(pool, project, running, &key, need, peak, since)?;
+        pool.slots.free(slot);
+        let Program::Step { at, open, stage, log, kept } = program else {
+            return Err(String::from("a program of no step runs among the steps"));
+        };
+        step_ended(project, at, open, stage, log, kept, code, format!("{busy:.2} s"))?;
+    }
+}
+
+/// What still runs after a failure ends with its job, and the places are given back.
+fn stop(api: &Api, pool: &mut Pool, projects: &mut [Project]) {
+    for job in [pool.steps_job, pool.copies_job] {
+        if job != 0 {
+            close(api, job);
+        }
+    }
+    // Ended with its job, each program that still ran is taken in: its log's handle is this process's, and the commands
+    // that follow write that log.
+    for one in std::mem::take(&mut pool.proving) {
+        if let Some(sandbox) = &projects[one.project].opened.run.sandbox {
+            let _ = sandbox.finish(one.running);
+        }
+    }
+    pool.slots.free_all();
+}
+
+/// Ends a program that has ended: notes what it needed, says when it ran, and gives how it ended and its seconds.
+fn taken(
+    pool: &mut Pool, project: &mut Project, running: Running, key: &str, need: Memory, mut peak: Memory, since: Instant,
+) -> Result<(u32, f64), String> {
     let (_, last) = slots::memory_of(&project.opened.api, running.process());
     peak = Memory { resident: last.resident.max(peak.resident), committed: last.committed.max(peak.committed) };
-    pool.needs.note(&key, peak);
+    pool.needs.note(key, peak);
     let ended = pool.started.elapsed().as_secs_f64();
     project.opened.run.clock.say(&format!(
         "  ran {key}: from {:.1} to {ended:.1} s of the pool, {} MB resident and {} MB committed at most, {} MB taken \
@@ -888,25 +1002,21 @@ fn ended(
         return Err(String::from("there is no sandbox"));
     };
     let (code, busy) = sandbox.finish(running)?;
+    Ok((code, busy))
+}
+
+/// Takes over what a program that ended wrote and printed.
+fn ended(
+    pool: &mut Pool, projects: &mut [Project], one: Proving, full: bool, again: bool,
+    answers: &mut Answers,
+) -> Result<(), String> {
+    let Proving { running, slot, project: number, program, key, need, peak, since } = one;
+    let project = &mut projects[number];
+    let (code, busy) = taken(pool, project, running, &key, need, peak, since)?;
     pool.busy += busy;
     match program {
         Program::Step { at, open, stage, log, kept } => {
-            let step = &project.opened.planned.steps[at];
-            let name = named(step, &project.opened.names);
-            let mut said = said_in(&log)?;
-            // A program that ended at a stored proof leaves its step to `build`, which runs it again without them.
-            if let Some(kept) = kept {
-                found::take(&stage, &kept)?;
-                found::say(&mut said, &name);
-            }
-            let run = &mut project.opened.run;
-            run.clock.say(&format!("  {name}: proved beside {} others, {busy:.2} s on a processor", pool.proving.len()));
-            // Its outputs lie in the stage that it ran in.
-            run.store.stage = stage;
-            project.state[at] = match run.made(step, &name, open, code, said)? {
-                Ok(()) => State::Made,
-                Err(_) => State::Left,
-            };
+            step_ended(project, at, open, stage, log, kept, code, format!("beside {} others, {busy:.2} s", pool.proving.len()))?;
         }
         Program::Trial { library: at, open, call, tries, mut kept } => {
             let mut said = said_in(&call.log)?;
