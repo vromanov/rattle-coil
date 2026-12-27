@@ -1,4 +1,5 @@
 code 0
+names external/rattle+/library/global/src/lib.rt
 out external/rattle+/library/global/global.rtc 982422f4b37fd3b8
 out external/rattle+/library/global/global.rti 699da732f3e5e0fe
 log

@@ -1,4 +1,37 @@
 code 0
+names Allows.antt=external/rattle+/library/os/specs/Allows.antt
+names Guarded.antt=external/rattle+/library/os/specs/Guarded.antt
+names Lemmas.antt=external/rattle+/library/os/specs/Lemmas.antt
+names Lemmas/Local.antt=external/rattle+/library/os/specs/Lemmas/Local.antt
+names Lemmas/Lock.antt=external/rattle+/library/os/specs/Lemmas/Lock.antt
+names Lemmas/Lock/Basics.antt=external/rattle+/library/os/specs/Lemmas/Lock/Basics.antt
+names Lemmas/Lock/QueueStart.antt=external/rattle+/library/os/specs/Lemmas/Lock/QueueStart.antt
+names Lemmas/Lock/Sharing.antt=external/rattle+/library/os/specs/Lemmas/Lock/Sharing.antt
+names Lemmas/Lock/TailStart.antt=external/rattle+/library/os/specs/Lemmas/Lock/TailStart.antt
+names Lemmas/Lock/WordStart.antt=external/rattle+/library/os/specs/Lemmas/Lock/WordStart.antt
+names Lemmas/Semaphore.antt=external/rattle+/library/os/specs/Lemmas/Semaphore.antt
+names Lemmas/Threadless.antt=external/rattle+/library/os/specs/Lemmas/Threadless.antt
+names Lending.antt=external/rattle+/library/os/specs/Lending.antt
+names Lib.antt=external/rattle+/library/os/specs/Lib.antt
+names Local.antt=external/rattle+/library/os/specs/Local.antt
+names Lock.antt=external/rattle+/library/os/specs/Lock.antt
+names Lock/Promising.antt=external/rattle+/library/os/specs/Lock/Promising.antt
+names Lock/Queue.antt=external/rattle+/library/os/specs/Lock/Queue.antt
+names Lock/QueueAtRest.antt=external/rattle+/library/os/specs/Lock/QueueAtRest.antt
+names Lock/Rows.antt=external/rattle+/library/os/specs/Lock/Rows.antt
+names Lock/Signal.antt=external/rattle+/library/os/specs/Lock/Signal.antt
+names Lock/Statuses.antt=external/rattle+/library/os/specs/Lock/Statuses.antt
+names Lock/Tail.antt=external/rattle+/library/os/specs/Lock/Tail.antt
+names Lock/Whole.antt=external/rattle+/library/os/specs/Lock/Whole.antt
+names Lock/Word.antt=external/rattle+/library/os/specs/Lock/Word.antt
+names Lock/WordAtRest.antt=external/rattle+/library/os/specs/Lock/WordAtRest.antt
+names Locking.antt=external/rattle+/library/os/specs/Locking.antt
+names Semaphore.antt=external/rattle+/library/os/specs/Semaphore.antt
+names Semaphore/Count.antt=external/rattle+/library/os/specs/Semaphore/Count.antt
+names Semaphore/Numbers.antt=external/rattle+/library/os/specs/Semaphore/Numbers.antt
+names Semaphore/Rows.antt=external/rattle+/library/os/specs/Semaphore/Rows.antt
+names Semaphore/Whole.antt=external/rattle+/library/os/specs/Semaphore/Whole.antt
+names external/rattle+/library/os/src/lib.rt
 out external/rattle+/library/os/os.contracts f316cb7aa8099507
 out external/rattle+/library/os/os.contracts.below c926b3377f0cb235
 out external/rattle+/library/os/os.contracts.layouts 85733c94e573a9b2

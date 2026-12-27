@@ -1,4 +1,6 @@
 code 0
+names Lib.antt=external/rattle+/library/global/proofs/Lib.antt
+names external/rattle+/library/global/src/lib.rt
 out external/rattle+/library/global/global.theorem e0d78478873c7735
 cache external/rattle+/library/global/global.theorem.cache
 log

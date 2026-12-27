@@ -59,12 +59,51 @@ fn placeholder(path: &str, real: &str) -> String {
     format!("stand-in {path} {real}\n")
 }
 
+/// Whether the word names a source file of one of the toolchain's libraries, alone or as `name=path`.
+fn is_library_file(word: &str) -> bool {
+    word.contains("external/") && (word.ends_with(".rt") || word.ends_with(".antt"))
+}
+
+/// The library files that a call names, in order, each as often as it is named.
+fn library_files(words: &[String]) -> Vec<String> {
+    let mut found: Vec<String> = words.iter().filter(|word| is_library_file(word)).cloned().collect();
+    found.sort();
+    found
+}
+
+/// What is wrong with the library files that this call names: they have to be those of the recorded call that the test
+/// toolchain has, each as often. The name of a call leaves them out, so this is what still looks at them.
+fn wrong_files(toolchain: &str, recorded: &[String], words: &[String]) -> Option<String> {
+    let there = |word: &&String| {
+        let path = word.rsplit_once('=').map_or(word.as_str(), |(_, path)| path);
+        std::path::Path::new(&format!("{toolchain}/{path}")).exists()
+    };
+    let wanted: Vec<String> = recorded.iter().filter(there).cloned().collect();
+    let named = library_files(words);
+    if wanted == named {
+        return None;
+    }
+    let count = |list: &[String], word: &String| list.iter().filter(|one| *one == word).count();
+    let mut told = String::new();
+    for word in &wanted {
+        if count(&named, word) < count(&wanted, word) {
+            told.push_str(&format!("\nnot named: {word}"));
+        }
+    }
+    for word in &named {
+        if count(&named, word) > count(&wanted, word) {
+            told.push_str(&format!("\nnamed, and the recorded call doesn't: {word}"));
+        }
+    }
+    Some(told)
+}
+
 /// The words of a call that its name is made of. Which source files a library of the toolchain has is none of them: the
-/// stand-in reads none, and a test toolchain has few of them.
+/// stand-in reads none, and a test toolchain has few of them. `wrong_files` looks at them.
 fn key_words(words: &[String]) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
     for word in words {
-        if word.contains("external/") && (word.ends_with(".rt") || word.ends_with(".antt")) {
+        if is_library_file(word) {
             let is_flag = kept.last().is_some_and(|flag| flag == "--antt" || flag == "--spec" || flag == "--untracked");
             if is_flag {
                 kept.pop();
@@ -124,6 +163,11 @@ fn replay(records: &str, call: &str, made_of: &str, words: &[String]) -> Result<
     };
     let (head, log) = record.split_once("\nlog\n").ok_or_else(|| format!("the record {call} has no log"))?;
     let mut code = 3;
+    let recorded: Vec<String> = head.lines().filter_map(|line| line.strip_prefix("names ")).map(String::from).collect();
+    if let Some(wrong) = wrong_files(parent(records), &recorded, words) {
+        println!("error: the stand-in: this call ({call}) names other library files than the recorded one{wrong}");
+        return Ok(3);
+    }
     for line in head.lines() {
         let fields: Vec<&str> = line.split(' ').collect();
         match fields.as_slice() {
@@ -140,6 +184,7 @@ fn replay(records: &str, call: &str, made_of: &str, words: &[String]) -> Result<
                     put(&marker, b"stand-in\n")?;
                 }
             }
+            ["names", _] => {}
             _ => return Err(format!("the record {call} has the line `{line}`")),
         }
     }
@@ -227,6 +272,9 @@ fn record(records: &str, real: &str, call_name: &str, words: &[String]) -> Resul
         walk(root, &mut after, &mut caches);
     }
     let mut record = format!("code {code}\n");
+    for word in library_files(&all_words(words)?) {
+        record.push_str(&format!("names {word}\n"));
+    }
     for path in after.difference(&before) {
         let text = fs::read(path).map_err(|error| format!("{path}: {error}"))?;
         if path.ends_with(".verdict.axioms") {
@@ -250,14 +298,18 @@ fn record(records: &str, real: &str, call_name: &str, words: &[String]) -> Resul
     Ok(code)
 }
 
+/// The words of a call. A line too long for Windows comes in a file.
+fn all_words(words: &[String]) -> Result<Vec<String>, String> {
+    if words != [String::from("@tmp/words")] {
+        return Ok(words.to_vec());
+    }
+    let file = fs::read_to_string("tmp/words").map_err(|error| format!("tmp/words: {error}"))?;
+    Ok(file.lines().map(String::from).collect())
+}
+
 fn stand_in() -> Result<i32, String> {
     let given: Vec<String> = std::env::args().skip(1).collect();
-    let mut words = given.clone();
-    // A line too long for Windows comes in a file.
-    if words == [String::from("@tmp/words")] {
-        let file = fs::read_to_string("tmp/words").map_err(|error| format!("tmp/words: {error}"))?;
-        words = file.lines().map(String::from).collect();
-    }
+    let words = all_words(&given)?;
     let me = own_path()?;
     // Beside `external`, whose files are the toolchain's key: a record that is added must not change that.
     let records = format!("{}/replay", parent(parent(parent(&me))));

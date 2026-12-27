@@ -1,3 +1,8 @@
 code 0
+names Allows.antt=external/rattle+/library/global/specs/Allows.antt
+names Held.antt=external/rattle+/library/global/specs/Held.antt
+names Lib.antt=external/rattle+/library/global/proofs/Lib.antt
+names Lib.antt=external/rattle+/library/global/specs/Lib.antt
+names external/rattle+/library/global/src/lib.rt
 out external/rattle+/library/global/global.tests.theorem cbf29ce484222325
 log

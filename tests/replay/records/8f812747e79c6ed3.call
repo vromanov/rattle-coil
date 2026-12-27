@@ -1,4 +1,5 @@
 code 0
+names external/rattle+/library/heap/src/lib.rt
 out external/rattle+/library/heap/heap.rtc 43b8f40771dfac0f
 out external/rattle+/library/heap/heap.rti 3e2f2de81d4dc0fe
 log

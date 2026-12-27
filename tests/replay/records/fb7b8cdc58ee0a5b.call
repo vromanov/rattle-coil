@@ -1,4 +1,5 @@
 code 0
+names external/rattle+/library/core/src/lib.rt
 out external/rattle+/library/core/core.rtc 3171e53beb1b4d3a
 out external/rattle+/library/core/core.rti 64ac80a7ab7121ae
 log

@@ -1,4 +1,33 @@
 code 0
+names Alloc.antt=external/rattle+/library/heap/specs/Alloc.antt
+names Allows.antt=external/rattle+/library/heap/specs/Allows.antt
+names Basics.antt=external/rattle+/library/heap/specs/Basics.antt
+names Blocks.antt=external/rattle+/library/heap/specs/Blocks.antt
+names Counter.antt=external/rattle+/library/heap/specs/Counter.antt
+names Free.antt=external/rattle+/library/heap/specs/Free.antt
+names Growing.antt=external/rattle+/library/heap/specs/Growing.antt
+names Kept.antt=external/rattle+/library/heap/specs/Kept.antt
+names Label.antt=external/rattle+/library/heap/specs/Label.antt
+names Layout.antt=external/rattle+/library/heap/specs/Layout.antt
+names Leases.antt=external/rattle+/library/heap/specs/Leases.antt
+names Lent.antt=external/rattle+/library/heap/specs/Lent.antt
+names Lib.antt=external/rattle+/library/heap/specs/Lib.antt
+names Link.antt=external/rattle+/library/heap/specs/Link.antt
+names Log.antt=external/rattle+/library/heap/specs/Log.antt
+names Mapping.antt=external/rattle+/library/heap/specs/Mapping.antt
+names Pages.antt=external/rattle+/library/heap/specs/Pages.antt
+names Queue.antt=external/rattle+/library/heap/specs/Queue.antt
+names Recent.antt=external/rattle+/library/heap/specs/Recent.antt
+names Remote.antt=external/rattle+/library/heap/specs/Remote.antt
+names Segments.antt=external/rattle+/library/heap/specs/Segments.antt
+names Sizes.antt=external/rattle+/library/heap/specs/Sizes.antt
+names Slots.antt=external/rattle+/library/heap/specs/Slots.antt
+names Stack.antt=external/rattle+/library/heap/specs/Stack.antt
+names State.antt=external/rattle+/library/heap/specs/State.antt
+names Threadless.antt=external/rattle+/library/heap/specs/Threadless.antt
+names Vacant.antt=external/rattle+/library/heap/specs/Vacant.antt
+names Word.antt=external/rattle+/library/heap/specs/Word.antt
+names external/rattle+/library/heap/src/lib.rt
 out external/rattle+/library/heap/heap.contracts 1a6f5a8f646d3eb7
 out external/rattle+/library/heap/heap.contracts.below c926b3377f0cb235
 out external/rattle+/library/heap/heap.contracts.layouts 8026175c917fa196

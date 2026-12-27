@@ -1,4 +1,42 @@
 code 0
+names ../proofs/Impls.antt=external/rattle+/library/alloc/proofs/Impls.antt
+names ../proofs/Impls/Hashes.antt=external/rattle+/library/alloc/proofs/Impls/Hashes.antt
+names ../proofs/Impls/Orders.antt=external/rattle+/library/alloc/proofs/Impls/Orders.antt
+names ../proofs/Impls/Owners.antt=external/rattle+/library/alloc/proofs/Impls/Owners.antt
+names Allows.antt=external/rattle+/library/alloc/specs/Allows.antt
+names Boxed.antt=external/rattle+/library/alloc/specs/Boxed.antt
+names Extracting.antt=external/rattle+/library/alloc/specs/Extracting.antt
+names Heap.antt=external/rattle+/library/alloc/specs/Heap.antt
+names Impls.antt=external/rattle+/library/alloc/specs/Impls.antt
+names Impls/Owners.antt=external/rattle+/library/alloc/specs/Impls/Owners.antt
+names Layouts.antt=external/rattle+/library/alloc/specs/Layouts.antt
+names Lemmas.antt=external/rattle+/library/alloc/specs/Lemmas.antt
+names Lemmas/Allocators.antt=external/rattle+/library/alloc/specs/Lemmas/Allocators.antt
+names Lemmas/Blocks.antt=external/rattle+/library/alloc/specs/Lemmas/Blocks.antt
+names Lemmas/Boxed.antt=external/rattle+/library/alloc/specs/Lemmas/Boxed.antt
+names Lemmas/Buffers.antt=external/rattle+/library/alloc/specs/Lemmas/Buffers.antt
+names Lemmas/Clearing.antt=external/rattle+/library/alloc/specs/Lemmas/Clearing.antt
+names Lemmas/Collecting.antt=external/rattle+/library/alloc/specs/Lemmas/Collecting.antt
+names Lemmas/Draining.antt=external/rattle+/library/alloc/specs/Lemmas/Draining.antt
+names Lemmas/EmptyVec.antt=external/rattle+/library/alloc/specs/Lemmas/EmptyVec.antt
+names Lemmas/Global.antt=external/rattle+/library/alloc/specs/Lemmas/Global.antt
+names Lemmas/Lists.antt=external/rattle+/library/alloc/specs/Lemmas/Lists.antt
+names Lemmas/Objects.antt=external/rattle+/library/alloc/specs/Lemmas/Objects.antt
+names Lemmas/Rules.antt=external/rattle+/library/alloc/specs/Lemmas/Rules.antt
+names Lemmas/ScalarDrops.antt=external/rattle+/library/alloc/specs/Lemmas/ScalarDrops.antt
+names Lemmas/Threadless.antt=external/rattle+/library/alloc/specs/Lemmas/Threadless.antt
+names Lemmas/Vectors.antt=external/rattle+/library/alloc/specs/Lemmas/Vectors.antt
+names Lib.antt=external/rattle+/library/alloc/specs/Lib.antt
+names Lists.antt=external/rattle+/library/alloc/specs/Lists.antt
+names Object.antt=external/rattle+/library/alloc/specs/Object.antt
+names Pin.antt=external/rattle+/library/alloc/specs/Pin.antt
+names Resizing.antt=external/rattle+/library/alloc/specs/Resizing.antt
+names Retaining.antt=external/rattle+/library/alloc/specs/Retaining.antt
+names Runs.antt=external/rattle+/library/alloc/specs/Runs.antt
+names Slots.antt=external/rattle+/library/alloc/specs/Slots.antt
+names Texts.antt=external/rattle+/library/alloc/specs/Texts.antt
+names Vec.antt=external/rattle+/library/alloc/specs/Vec.antt
+names external/rattle+/library/alloc/src/lib.rt
 out external/rattle+/library/alloc/alloc.contracts c7cbaadcc5ae13ce
 out external/rattle+/library/alloc/alloc.contracts.below c926b3377f0cb235
 out external/rattle+/library/alloc/alloc.contracts.layouts c31168c439971117

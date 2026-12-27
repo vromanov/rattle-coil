@@ -31,6 +31,16 @@ WORDS: dict[str, list[str]] = {
 }
 
 
+def stand_in_said(own: pathlib.Path) -> str:
+    """What the stand-in refused, as lines that are shown first. `coil` says only that the step gave no answer."""
+    for log in own.rglob("*.log"):
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        for at, line in enumerate(lines):
+            if line.startswith("error: the stand-in"):
+                return "".join(f"FAIL {one}\n" for one in lines[at:at + 3])
+    return ""
+
+
 def run(name: str, coil: str, program: str, given: str, scratch: pathlib.Path) -> tuple[str, bool, float, str]:
     started = time.monotonic()
     own = scratch / name
@@ -50,6 +60,7 @@ def run(name: str, coil: str, program: str, given: str, scratch: pathlib.Path) -
         discard(own)
     else:
         (own / "said.txt").write_text(said, encoding="utf-8")
+        said = stand_in_said(own) + said
     return name, holds, time.monotonic() - started, said
 
 

@@ -9,7 +9,7 @@ TOOLCHAIN gives the logic and the libraries, by second names, and with `--record
 yet, on the drive of TOOLCHAIN. Its shared part starts empty, so a recording proves the standard library once.
 
 Without `--record` NEW is small: the stand-in reads nothing of the logic or the libraries, and `coil` lists, links and
-digests whatever is there. It gets one file of each folder of the logic and of each library. A recording has them all.
+digests whatever is there. It gets one file of each folder of the logic and two of each folder of a library. A recording has them all.
 What thousands of files, long lists and long paths can break shows only in a test with a real toolchain: `pool.py`.
 """
 
@@ -34,8 +34,8 @@ def grant(path: pathlib.Path, rights: str) -> None:
 
 
 def few(toolchain: pathlib.Path) -> set[pathlib.Path]:
-    """The files of a small test toolchain: of each folder of the logic one, and of each library its rule and one file
-    of each of its folders."""
+    """The files of a small test toolchain: of each folder of the logic one, and of each library its rule and two files
+    of each of its folders, so that a call that drops one of several shows."""
     lines = (toolchain / "toolchain.txt").read_text(encoding="utf-8").split(chr(10))
     roots = {line.split("=", 1)[1] for line in lines if line.startswith(("logic ", "linux "))}
     kept = {sorted((toolchain / root).rglob("*.antt"))[0] for root in roots}
@@ -43,8 +43,9 @@ def few(toolchain: pathlib.Path) -> set[pathlib.Path]:
     kept.update(libraries.rglob("BUILD.bazel"))
     for folder in libraries.rglob("*"):
         if folder.is_dir() and folder.name in ("src", "specs", "proofs"):
-            files = sorted(path for path in folder.iterdir() if path.is_file())
-            kept.update([path for path in files if path.name in ("lib.rt", "Lib.antt")] or files[:1])
+            files = sorted((path for path in folder.iterdir() if path.is_file()),
+                           key=lambda path: (path.name not in ("lib.rt", "Lib.antt"), path.name))
+            kept.update(files[:2])
     return kept
 
 

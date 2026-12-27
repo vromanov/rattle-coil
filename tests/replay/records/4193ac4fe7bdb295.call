@@ -1,4 +1,8 @@
 code 0
+names Allows.antt=external/rattle+/library/global/specs/Allows.antt
+names Held.antt=external/rattle+/library/global/specs/Held.antt
+names Lib.antt=external/rattle+/library/global/specs/Lib.antt
+names external/rattle+/library/global/src/lib.rt
 out external/rattle+/library/global/global.contracts de3dc944bbe32443
 out external/rattle+/library/global/global.contracts.below c926b3377f0cb235
 out external/rattle+/library/global/global.contracts.layouts 7327ed3eb833ece7

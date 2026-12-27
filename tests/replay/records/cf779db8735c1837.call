@@ -1,3 +1,12 @@
 code 0
+names Elastic.antt=external/rattle+/library/access/specs/Elastic.antt
+names Empty.antt=external/rattle+/library/access/specs/Empty.antt
+names Exit.antt=external/rattle+/library/access/specs/Exit.antt
+names Generated.antt=external/rattle+/library/access/specs/Generated.antt
+names Item.antt=external/rattle+/library/access/specs/Item.antt
+names Lending.antt=external/rattle+/library/access/specs/Lending.antt
+names Lib.antt=external/rattle+/library/access/specs/Lib.antt
+names Shape.antt=external/rattle+/library/access/specs/Shape.antt
+names external/rattle+/library/access/src/lib.rt
 out external/rattle+/library/access/access.tests.theorem cbf29ce484222325
 log

@@ -77,6 +77,7 @@ py -I tests/pool.py out/coil.exe SCRATCH NEW                     # the test, on 
 `closed_bodies.py` asks the prover itself what a goal reads, so it has no records and needs the real one.
 
 "No record of this call" means that the call differs from every recorded one: its words, or a file of a library.
+"Names other library files than the recorded one" means that `coil` drops, doubles or adds a file of a library.
 After such a change that you meant, record the test again through the real prover, and commit the records:
 
 ```
