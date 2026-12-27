@@ -83,6 +83,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
    A `broken` bug doesn't compile, so it tests nothing: fix its `new` and run `bugs` again.
+   A bug whose `old` isn't in the file exactly once ends `bugs` and `all` with 1, before anything is proved.
    While you work on one function, run only its bugs: `bugs CRATE NAME...`. Run all of them once at the end.
    "The proof doesn't fit" can hide a hole: show that the promise itself forbids the bug.
    A bug that adds a loop, or that breaks an `omega` inside an answer, is refused that way, so look whether `ensures fast` forbids it.

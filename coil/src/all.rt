@@ -53,10 +53,20 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
     let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
     let mut unanswered = Vec::new();
+    // A `bugs.toml` with a fault is told before anything is proved, and its bugs are not run.
+    let mut unfit = Vec::new();
+    for (folder, name) in &libraries {
+        if let Some(problem) = crate::bugs::unfit(folder, &[])? {
+            println!("bugs {name}: NOT as wanted: {problem}");
+            tallies[1][1] += 1;
+            unfit.push(name.clone());
+            failed.push((format!("bugs-{name}"), problem));
+        }
+    }
     for (folder, name) in &libraries {
         let has_bugs = Path::new(&format!("{folder}/bugs.toml")).is_file();
         for (number, action) in ["build", "bugs"].into_iter().enumerate() {
-            if number == 1 && !has_bugs {
+            if number == 1 && (!has_bugs || unfit.contains(name)) {
                 continue;
             }
             let mut told = vec![program.clone(), String::from(action), folder.clone()];

@@ -38,6 +38,8 @@ bugs: 2 of 2 as wanted, 0 of them known before
   [programs](#programs).
 - `bugs` ends with 0 if each bug is refused. It checks the healthy crate first, and stops if that one doesn't pass.
   Your files don't change.
+- A `bugs.toml` with a bug that can't be put in ends with 1 before anything is proved. The message names the bug, the
+  file and the `old` that is missing. `all` says it first and runs no bug of that library.
 - Bugs inside the bodies of different functions share one run: a caller never sees a body. A bug is said to be refused
   from a shared run only if an error stands in its own function. Else it runs again alone. `--alone` gives each bug a
   run of its own.

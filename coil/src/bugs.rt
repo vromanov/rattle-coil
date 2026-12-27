@@ -178,24 +178,40 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, full: bool, answer: &mut
 }
 
 /// Fails unless each bug can be put into its file, in the copy of the project in the store.
-fn broken(run: &Run, name: &str, bugs: &[Bug], inputs: &[String]) -> Result<(), String> {
-    let mut found = Vec::new();
-    for bug in bugs {
-        let input = format!("crates/{name}/{}", bug.file);
-        if !inputs.contains(&input) {
-            return Err(format!("bugs.toml: the bug {} changes {}, which a trial doesn't read", bug.name, bug.file));
-        }
-        let file = store::read(&format!("{}/{input}", run.store.store))?;
+/// The first bug that changes a file which no trial reads, told as it is.
+fn unread(name: &str, bugs: &[Bug], inputs: &[String]) -> Option<String> {
+    let bug = bugs.iter().find(|bug| !inputs.contains(&format!("crates/{name}/{}", bug.file)))?;
+    Some(format!("bugs.toml: the bug {} changes {}, which a trial doesn't read", bug.name, bug.file))
+}
+
+/// What is wrong with the text of the named bugs, or of all of them, if anything is. It is read from the library's own
+/// files, so it is told before anything is proved. All that can't be put in are named at once, each with its `old`.
+pub fn unfit(folder: &str, asked: &[String]) -> Result<Option<String>, String> {
+    if !std::path::Path::new(&format!("{folder}/bugs.toml")).is_file() {
+        // The run itself says that it is missing.
+        return Ok(None);
+    }
+    let all = match listed(folder) {
+        Ok(all) => all,
+        Err(problem) => return Ok(Some(problem)),
+    };
+    let mut wrong = String::new();
+    for bug in chosen(all, asked)? {
+        let Ok(file) = store::read(&format!("{folder}/{}", bug.file)) else {
+            wrong.push_str(&format!("the file of {} is not there: {folder}/{}\n", bug.name, bug.file));
+            continue;
+        };
         if judge::text::replace_once(&file, bug.old.as_bytes(), bug.new.as_bytes()).is_err() {
             let places = judge::text::places(&file, bug.old.as_bytes());
-            found.push(Found { name: bug.name.as_bytes().to_vec(), file: bug.file.as_bytes().to_vec(), places });
+            let found = [Found { name: bug.name.as_bytes().to_vec(), file: bug.file.as_bytes().to_vec(), places }];
+            wrong.push_str(&text(&answers::misplaced(&found)));
+            for line in bug.old.lines() {
+                wrong.push_str(&format!("    {line}\n"));
+            }
         }
     }
-    let wrong = answers::misplaced(&found);
-    if !wrong.is_empty() {
-        return Err(format!("bugs.toml has bugs that can't be put in:\n{}", text(&wrong).trim_end()));
-    }
-    Ok(())
+    let head = format!("{folder}/bugs.toml has bugs that can't be put in, so none of its bugs ran:");
+    Ok((!wrong.is_empty()).then(|| format!("{head}\n{}", wrong.trim_end())))
 }
 
 /// The source, specification and proof files of the library, as the copy of the project in the store has them.
@@ -303,8 +319,26 @@ fn said_of(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[File],
 /// The bugs of the library in this folder, or those that are named.
 pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool) -> Result<bool, String> {
     let flag = format!("{}{}", if full { " --full" } else { "" }, if alone { " --alone" } else { "" });
+    let (project_folder, name) = trial::library_folder(&crate::win::Api::open()?, folder)?;
+    // A fault of the text is a no, not a run without an answer: running it again changes nothing.
+    if let Some(problem) = unfit(&format!("{project_folder}/{name}"), asked)? {
+        println!("{problem}");
+        return Ok(false);
+    }
     let mut opened = trial::open(folder, "bugs", false)?;
     opened.run.needs_cache = true;
+    let all = listed(&opened.folder)?;
+    let total = all.len();
+    let bugs = chosen(all, asked)?;
+    let Some(at) = opened.planned.steps.iter().position(|step| matches!(step.kind, Kind::Trial)) else {
+        return Err(String::from("the plan has no step of a trial"));
+    };
+    let inputs = texts(&opened.planned.steps[at].inputs);
+    if let Some(problem) = unread(&opened.name, &bugs, &inputs) {
+        opened.close()?;
+        println!("{problem}");
+        return Ok(false);
+    }
     // What the library's trial reads says whether its answer is known.
     let below = trial::steps_below(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
     let question = match below {
@@ -318,16 +352,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
             return Ok(true);
         }
     }
-    let all = listed(&opened.folder)?;
-    let total = all.len();
-    let bugs = chosen(all, asked)?;
-    let step = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
-    let Some(step) = step else {
-        return Err(String::from("the plan has no step of a trial"));
-    };
-    // All that can't be put in are named at once, before anything runs.
-    broken(&opened.run, &opened.name, &bugs, &texts(&step.inputs))?;
-    let files = files_of(&opened.run, &opened.name, &texts(&step.inputs))?;
+    let files = files_of(&opened.run, &opened.name, &inputs)?;
     // The state is closed whatever came out: a run without an answer leaves what it forgot.
     let (passes, printed) = match trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names) {
         Ok(done) => done,
@@ -340,7 +365,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
         show(&printed, full);
         return Err(String::from("the unbroken crate doesn't pass, so the bugs say nothing"));
     }
-    let said = match said_of(&mut opened.run, &opened.name, step, &bugs, &files, alone) {
+    let said = match said_of(&mut opened.run, &opened.name, &opened.planned.steps[at], &bugs, &files, alone) {
         Ok(said) => said,
         Err(problem) => {
             opened.close()?;
