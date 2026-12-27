@@ -801,10 +801,12 @@ impl Opened {
         };
         let toolchain = &self.run.store.toolchain;
         let root = self.root.as_deref();
-        let used = crate::tidy::Used { state: &self.run.state, library: &self.name, shared: &self.run.store.shared };
+        let used = crate::tidy::Used {
+            state: &self.run.state, library: &self.name, shared: &self.run.store.shared, grown: self.run.store.grown,
+            has_grown_shared: self.run.store.has_grown_shared,
+        };
         let parts = shared_folders(toolchain);
-        let grown = self.run.store.grown;
-        for line in crate::tidy::tidy(&self.api, root, &parts, &used, toolchain, now, grown, &limits)? {
+        for line in crate::tidy::tidy(&self.api, root, &parts, &used, toolchain, now, &limits)? {
             println!("{line}");
         }
         self.run.clock.phase("the limit of the states", started);
