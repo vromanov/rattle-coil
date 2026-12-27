@@ -1,0 +1,26 @@
+code 1
+cache crates/words/words.trial.cache
+log
+error: record `Rattle.words.crate.needs.push_number-known-7` has no field `if-rest-eq0`
+  --> crates/words/proofs/Lib.antt:59:45
+   |
+59 |       | inl none_left ↦ absurd (omega (known.if-rest-eq0.is, subst (λ n. known.rest.result < 10 ^ n) none_left less))
+   |                                             ^^^^^^^^^^^^
+      the fields that can be named here are `before`, `if-rest-lt10`, `rest`, `at-cast-digits`, `element-digits`, `at-overflow_sub-at`, `at`, `ranges-loop-rest`, `borrow-one`, `one`, `at-loop-rest-init`, `loop-rest`, `none-steps`, `this-call`, `args`, `requires`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.words.crate.needs.push_number-known-7` has no field `if-rest-eq0`
+  --> crates/words/proofs/Lib.antt:67:22
+   |
+67 |   , (λ _. omega known.if-rest-eq0.is)
+   |                      ^^^^^^^^^^^^
+      the fields that can be named here are `before`, `if-rest-lt10`, `rest`, `at-cast-digits`, `element-digits`, `at-overflow_sub-at`, `at`, `ranges-loop-rest`, `borrow-one`, `one`, `at-loop-rest-init`, `loop-rest`, `none-steps`, `this-call`, `args`, `requires`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.words.crate.needs.push_number-known-11` has no field `if-rest-eq0`
+  --> crates/words/proofs/Lib.antt:86:55
+   |
+86 |   let last : rest / 10 ≡ 0 = sym known.rest.is ∙ known.if-rest-eq0.is in
+   |                                                       ^^^^^^^^^^^^
+      the fields that can be named here are `before`, `borrow-add`, `add`, `at-extend_from_slice-copied-requires-clause-room`, `extend_from_slice-copied`, `at-index-requires`, `index`, `if-rest-lt10`, `rest`, `at-cast-digits`, `element-digits`, `at-overflow_sub-at`, `at`, `ranges-loop-rest`, `borrow-one`, `one`, `at-loop-rest-init`, `loop-rest`, `none-steps`, `this-call`, `args`, `requires`,
+        `target`, `target-width`, `wide_words`, `ranges`
+
+found 3 errors

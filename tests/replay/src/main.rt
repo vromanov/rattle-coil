@@ -118,7 +118,7 @@ fn replay(records: &str, call: &str, made_of: &str, words: &[String]) -> Result<
             }
             // Written once: a copy's cache has second names of the healthy one's files, which no program may change.
             ["cache", path] => {
-                let marker = format!("{path}/stand-in");
+                let marker = format!("{path}/stand-in.oantt");
                 if !std::path::Path::new(&marker).exists() {
                     put(&marker, b"stand-in\n")?;
                 }

@@ -1,8 +1,8 @@
 """The second names that `coil` gives: no run changes a file through one.
 
-    py -I tests/twins.py COIL PROJECT STATE TOOLCHAIN
+    py -I tests/twins.py COIL SCRATCH TOOLCHAIN
 
-PROJECT is a scratch folder with `steps`, `buffer` and `words`. STATE is an empty folder. A planted bug's cache of AnTT
+The project is a copy of `tests/libs`, made in SCRATCH, which doesn't exist yet or is empty. A planted bug's cache of AnTT
 names the compiled modules of the healthy library's. In a stage, the inputs that are not the project's are second names
 of the kept files and of the toolchain's: the container may only read those.
 """
@@ -10,11 +10,17 @@ of the kept files and of the toolchain's: the container may only read those.
 import hashlib
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
 
-coil, project, state, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from stand_in import slow  # noqa: E402
+
+coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+project, state = scratch / "project", scratch / "state"
+shutil.copytree(pathlib.Path(__file__).resolve().parent / "libs", project)
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
     if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
@@ -73,6 +79,7 @@ check("the copies name the healthy modules", linked > 0, line)
 check("and the healthy modules are as they were", digests(modules(bugs=False)) == healthy)
 
 # What a prover that writes a module in place would do: the run must see it and give no answer.
+slow(toolchain, 500)
 running = subprocess.Popen(
     [str(coil), "bugs", str(words), *two, "--again"], env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     encoding="utf-8", errors="replace",
@@ -83,6 +90,7 @@ if running.poll() is None:
     with modules(bugs=False)[0].open("ab") as module:
         module.write(b"x")
 said = running.communicate()[0]
+slow(toolchain, 0)
 check(
     "a changed healthy module ends the run with no answer",
     running.returncode == 2 and "changed the healthy library's cache" in said, f"{running.returncode} {said[-600:]}",

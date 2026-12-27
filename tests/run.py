@@ -27,6 +27,7 @@ WORDS: dict[str, list[str]] = {
     "kept_bugs": ["{coil}", "{work}", "{toolchain}"],
     "rerun": ["{coil}", "{work}", "{toolchain}"],
     "shared": ["{coil}", "{work}", "{toolchain}"],
+    "twins": ["{coil}", "{work}", "{toolchain}"],
 }
 
 

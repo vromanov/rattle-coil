@@ -1,0 +1,16 @@
+code 1
+cache crates/words/words.trial.cache
+log
+error: `loop-rest` is not a field of record `push_number-given` — its fields are `loop-at`, `loop-at-measure`
+  --> crates/words/proofs/Invariants.antt:23:3
+   |
+23 |   loop-rest = λ now. (now.at ≤ 20) × (1 ≤ now.at) × (now.rest < 10 ^ now.at) × (length now.digits ≡ 20)
+   |   ^^^^^^^^^
+
+error: module `Rattle.words.crate.needs` has no `push_number-loop-rest-preserved-goal` that can be named from here (names in it that begin alike: `push_number-loop-at-init-goal`, `push_number-loop-at-preserved-goal`, `push_number-loop-at-settled-goal`, `push_number-loop-at-size`, `push_number-loop-at-smaller-goal`, `push_number-lemma`, `push_number-at-cast-digits`, `push_number-at-extend_from_slice-copied-requires-clause-room`)
+ --> crates/words/proofs/Lib.antt:7:97
+  |
+7 | from Rattle.words.crate.needs use push_ascii-loop-byte-preserved-goal, push_ascii-returns-goal, push_number-loop-rest-preserved-goal,
+  |                                                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 2 errors
