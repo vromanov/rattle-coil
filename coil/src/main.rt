@@ -155,6 +155,32 @@ fn has(words: &[String], flag: &str) -> bool {
     words.iter().any(|word| word == flag)
 }
 
+/// The longest paths, in characters, below which `coil` works. Windows ends a path at 260. `prepare` writes paths of
+/// 169 characters below its toolchain, and a project's state below the home has 150 and more.
+const LONGEST_TOOLCHAIN: usize = 90;
+const LONGEST_HOME: usize = 100;
+
+/// Why nothing can be proved from here, if a folder's path is too long for it. Said before anything is written: else a
+/// proof ends in its middle, at a file that Windows can't make.
+fn too_deep(home: &str, toolchain: &str) -> Option<String> {
+    let length = |path: &str| path.encode_utf16().count();
+    // A toolchain that lies in the home, as that of a release does, moves with it.
+    let within = "/toolchain";
+    let longest = if toolchain == format!("{home}{within}") { LONGEST_TOOLCHAIN - within.len() } else { LONGEST_HOME };
+    let (folder, longest) = if length(home) > longest {
+        (home, longest)
+    } else if length(toolchain) > LONGEST_TOOLCHAIN {
+        (toolchain, LONGEST_TOOLCHAIN)
+    } else {
+        return None;
+    };
+    Some(format!(
+        "{folder} has a path of {} characters, and coil works below one of at most {longest}: it writes longer paths \
+         there, and Windows ends a path at 260. Move it to a folder with a shorter path",
+        length(folder)
+    ))
+}
+
 /// 0 for a yes, 1 for a no, and 2 if `coil` can't tell.
 fn answered(answer: Result<bool, String>) -> ExitCode {
     match answer {
@@ -193,6 +219,13 @@ fn main() -> ExitCode {
     }
     if words.first().map(String::as_str) != Some("sweep") {
         drive::note(&trial::home());
+    }
+    let writes_deep = matches!(
+        words.first().map(String::as_str),
+        Some("all" | "bugs" | "build" | "exe" | "extremes" | "find" | "lazy" | "needless" | "prepare" | "run" | "trial")
+    );
+    if let Some(problem) = too_deep(&trial::home(), &trial::toolchain_folder()).filter(|_| writes_deep) {
+        return answered(Err(problem));
     }
     // Said, so that nobody takes such a run for one that keeps the computer's limit.
     let proves = matches!(words.first().map(String::as_str), Some("all" | "bugs" | "build" | "trial"));

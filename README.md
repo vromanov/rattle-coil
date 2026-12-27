@@ -62,8 +62,9 @@ Get-FileHash .\coil-X.Y.Z-windows-x64.zip -Algorithm SHA256
 The 64 characters under `Hash` have to be those in the line of `SHA256SUMS` with the same file name. Upper and
 lower case don't matter. If they match, choose **More info**, then **Run anyway**. If they don't, delete the file.
 
-Unpack the zip into a folder that you can write to, not below `Program Files`: `coil` keeps its work there. Keep the
-folder's own path under 100 characters: files inside reach 150, and Windows ends a path at 260.
+Unpack the zip into a folder that you can write to, not below `Program Files`: `coil` keeps its work there. The
+folder's own path can have 80 characters at most: `coil` writes longer paths below it, and Windows ends a path at 260.
+In a folder with a longer path `coil` says so and proves nothing.
 
 ### Tell it where to work
 
