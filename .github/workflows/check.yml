@@ -33,8 +33,8 @@ concurrency:
 
 env:
   # The release that checks this repository itself. A caller names its own.
-  COIL_VERSION: ${{ inputs.coil-version || '0.1.0-rc.1' }}
-  COIL_SHA256: ${{ inputs.coil-sha256 || '88ec9f1851ed7312705a209ae2656ba64d151e8707428f1e117a4cc4436a036d' }}
+  COIL_VERSION: ${{ inputs.coil-version || '0.1.0-rc.2' }}
+  COIL_SHA256: ${{ inputs.coil-sha256 || '3cfdadcc586de150e98c1724e0ad07f52e93352ee4a063980f8502b0147465c4' }}
   # What Coil may keep on the runner's disk.
   COIL_LIMIT_GB: "9"
 

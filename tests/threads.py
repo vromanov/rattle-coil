@@ -43,8 +43,9 @@ def run(home: str, threads: int) -> tuple[int, str]:
 
 
 def without_times(said: str, home: str) -> str:
-    """What a run said, with the name of its home and its seconds taken out."""
-    return re.sub(r"\b\d+(\.\d+)? s\b", "N s", said.replace(home, "HOME"))
+    """What a run said, with the name of its home, its seconds and its notes of a wait taken out: a busy computer waits."""
+    told = "".join(line for line in said.splitlines(keepends=True) if not line.startswith("coil: waiting for "))
+    return re.sub(r"\b\d+(\.\d+)? s\b", "N s", told.replace(home, "HOME"))
 
 
 for library in ("steps", "buffer", "words"):
