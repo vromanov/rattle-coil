@@ -18,11 +18,12 @@ pub struct Bug {
 }
 
 /// The files of a new crate and of the library `steps` that it depends on.
-const NEW: [(&str, &str); 5] = [
+const NEW: [(&str, &str); 6] = [
     ("/BUILD.bazel", include_str!("template/new/BUILD.bazel")),
     ("/bugs.toml", include_str!("template/new/bugs.toml")),
     ("/proofs/Invariants.antt", include_str!("template/new/proofs/Invariants.antt")),
     ("/proofs/Lib.antt", include_str!("template/new/proofs/Lib.antt")),
+    ("/specs/Lib.antt", include_str!("template/new/specs/Lib.antt")),
     ("/src/lib.rt", include_str!("template/new/src/lib.rt")),
 ];
 const STEPS: [(&str, &str); 5] = [
@@ -33,8 +34,19 @@ const STEPS: [(&str, &str); 5] = [
     ("/src/lib.rt", include_str!("template/steps/src/lib.rt")),
 ];
 
-/// Makes a crate from the template.
-pub fn new(folder: &str) {
+/// The program that `coil extremes` runs, and the library `probe`, which measures for it. Neither has proofs, so each
+/// names itself in `WINDOWS.bazel` alone.
+const EXTREMES: [(&str, &str); 2] = [
+    ("/WINDOWS.bazel", include_str!("template/extremes/WINDOWS.bazel")),
+    ("/src/main.rt", include_str!("template/extremes/src/main.rt")),
+];
+const PROBE: [(&str, &str); 2] = [
+    ("/WINDOWS.bazel", include_str!("template/probe/WINDOWS.bazel")),
+    ("/src/lib.rt", include_str!("template/probe/src/lib.rt")),
+];
+
+/// The crate's name, which is that of its folder, if a new crate can be made there.
+fn new_name(folder: &str) -> &str {
     if is_file(folder) || is_dir(folder) && !sorted(folder).is_empty() {
         fail(&format!("{folder} isn't empty"));
     }
@@ -44,6 +56,43 @@ pub fn new(folder: &str) {
     if !is_name {
         fail(&format!("the folder's name is the crate's name, so it needs small letters, digits and _ only: {name}"));
     }
+    name
+}
+
+/// Writes the files of a template into the folder, and the line that keeps their line ends.
+fn made(folder: &str, files: &[(&str, &str)]) {
+    let name = name_of(folder);
+    let attributes = format!("{}\n", crate::line_ends::ATTRIBUTES);
+    for (inside, text) in files.iter().copied().chain([("/.gitattributes", attributes.as_str())]) {
+        let text = text.replace("\r\n", "\n")
+            .replace("name = \"sample\"", &format!("name = \"{name}\""))
+            .replace("Rattle.sample.", &format!("Rattle.{name}."));
+        let target = format!("{folder}{inside}");
+        make_dir(folder_of(&target));
+        write(&target, &text);
+        println!("{name}{inside}");
+    }
+}
+
+/// Makes the program of `extremes` from its template, and `probe` beside it.
+pub fn new_extremes(folder: &str) {
+    let name = new_name(folder);
+    if name == "probe" {
+        fail("the program can't be named probe: it depends on the library of that name");
+    }
+    let beside = format!("{}/probe", folder_of(folder));
+    if is_dir(&beside) && !is_file(&format!("{beside}/WINDOWS.bazel")) {
+        fail(&format!("{beside} is in the way of the library probe: it has no WINDOWS.bazel"));
+    }
+    made(folder, &EXTREMES);
+    if !is_dir(&beside) {
+        made(&beside, &PROBE);
+    }
+}
+
+/// Makes a crate from the template.
+pub fn new(folder: &str) {
+    let name = new_name(folder);
     if name == "steps" {
         fail("a new crate can't be named steps: it depends on the library of that name");
     }
@@ -53,25 +102,12 @@ pub fn new(folder: &str) {
     if !is_elsewhere && is_dir(&beside) && !is_file(&format!("{beside}/BUILD.bazel")) {
         fail(&format!("{beside} is in the way of the library steps: it has no BUILD.bazel"));
     }
-    for (inside, text) in NEW {
-        let text = text.replace("\r\n", "\n")
-            .replace("name = \"sample\"", &format!("name = \"{name}\""))
-            .replace("Rattle.sample.", &format!("Rattle.{name}."));
-        let target = format!("{folder}{inside}");
-        make_dir(folder_of(&target));
-        write(&target, &text);
-        println!("{name}{inside}");
-    }
+    made(folder, &NEW);
     // The template depends on it. One that stands there already stays as it is.
     if is_elsewhere || is_dir(&beside) {
         return;
     }
-    for (inside, text) in STEPS {
-        let target = format!("{beside}{inside}");
-        make_dir(folder_of(&target));
-        write(&target, &text.replace("\r\n", "\n"));
-        println!("steps{inside}");
-    }
+    made(&beside, &STEPS);
 }
 
 /// The name in the crate's rule.

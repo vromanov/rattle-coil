@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use List, ℕ, ◌≡◌
+from native.List use get_elem?
+from std.Option use some
+
+-- No item of the list is the number.
+abbrev pub Absent : List ℕ → ℕ → Type 0
+Absent items number = (i : ℕ) → get_elem? items i ≡ some number → ⊥
