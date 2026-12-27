@@ -306,9 +306,7 @@ impl Run {
                         names.push_str(rest);
                     }
                 }
-                let mut hashed = (contents.len() as u64).to_le_bytes().to_vec();
-                hashed.extend_from_slice(&contents);
-                let digest = hex_digest(&self.store.api, &hashed)?;
+                let digest = store::contents_digest(&self.store.api, &contents)?;
                 self.store.know(&prefix, &digest);
                 roots.push((prefix.clone(), digest.clone()));
                 listing.push_str(&format!("{name} {digest}{names}\n"));

@@ -84,6 +84,10 @@ for what, (path, step) in planted.items():
     again = any(name.startswith(step) for name in ran) or taken is not None
     check(f"{what} that was changed is not believed", code == 0 and again, f"{code} {ran} {said[-300:]}")
     check(f"{what} that was changed: it holds what it held", path.read_bytes() == before)
+    if not step.startswith("steps."):
+        # What was proved from it holds as it did, since its step wrote the same again.
+        others = [name for name in ran if not name.startswith("steps") and not name.startswith(step)]
+        check(f"{what} that was changed: nothing else of the shared part is proved again", not others, str(others))
 
 # What all projects share is checked by each that reads it: a change that one state left is seen by a second.
 theorem = shared / "store/external/rattle+/library/heap/heap.theorem"

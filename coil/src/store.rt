@@ -203,6 +203,13 @@ pub fn tree_digest(api: &Api, folder: &str) -> Result<String, String> {
     hex_digest(api, listing.as_bytes())
 }
 
+/// The digest of a folder of the logic, from its files one after the other with a 0 after each: their length first.
+pub fn contents_digest(api: &Api, contents: &[u8]) -> Result<String, String> {
+    let mut hashed = (contents.len() as u64).to_le_bytes().to_vec();
+    hashed.extend_from_slice(contents);
+    hex_digest(api, &hashed)
+}
+
 /// The file of a toolchain that has the digest of each of its files, with what tells whether it is still that file.
 const SEALED: &str = "digests";
 
@@ -496,20 +503,22 @@ impl Store {
         if let Some(known) = self.digests.get(name) {
             return Ok(known.clone());
         }
-        let digest = if name.ends_with('/') || !self.logic.contains(name) && self.is_folder(&self.place(name)) {
+        let digest = if name.ends_with('/') {
+            // A folder of the logic. The list of the logic's digests says the same of it: a record that holds another
+            // value would have its step run again, and all that the step's outputs go into.
+            let mut contents = Vec::new();
+            for file in self.files_in(name)? {
+                contents.extend_from_slice(&read(&self.place(&file))?);
+                contents.push(0);
+            }
+            contents_digest(&self.api, &contents)?
+        } else if !self.logic.contains(name) && self.is_folder(&self.place(name)) {
             let mut listing = String::new();
-            if name.ends_with('/') {
-                for file in self.files_in(name)? {
-                    let digest = self.file_digest(&file)?;
-                    listing.push_str(&format!("{file} {digest}\n"));
-                }
-            } else {
-                let root = self.place(name);
-                for (file, size, written) in self.walk(name)? {
-                    let place = format!("{root}{}", &file[name.len()..]);
-                    let digest = self.digest_of(&file, &place, size, written)?;
-                    listing.push_str(&format!("{file} {digest}\n"));
-                }
+            let root = self.place(name);
+            for (file, size, written) in self.walk(name)? {
+                let place = format!("{root}{}", &file[name.len()..]);
+                let digest = self.digest_of(&file, &place, size, written)?;
+                listing.push_str(&format!("{file} {digest}\n"));
             }
             hex_digest(&self.api, listing.as_bytes())?
         } else {
@@ -527,8 +536,11 @@ impl Store {
         // By its place: the file's size and the time of its last write.
         let mut wanted: BTreeMap<String, (u64, u64)> = BTreeMap::new();
         for name in names {
-            let is_listed = name.ends_with('/');
-            let files = if is_listed || !self.logic.contains(name) && self.is_folder(&self.place(name)) {
+            // A folder of the logic is hashed whole, not file by file.
+            if name.ends_with('/') {
+                continue;
+            }
+            let files = if !self.logic.contains(name) && self.is_folder(&self.place(name)) {
                 self.files_in(name)?
             } else {
                 vec![name.clone()]
