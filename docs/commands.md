@@ -218,7 +218,7 @@ The C files and `gcc.exe` count by their full paths, so a moved project asks thi
 file names in another way, such as by a macro, is not seen. `--again` compiles and runs anew.
 
 What `coil.exe` was built from is each source of its crates, and the toolchain that built it. A source that says
-`Not part of the key of kept answers` in its first lines doesn't count, so a change of it keeps all answers. A new
+`Not part of the key of kept answers` at the start of one of its first lines doesn't count, so a change of it keeps all answers. A new
 file counts.
 
 ## Crates in other folders

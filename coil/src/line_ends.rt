@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! Refuses CR LF line ends where they would stop a run, before anything is proved: the prover takes LF only in a
 //! `.antt` file, and so does the reader of `bugs.toml`. Git on Windows often checks out with CR LF. Nothing here is
 //! promised: `tests/first_user.py` tries it.

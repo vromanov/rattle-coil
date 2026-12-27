@@ -73,8 +73,20 @@ def changed(what: str, name: str, file: str, known: bool, new: bytes | None = No
 first = built("first.exe")
 asks("a first build", first, False)
 asks("the same coil knows it", first, True)
-changed("a comment in a file that is out: the answer is kept", "out.exe", "coil/src/clock.rt", True)
+# A source is out only if a line of its head begins with the words: said in the middle of a line, they do nothing.
+words = "Not part of the key of kept answers"
+heads = {
+    file: file.read_text(encoding="utf-8").splitlines()[:5]
+    for file in sorted(source.glob("*/src/**/*.rt"))
+}
+out = [file for file, head in heads.items() if any(line.startswith(f"//! {words}") for line in head)]
+half = [file.name for file, head in heads.items() if file not in out and words in " ".join(head)]
+check("each source that says it is out is out", not half, ", ".join(half))
+for number, file in enumerate(out):
+    name = file.relative_to(source).as_posix()
+    changed(f"a comment in {name}, which is out: the answer is kept", f"out{number}.exe", name, True)
 changed("a comment in judge: it asks again", "judge.exe", "judge/src/lib.rt", False)
+changed("a comment in the build: it asks again", "build.exe", "coil/src/build.rt", False)
 changed("a new module that no list names: it asks again", "new.exe", "coil/src/later.rt", False, b"//! Later.\n")
 
 print(f"{len(failed)} failed")

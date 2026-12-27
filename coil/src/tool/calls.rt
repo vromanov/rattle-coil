@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! Which functions of its own crate a function calls that take steps. How a call reads, and whether it can be one of a
 //! function, is decided in `judge`.
 

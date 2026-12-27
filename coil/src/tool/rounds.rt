@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! What `promises` reads of a function's loops: which of them count their rounds, and the measures that `proofs/` gives
 //! for them. What that makes of the promise about steps is in `judge`.
 

@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! The regular expressions that `coil examples` reads: letters, `.`, `[..]` and `[^..]`, `\d \w \s` and their capitals,
 //! `\b`, `^`, `$`, `*`, `+`, `?`, `|` and groups. A line is matched in time that grows with its length, whatever the
 //! pattern. Nothing here is promised.

@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! The traits of a crate and the clauses of their methods, and which trait an `impl` names. What follows from it for a
 //! method is decided in `judge`.
 

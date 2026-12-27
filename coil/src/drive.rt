@@ -1,6 +1,8 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! What a drive costs `coil`, which keeps many small files: a note, at most once a day, when the home lies on a drive
 //! whose clusters are large. `coil` never makes a drive and asks for no rights: `docs/dev-drive.md` says how a person
-//! does. Not part of the key of kept answers: nothing here may decide a verdict.
+//! does.
 
 use crate::win::{Api, call, path_units, stat};
 

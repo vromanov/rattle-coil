@@ -1,3 +1,5 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
 //! `coil dll FORK FOLDER` and `coil rattle FORK FOLDER`: the two programs of a toolchain, from sources. FORK is a
 //! checkout of our fork of the port, and FOLDER the output. `dll` makes `FOLDER/antt.dll` with Cargo. `rattle` then
 //! makes `FOLDER/rattle.exe` and, beside it, the names of its functions in `FOLDER/rattle.exe.map`. It takes the

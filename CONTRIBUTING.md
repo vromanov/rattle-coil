@@ -90,7 +90,7 @@ py -I tests/replay.py keep NEW                                    # its records 
 - What decides belongs into a proved library. The program around it reads, calls and prints.
 - A change that alters an answer, such as a verdict or a refusal, comes with a test that shows it.
 - A source that can't decide a verdict may say `//! Not part of the key of kept answers: nothing here may decide a
-  verdict.` in its first lines. Look at who calls it, not at its name. If unsure, leave it out: that costs only time.
+  verdict.` at the start of one of its first lines. Look at who calls it, not at its name. If unsure, leave it out: that costs only time.
 - No path of your computer goes into a file.
 
 ## How a promise is written
