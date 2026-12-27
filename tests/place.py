@@ -18,7 +18,8 @@ import time
 # `-I` leaves the script's folders off the path.
 sys.dont_write_bytecode = True
 TESTS = pathlib.Path(__file__).resolve().parent
-sys.path[:0] = [str(TESTS), str(TESTS.parent / "release")]
+# `release` first: a test beside this one is named `archive.py` too.
+sys.path[:0] = [str(TESTS.parent / "release"), str(TESTS)]
 from archive import noted as zipped_files  # noqa: E402
 from reading import read_now  # noqa: E402
 
