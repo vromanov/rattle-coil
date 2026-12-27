@@ -106,8 +106,28 @@ def run(name: str, words: list[str], places: dict[str, str], crates: pathlib.Pat
     return name, holds, time.monotonic() - started, said
 
 
-def pack_records(toolchain: str) -> dict[pathlib.Path, bytes]:
-    return {record: record.read_bytes() for record in pathlib.Path(toolchain).glob("proved/*/pack/external.pack.kept")}
+def pack_records(toolchain: str) -> dict[pathlib.Path, tuple[list[str], bool]]:
+    """What each pack's record says, and whether the pack of the size and time that it names is there. Its second line
+    also has the file's number, which `coil` notes anew where a toolchain is used at a new place, as a fresh copy is at
+    its first run: that alone is no change."""
+    found = {}
+    for record in pathlib.Path(toolchain).glob("proved/*/pack/external.pack.kept"):
+        digest, state, *rest = record.read_text(encoding="utf-8").splitlines()
+        pack = record.with_name("external.pack")
+        size, written = state.split(" ")[:2]
+        # Windows counts the time of a write in steps of 100 ns from 1601.
+        is_there = pack.is_file() and (int(size), int(written)) == (
+            pack.stat().st_size, pack.stat().st_mtime_ns // 100 + 116_444_736_000_000_000)
+        found[record] = ([digest, *rest], is_there)
+    return found
+
+
+def is_worse(before: dict[pathlib.Path, tuple[list[str], bool]], after: dict[pathlib.Path, tuple[list[str], bool]]) -> bool:
+    """Whether a record is gone, says another thing, or no longer names the pack that is there."""
+    return any(
+        record not in after or after[record][0] != said or (was_there and not after[record][1])
+        for record, (said, was_there) in before.items()
+    )
 
 
 def telling(said: str) -> str:
@@ -171,7 +191,7 @@ def main() -> None:
     if failed[FAILED_LINES // 2 :]:
         print(f"FAIL also: {', '.join(name for name, _ in failed[FAILED_LINES // 2 :])}")
     # The toolchain that was asked about is the one that is taken as `current`: the tests leave it its pack.
-    changed = pack_records(places["toolchain"]) != records
+    changed = is_worse(records, pack_records(places["toolchain"]))
     if changed:
         print("FAIL a test left the pack's record of the toolchain changed: `coil prepare` writes it anew")
     if left:
