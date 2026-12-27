@@ -268,6 +268,17 @@ impl Store {
         Ok(())
     }
 
+    /// Deletes the stages of the copies that `bugs`, `needless`, `find` and `lazy` tried: no later run takes them, and
+    /// each library would keep its own.
+    pub fn drop_copies(&self) -> Result<(), String> {
+        for entry in list(&self.api, &self.stages)? {
+            if entry.name.starts_with("bug") {
+                self.remove(&format!("{}/{}", self.stages, entry.name))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Deletes the file or the folder with all in it, if it is there.
     pub fn remove(&self, path: &str) -> Result<(), String> {
         remove(&self.api, path)
@@ -497,6 +508,10 @@ impl Store {
     /// folder that `cache` names, of AnTT, is left as it is.
     pub fn stage_inputs(&mut self, inputs: &[String], cache: Option<&str>) -> Result<(), String> {
         let mut wanted = self.wanted(inputs)?;
+        // What the pack holds is read from it, so neither the files nor their folders are made: thousands of them.
+        if self.leaves_packed {
+            wanted.retain(|name, _| !name.strip_prefix("external/").is_some_and(|below| self.packed.contains(below)));
+        }
         let mut folders = BTreeSet::new();
         for name in wanted.keys() {
             let mut rest = name.as_str();
@@ -506,10 +521,6 @@ impl Store {
                 }
                 rest = folder;
             }
-        }
-        // The folders stay: a program writes into some of them.
-        if self.leaves_packed {
-            wanted.retain(|name, _| !name.strip_prefix("external/").is_some_and(|below| self.packed.contains(below)));
         }
         let mut present = BTreeSet::new();
         // Each folder of the stage with a `/` after it, and itself as the empty one.

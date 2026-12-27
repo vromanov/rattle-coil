@@ -837,11 +837,12 @@ impl Opened {
         let ending = Instant::now();
         self.run.unlock_shared();
         let saved = self.run.store.save();
+        let dropped = self.run.store.drop_copies();
         self.run.clock.phase("the end", ending);
         let tidied = self.tidy();
         close(&self.api, self.held);
         // The answer is made by now. Housekeeping that fails is told, and never turns it into another one.
-        for problem in [saved.err(), tidied.err()].into_iter().flatten() {
+        for problem in [saved.err(), dropped.err(), tidied.err()].into_iter().flatten() {
             eprintln!("coil: after the run, and the answer stands: {problem}");
         }
         Ok(())
