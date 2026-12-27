@@ -43,7 +43,7 @@ You need:
 
 - Windows 11, 64-bit,
 - 16 GB of memory,
-- disk for the toolchain and its proofs, about 4 GB of contents, and up to 40 GB for what `coil` keeps. A disk with large
+- disk for the toolchain and its proofs, about 5 GB of contents, and up to 40 GB for what `coil` keeps. A disk with large
   clusters takes more for the same files: with clusters of 1 MiB the proofs alone take 10 GB.
 
 ### Get `coil`
@@ -62,6 +62,9 @@ Get-FileHash .\coil-X.Y.Z-windows-x64.zip -Algorithm SHA256
 The 64 characters under `Hash` have to be those in the line of `SHA256SUMS` with the same file name. Upper and
 lower case don't matter. If they match, choose **More info**, then **Run anyway**. If they don't, delete the file.
 
+Unpack the zip into a folder that you can write to, not below `Program Files`: `coil` keeps its work there. Keep the
+folder's own path under 100 characters: files inside reach 150, and Windows ends a path at 260.
+
 ### Tell it where to work
 
 Put the folder of `coil.exe` on your `PATH`. All that `coil` writes lies in its home: the folder of `coil.exe` if a
@@ -69,6 +72,9 @@ toolchain lies there, else `%LOCALAPPDATA%\coil`. The variable `COIL_HOME` names
 
 `coil` takes the toolchain that `COIL_TOOLCHAIN` names. Without it, it takes the one that `coil prepare` last took
 into use, or else the folder `toolchain` in the home. `coil` without words prints the home and the toolchain.
+
+After unpacking, run `coil prepare` once. It proves nothing: it reads the proofs that came with the zip, and writes
+one file of 1.2 GB from them, which makes each check quicker. It takes about half a minute.
 
 ### The first proof
 
