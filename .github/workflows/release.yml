@@ -1,16 +1,16 @@
-# The zip of a release of Coil, on a tag `vX.Y.Z`: see docs/workflows.md. It is skipped while the repository is
-# private.
+# The zip of a release of Coil, on a tag `vX.Y.Z`: see docs/workflows.md. A candidate, `vX.Y.Z-rc.N`, is made on the
+# maintainer's computer and not here. Skipped while the repository is private.
 name: release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-*"]
 
 permissions:
   contents: read
 
 env:
-  # A zip made on the maintainer's computer. Its toolchain and its licenses go into this release: a runner has too
+  # The zip of a candidate, made on the maintainer's computer. Its toolchain and its licenses go into this release: a runner has too
   # little memory to build `rattle.exe` and to prove the standard library.
   SEED_URL: ""
   SEED_SHA256: ""

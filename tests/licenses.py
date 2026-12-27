@@ -10,6 +10,7 @@ import contextlib
 import importlib.util
 import io
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -137,6 +138,11 @@ if status == 0:
     check("what isn't shipped isn't in", not any("not shipped" in one for one in held.values()))
     check("no folder of this computer is named", not any(str(root) in one or root.as_posix() in one for one in held.values()))
     check("contents lists every other file", held["contents"].split() == sorted(set(held) - {"contents"}))
+    # The zip of a program such as diskmap takes some of these texts, by names in the workflow that makes it.
+    workflow = (release.parent / ".github/workflows/release-program.yml").read_text(encoding="utf-8")
+    taken = re.search(r"foreach \(\$text in ([^)]+)\)", workflow)
+    names = re.findall(r"'([^']+)'", taken[1]) if taken else []
+    check("a program's zip takes texts that are there", bool(names) and set(names) <= set(held), str(names))
 
 for name in [*REQUIRED, *THIRD_PARTY]:
     made()

@@ -134,7 +134,7 @@ jobs:
           $held = "$env:RUNNER_TEMP\held"
           New-Item -ItemType Directory "$held\licenses", dist | Out-Null
           Copy-Item "out\$env:PROGRAM.exe", LICENSE, NOTICE, README.md $held
-          foreach ($text in 'NOTICE', 'port.txt', 'rattle.txt') {
+          foreach ($text in 'NOTICE', 'rattle-windows.txt', 'rattle.txt') {
             Copy-Item "$env:RUNNER_TEMP\coil\licenses\$text" "$held\licenses"
           }
           $zip = "$env:PROGRAM-$env:VERSION-windows-x64.zip"

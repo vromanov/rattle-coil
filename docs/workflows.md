@@ -51,11 +51,12 @@ Coil is made for Windows 11. The runner is Windows Server 2025, where Coil has n
 
 ## A release of Coil
 
-The workflow takes a **seed**: a zip with the layout of a release, made on the maintainer's computer. Its toolchain
-and licenses go into the release unchanged.
+The workflow takes a **seed**: the zip of a release candidate, made on the maintainer's computer. Its toolchain and
+licenses go into the release unchanged.
 
-1. If the toolchain changed, make a seed as [CONTRIBUTING.md](../CONTRIBUTING.md#versions-and-releases) says. Upload
-   it to a prerelease with a tag such as `seed-1`. Else the last release is the seed.
+1. If the toolchain changed, make a candidate as [CONTRIBUTING.md](../CONTRIBUTING.md#versions-and-releases) says:
+   the version `X.Y.Z-rc.1`, the tag `vX.Y.Z-rc.1`, and a prerelease with the zip and `SHA256SUMS`. Name it in
+   `check.yml` and in the callers, so that every repository is checked with it. Else the last release is the seed.
 2. Write the seed's address and SHA-256 into `SEED_URL` and `SEED_SHA256` of `release.yml`.
 3. Give `CHANGELOG.md` a section `## [X.Y.Z]`. It becomes the notes.
 4. Push the tag `vX.Y.Z`.

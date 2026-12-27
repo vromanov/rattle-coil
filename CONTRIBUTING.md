@@ -156,7 +156,10 @@ two releases passes for one: `coil version` there says `coil 0.1.0-dev (1a2b3c4)
 is one commit that takes `-dev` away, with the section of the version in `CHANGELOG.md`. Its tag is `v` and the
 version. The next commit names the version to come, with `-dev` again.
 
-Before each release:
+A **candidate**, `X.Y.Z-rc.1`, comes first when the toolchain changed. It is a prerelease with the zip that the steps
+below make, and the [release workflow](docs/workflows.md#a-release-of-coil) takes its toolchain from there.
+
+Before each candidate, and before a release without one:
 
 1. Build `coil` with itself: `coil exe coil out/coil.exe`, then `out/coil.exe exe coil out/release.exe`. A `coil.exe`
    in another folder than yours has no toolchain there: for this step and the next, set `COIL_TOOLCHAIN` to the one
