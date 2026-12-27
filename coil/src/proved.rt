@@ -238,8 +238,8 @@ fn refusal(api: &Api, folder: &str) -> Result<(String, String), String> {
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
     if !writes_maps(&format!("{toolchain_folder}/{}", toolchain.rattle))? {
         return Err(format!(
-            "the toolchain {toolchain_folder} can't do `--proved`, as its compiler writes no FILE.map: one that is laid \
-             from rattle-windows-fork f8a5dfa68 or later can, named in COIL_TOOLCHAIN"
+            "the toolchain {toolchain_folder} can't do `--proved`, as its compiler writes no FILE.map: a toolchain of \
+             coil 0.1.0 or later can, named in COIL_TOOLCHAIN"
         ));
     }
     let mut places = Places { project: folder.clone(), toolchain: toolchain_folder, crates: Known::new() };
