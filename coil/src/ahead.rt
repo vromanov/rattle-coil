@@ -38,6 +38,13 @@ pub struct Answers {
     pub builds: BTreeMap<String, String>,
     /// Whether each of the library's bugs is refused, and what `bugs` says of them.
     pub bugs: BTreeMap<String, (bool, String)>,
+    /// The seconds of each part of the pool, by its name.
+    pub took: BTreeMap<String, f64>,
+}
+
+/// Adds the seconds since `since` to the part of this name.
+fn count(took: &mut BTreeMap<String, f64>, part: String, since: Instant) {
+    *took.entry(part).or_default() += since.elapsed().as_secs_f64();
 }
 
 /// The most that a program of each kind and library took, as its command last saw: a line `RESIDENT COMMITTED KIND
@@ -354,14 +361,21 @@ fn planned(project: &mut Project, wanted: &Wanted, full: bool) -> Result<(), Str
 pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) -> Result<(), String> {
     let api = Api::open()?;
     let mut projects: Vec<Project> = Vec::new();
+    // Each project by the last two parts of its folder, to say whose a part's time is.
+    let mut labels: Vec<String> = Vec::new();
     // What one project reads of the toolchain and the shared part, the next one takes.
     let mut once = Once::new();
     for one in wanted {
-        match open_project(one, full, again, &mut once) {
+        let since = Instant::now();
+        let label = one.project.rsplit('/').take(2).collect::<Vec<&str>>().into_iter().rev().collect::<Vec<&str>>().join("/");
+        let opened = open_project(one, full, again, &mut once);
+        count(&mut answers.took, format!("{label}: opened"), since);
+        match opened {
             Ok(mut project) => {
                 // Theorem steps take the proofs that earlier ones found, unless the run is to search anew.
                 project.opened.run.stored = !again;
                 projects.push(project);
+                labels.push(label);
             }
             Err(problem) => println!("coil: {} isn't proved side by side: {problem}", one.project),
         }
@@ -371,7 +385,8 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
         most: 0, steps: 0, trials: 0, copies: 0, needs: Needs::read(format!("{}/all/memory", trial::home())), short: 0, tight: None,
         started: Instant::now(), once,
     };
-    let done = side_by_side(&api, &mut pool, &mut projects, full, again, answers);
+    let done = side_by_side(&api, &mut pool, &mut projects, &labels, full, again, answers);
+    let since = Instant::now();
     // What still runs after a failure ends with its job.
     for job in [pool.steps_job, pool.copies_job] {
         if job != 0 {
@@ -392,6 +407,7 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
     for project in projects {
         project.opened.close()?;
     }
+    count(&mut answers.took, String::from("the copies dropped and the states closed"), since);
     done.and(noted).and(dropped)
 }
 
@@ -910,16 +926,18 @@ fn ended(
 }
 
 fn side_by_side(
-    api: &Api, pool: &mut Pool, projects: &mut [Project], full: bool, again: bool,
+    api: &Api, pool: &mut Pool, projects: &mut [Project], labels: &[String], full: bool, again: bool,
     answers: &mut Answers,
 ) -> Result<(), String> {
     pool.started = Instant::now();
     pool.places = slots::places(api)?;
-    for project in projects.iter_mut() {
+    for (number, project) in projects.iter_mut().enumerate() {
+        let since = Instant::now();
         std::mem::swap(&mut pool.once, &mut project.opened.run.store.once);
         let started = start_shared(project);
         std::mem::swap(&mut pool.once, &mut project.opened.run.store.once);
         started?;
+        count(&mut answers.took, format!("{}: the logic's digests and what all share", labels[number]), since);
     }
     // A build that is judged walks the logic's step again.
     for project in projects.iter_mut() {
@@ -930,22 +948,32 @@ fn side_by_side(
     loop {
         pool.is_full = false;
         for (number, project) in projects.iter_mut().enumerate() {
+            let since = Instant::now();
             start_steps(api, pool, project, number)?;
-        }
-        for project in projects.iter_mut() {
-            judge_builds(project, answers)?;
+            count(&mut answers.took, format!("{}: steps looked at and started", labels[number]), since);
         }
         for (number, project) in projects.iter_mut().enumerate() {
-            start_trials(api, pool, project, number, full, again, answers)?;
+            let since = Instant::now();
+            judge_builds(project, answers)?;
+            count(&mut answers.took, format!("{}: builds judged", labels[number]), since);
         }
+        for (number, project) in projects.iter_mut().enumerate() {
+            let since = Instant::now();
+            start_trials(api, pool, project, number, full, again, answers)?;
+            count(&mut answers.took, format!("{}: trials looked at and started", labels[number]), since);
+        }
+        let since = Instant::now();
         start_copies(api, pool, projects)?;
+        count(&mut answers.took, String::from("copies started"), since);
         if pool.proving.is_empty() {
             if !pool.is_full {
                 break;
             }
             // Others hold all places: the first that is free starts the next program.
+            let since = Instant::now();
             let slot = pool.slots.wait()?;
             pool.slots.free(slot);
+            count(&mut answers.took, String::from("waiting for a place that others hold"), since);
             continue;
         }
         if is_watched {
@@ -958,9 +986,13 @@ fn side_by_side(
             return Err(String::from("there is no sandbox"));
         };
         let waited: Vec<&Running> = pool.proving.iter().map(|one| &one.running).collect();
+        let since = Instant::now();
         let at = sandbox.wait_any(&waited)?;
+        count(&mut answers.took, String::from("waiting for a program to end"), since);
+        let since = Instant::now();
         let one = pool.proving.remove(at);
         ended(pool, projects, one, full, again, answers)?;
+        count(&mut answers.took, String::from("the answers of ended programs taken"), since);
     }
     if is_watched && pool.most > 0 {
         eprintln!();
