@@ -1,7 +1,7 @@
 //! What the sandbox has to run for each command, and what its output means.
 
 use crate::tool::crates::{bugs, closure, place, place_alone, place_broken, rule_name, Bug};
-use crate::tool::files::{cut, fail, name_of, pad, pad_left, read, remove, say};
+use crate::tool::files::{fail, name_of, pad, pad_left, read, remove, say, shown_line};
 use crate::program::{TOOK_TOO_LONG, status_of};
 use judge::answers::{self, Found};
 use judge::growth::{self, Growth, Taken};
@@ -31,8 +31,8 @@ pub fn show(output: &str, full: bool) {
 /// The lines that `show` prints.
 pub fn shown_lines(output: &str, full: bool) -> String {
     let chosen = report::choose(&lines_of(output), full);
-    let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
-        .map(|(line, _)| if full { line } else { cut(line, 400) }).collect();
+    let shown: Vec<String> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
+        .map(|(line, _)| shown_line(line, full)).collect();
     shown.join("\n")
 }
 

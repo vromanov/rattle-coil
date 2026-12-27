@@ -8,6 +8,87 @@ pub fn say(text: &str) {
     let _ = std::io::stdout().write_all(text.as_bytes());
 }
 
+/// The columns of a line that isn't broken.
+const WIDTH: usize = 120;
+
+/// The line in lines of at most `WIDTH` columns, where its spaces allow that. A `{ .. }` that doesn't fit gets a line for
+/// each of its parts, which end in `;`. The words and their order stay.
+pub fn broken(line: &str) -> String {
+    if line.chars().count() <= WIDTH {
+        return String::from(line);
+    }
+    let margin = line.len() - line.trim_start().len();
+    let words: Vec<&str> = line.split_whitespace().collect();
+    // Before each word, the columns of all words ahead of it, with a space behind each.
+    let before: Vec<usize> = std::iter::once(0)
+        .chain(words.iter().scan(0, |sum, word| {
+            *sum += word.chars().count() + 1;
+            Some(*sum)
+        }))
+        .collect();
+    let mut closed = vec![words.len(); words.len()];
+    let mut open = Vec::new();
+    for (at, word) in words.iter().enumerate() {
+        if word.ends_with('{') {
+            open.push(at);
+        } else if word.starts_with('}') {
+            if let Some(start) = open.pop() {
+                closed[start] = at;
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut here = " ".repeat(margin);
+    // For each `{` that is open: whether it was broken into lines.
+    let mut groups: Vec<bool> = Vec::new();
+    let mut must_break = false;
+    let indent = |groups: &[bool]| margin + 2 + 2 * groups.iter().filter(|is_broken| **is_broken).count();
+    for (at, word) in words.iter().enumerate() {
+        let closes_broken = word.starts_with('}') && groups.pop() == Some(true);
+        let is_full = here.chars().count() + 1 + word.chars().count() > WIDTH && !here.trim().is_empty();
+        if must_break || closes_broken || is_full {
+            out.push_str(&here);
+            out.push('\n');
+            here = " ".repeat(indent(&groups));
+        }
+        if !here.trim().is_empty() {
+            here.push(' ');
+        }
+        here.push_str(word);
+        must_break = false;
+        if word.ends_with('{') {
+            let end = closed[at].min(words.len() - 1);
+            let is_long = here.chars().count() + before[end + 1] - before[at + 1] > WIDTH;
+            groups.push(is_long);
+            must_break = is_long;
+        } else if word.ends_with(';') {
+            must_break = groups.last() == Some(&true);
+        } else if *word == ":" && at > 0 && words[0] == "goal" && groups.is_empty() {
+            // The goal itself starts on a line of its own.
+            must_break = true;
+        }
+    }
+    out.push_str(&here);
+    out
+}
+
+/// The characters of an open goal that are shown without `--full`.
+const GOAL_SHOWN: usize = 2000;
+
+/// A line of the compiler's output as it is shown: an open goal in several lines. A line of a source stays as it is.
+pub fn shown_line(line: &str, full: bool) -> String {
+    if full {
+        let ahead = line.trim_start().trim_start_matches(|letter: char| letter.is_ascii_digit()).trim_start();
+        return if ahead.starts_with('|') { String::from(line) } else { broken(line) };
+    }
+    if !line.trim_start().starts_with("goal ") {
+        return String::from(cut(line, 400));
+    }
+    let shown = cut(line, GOAL_SHOWN);
+    let rest = if shown.len() < line.len() { " ... (`--full` shows the rest)" } else { "" };
+    broken(&format!("{shown}{rest}"))
+}
+
 pub fn fail(text: &str) -> ! {
     eprintln!("error: {text}");
     std::process::exit(2)
