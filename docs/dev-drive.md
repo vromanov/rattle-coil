@@ -38,20 +38,20 @@ was brought from another computer has to be trusted again.
 
 ## Move Coil's home
 
-Here the home is `coil` and the new one is `R:\coil`. `coil` without words prints where the home is.
+Here the home is `D:\tools\coil` and the new one is `R:\coil`. `coil` without words prints where the home is.
 
 1. End every run of `coil`.
 2. Copy the home, without the states of the projects, which are made again:
 
    ```powershell
-   robocopy coil R:\coil /E /XD coil\states coil\exe coil\run
+   robocopy D:\tools\coil R:\coil /E /XD D:\tools\coil\states D:\tools\coil\exe D:\tools\coil\run
    ```
 
-3. Run `R:\coil\coil.exe` from now on: put `R:\coil` into `PATH` in place of `coil`. If `COIL_HOME` or
+3. Run `R:\coil\coil.exe` from now on: put `R:\coil` into `PATH` in place of `D:\tools\coil`. If `COIL_HOME` or
    `COIL_TOOLCHAIN` is set, change it too.
 4. The first run there reads each file of the toolchain once. Nothing is proved anew for the toolchain, and kept answers
    count as before.
-5. When a `build` passed there, delete `coil`.
+5. When a `build` passed there, delete `D:\tools\coil`.
 
 ## Undo it
 

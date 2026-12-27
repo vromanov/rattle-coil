@@ -18,10 +18,11 @@ pub fn folders() -> String {
     format!("{}/toolchains", trial::home())
 }
 
-/// The names that `current` has: the folder in use, and the one before it.
+/// The names that `current` has: the folder in use, and the one before it. A `/` behind a name, as a shell completes
+/// that of a folder, is no part of it.
 fn named() -> (Option<String>, Option<String>) {
     let text = std::fs::read_to_string(format!("{}/current", trial::home())).unwrap_or_default();
-    let mut lines = text.lines().map(|line| String::from(line.trim())).filter(|line| !line.is_empty());
+    let mut lines = text.lines().map(|line| String::from(line.trim().trim_end_matches(['/', '\\']))).filter(|line| !line.is_empty());
     let current = lines.next();
     (current, lines.next())
 }
@@ -93,7 +94,13 @@ pub fn switch(api: &Api, folder: &str) -> Result<(), String> {
     store::write(&new, format!("{name}\n{}\n", before.as_deref().unwrap_or("")).as_bytes())?;
     std::fs::rename(&new, &file).map_err(|error| format!("{new} can't be renamed to {file}: {error}"))?;
     println!("in use from now on: {folder}");
-    for entry in crate::win::list(api, &folders)? {
+    let entries = crate::win::list(api, &folders)?;
+    // The one before is the way back. If no folder has its name, any of the others could be it.
+    if let Some(before) = before.as_ref().filter(|before| !entries.iter().any(|entry| entry.name == **before)) {
+        println!("no toolchain is deleted: {folders} has no {before}, which `current` named");
+        return Ok(());
+    }
+    for entry in entries {
         let old = format!("{folders}/{}", entry.name);
         let is_named = entry.name == name || Some(&entry.name) == before.as_ref();
         let is_gone = entry.name.ends_with(".gone");

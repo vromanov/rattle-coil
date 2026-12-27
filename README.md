@@ -93,7 +93,7 @@ verdict: the whole crate is proved
 ```
 
 The first build took under a minute. A toolchain that was never used proves the standard library first, once, which
-takes about 9 minutes and 14 GB of memory.
+takes about 7 minutes and 14 GB of memory.
 
 [A first program](docs/first-program.md) goes on from here to a proved line counter and its `.exe`.
 [examples/longest](examples/longest) is a whole small program: a proved library, its planted bugs, the program around

@@ -167,7 +167,7 @@ You need these only to build a toolchain from its sources, see [toolchain.md](to
 | Command | What it does |
 |---|---|
 | `coil lay LINES PORT PROGRAMS [FOLDER]` | makes a new toolchain, in a folder of its own |
-| `coil prepare [TOOLCHAIN] [--full]` | proves what all projects share, about 9 minutes and 14 GB of memory, then takes the toolchain into use |
+| `coil prepare [TOOLCHAIN] [--full]` | proves what all projects share, about 7 minutes and 14 GB of memory, then takes the toolchain into use |
 | `coil authors PORT TOOLCHAIN` | writes `authors.pack` into a toolchain |
 | `coil dll FORK FOLDER` | builds `antt.dll` from a checkout of the fork of the port, about 25 minutes and 10 GB of memory |
 | `coil rattle FORK FOLDER` | builds `rattle.exe` and the names of its functions, about 15 minutes and 17 GB of memory |

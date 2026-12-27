@@ -3,7 +3,8 @@
     py -I tests/chosen.py COIL PROJECT SCRATCH TOOLCHAIN PORT PROGRAMS
 
 TOOLCHAIN is a prepared toolchain, which the home of the test has as its `toolchain`. PORT and PROGRAMS are what `coil
-lay` takes. SCRATCH doesn't exist yet and is deleted at the end. One prepare runs, so a run takes some 10 minutes.
+lay` takes. SCRATCH doesn't exist yet and is deleted at the end. One prepare runs, so a run takes some 10 minutes. Which toolchains
+go then is what `previous.py` tests.
 """
 
 import os
@@ -111,23 +112,6 @@ try:
     del environment["COIL_TIMES"]
     took = [float(line.split()[-2]) for line in said.splitlines() if "the store:" in line]
     check(f"a new project doesn't read the toolchain whole (the store: {took} s)", code == 0 and took and took[0] < 5.0, said)
-
-    for name, is_prepared in (("0old", True), ("0held", True), ("0named", True), ("0raw", False)):
-        (home / "toolchains" / name / "proved").mkdir(parents=True)
-        (home / "toolchains" / name / "toolchain.txt").write_text("")
-        if name == "0named":
-            (home / "toolchains" / name / "name").write_text("kept by hand\n")
-        if is_prepared:
-            (home / "toolchains" / name / "proved" / "prepared-0").write_text("")
-    with (home / "toolchains" / "0held" / "toolchain.txt").open("rb"):
-        code, said, _ = run("prepare", laid)
-        left = sorted(path.name for path in (home / "toolchains").iterdir())
-        check("an old one goes", code == 0 and "0old" not in left, f"{left} {said}")
-        check("one that a run holds stays", "0held" in left, f"{left} {said}")
-        check("one with a name stays, and is named", "0named" in left and "kept the named" in said, f"{left} {said}")
-        check("one that isn't prepared stays", "0raw" in left and laid.rsplit("/", 1)[1] in left, f"{left} {said}")
-    code, said, _ = run("prepare", laid)
-    check("it goes once nobody holds it", not (home / "toolchains" / "0held").exists(), said)
 
     # Somebody changes a file of the toolchain: its size and time give it away, and nothing that was proved for the
     # old text is taken. The new shared part is made at once, and the run is ended before it proves it.

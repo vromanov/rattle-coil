@@ -56,6 +56,7 @@ ALONE: dict[str, list[str]] = {
     "pack_build": ["{coil}", "{project}", "{new}", "{toolchain}"],
     "place": ["{coil}", "{project}", "{new}", "{toolchain}"],
     "planted": ["{coil}", "{project}", "{empty}", "{toolchain}"],
+    "previous": ["{coil}", "{new}", "{toolchain}"],
     "waits": ["{coil}", "{new}", "{toolchain}"],
 }
 WITH_OTHER = {"kept_compiled": ["{coil}", "{project}", "{new}", "{toolchain}", "{other}"]}
