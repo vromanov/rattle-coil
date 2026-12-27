@@ -9,8 +9,8 @@ with any compiler that builds itself.
 |---|---|---|
 | The toolchain folder | `coil lay tests/toolchain.txt PORT PROGRAMS`, then `coil prepare FOLDER` | a checkout of the port, `rattle.exe` and `antt.dll` |
 | `coil.exe` | `coil exe coil out/coil.exe` | a toolchain that `coil prepare` has proved |
-| `antt.dll` | `coil dll PORT SOURCES FOLDER` | the port's checkout, the patches, Rust `nightly-2026-08-15` |
-| `rattle.exe` | `coil rattle PORT SOURCES FOLDER` | the same, `FOLDER` of `coil dll`, a C compiler, Python 3, and a toolchain whose `rattle.exe` is the seed |
+| `antt.dll` | `coil dll FORK FOLDER` | a checkout of the fork, Rust `nightly-2026-08-15`, a toolchain whose `rattle.exe` is the seed |
+| `rattle.exe` | `coil rattle FORK FOLDER` | the same, `FOLDER` of `coil dll`, a C compiler and Python 3 |
 
 `rattle.exe` and `antt.dll` come from [rattle-windows](https://github.com/vromanov/rattle-windows). No command
 puts a path of your computer into what it makes, so two builds from two folders give the same bytes.
@@ -70,12 +70,13 @@ Nothing goes on `PATH`. Another version of GCC gives other bytes. The port's scr
 
 ## `antt.dll` and `rattle.exe`
 
-A release of `rattle-windows` has both. To build them, `PORT` is the checkout above, and `SOURCES` the repository with
-the patches to it. `FOLDER` gets both programs:
+A release of [rattle-windows](https://github.com/vromanov/rattle-windows) has both. It is a fork of the port, and its
+README says how to check it out on Windows. To build the two, `FORK` is such a checkout, and `FOLDER` gets both
+programs:
 
 ```
-coil dll PORT SOURCES FOLDER
-coil rattle PORT SOURCES FOLDER
+coil dll FORK FOLDER
+coil rattle FORK FOLDER
 ```
 
 | In `FOLDER` | What it is |
@@ -94,13 +95,13 @@ Cargo doesn't download here: run `cargo fetch` once in `FOLDER/dll-tree` if a cr
 `coil rattle` also builds AnTT's command line, to print one generated file, and runs it outside the container: inside,
 AnTT can't find the project file of a single module.
 
-`coil rattle` builds `rattle.exe` in two stages: the seed builds a compiler that puts our layer for Linux's system calls
-into Windows programs, and that one builds `rattle.exe`. It refuses:
+`coil dll` has the seed write the list of wrappers that the compiler asks the DLL for. `coil rattle` makes the layer
+for Linux's system calls from the fork's C, and builds `rattle.exe` in two stages: the seed builds a compiler, and
+that one builds `rattle.exe`. It refuses:
 
-- a `PORT` at another commit than the patches are for;
 - a layer whose tests fail: it builds the port's `asm/test/harness.c` over the bytes that it just made, and runs its
   cases and its fuzz. The cases type into a console of their own, which isn't shown;
-- a `dll/antt.shims` that isn't what the new compiler asks for.
+- a list of wrappers in `antt.dll` that isn't what the new compiler asks for.
 
 ## `coil.exe`
 

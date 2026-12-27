@@ -1,11 +1,8 @@
-//! Not part of the key of kept answers: nothing here may decide a verdict.
-//!
-//! `coil dll PORT SOURCES FOLDER` and `coil rattle PORT SOURCES FOLDER`: the two programs of a toolchain, from sources.
-//! PORT is a checkout of the port at `COMMIT`, SOURCES the repository with our patches to it, and FOLDER the output.
-//! `dll` makes `FOLDER/antt.dll` with Cargo. `rattle` then makes `FOLDER/rattle.exe` and, beside it, the names of its
-//! functions in `FOLDER/rattle.exe.map`. It takes the `rattle.exe` of the toolchain as the seed: the seed builds a
-//! compiler whose Windows layer has our fix, and that one builds `rattle.exe`. Every program of the port runs in the
-//! container of `coil`. No file that is made says where it was made. Nothing here is promised.
+//! `coil dll FORK FOLDER` and `coil rattle FORK FOLDER`: the two programs of a toolchain, from sources. FORK is a
+//! checkout of our fork of the port, and FOLDER the output. `dll` makes `FOLDER/antt.dll` with Cargo. `rattle` then
+//! makes `FOLDER/rattle.exe` and, beside it, the names of its functions in `FOLDER/rattle.exe.map`. It takes the
+//! `rattle.exe` of the toolchain as the seed: the seed builds a compiler, and that one builds `rattle.exe`. Every
+//! compiler runs in the container of `coil`. No file that is made says where it was made. Nothing here is promised.
 
 use crate::crates::real;
 use crate::imports;
@@ -19,8 +16,8 @@ use std::fs;
 use std::path::Path;
 use windows::wide;
 
-/// The commit of the port that the patches and the committed files belong to.
-const COMMIT: &str = "31a6c67d5a6d033e9030105f54adb5ca9afe2735";
+/// The folder of the fork with what `antt.dll` has of its own.
+const WINDOWS: &str = "rattle/bootstrap/image/windows";
 /// Cargo takes the toolchain that the port pins.
 const CARGO_TOOLCHAIN: &str = "+nightly-2026-08-15";
 /// The two passes that the port's `bazel/rust.bzl` turns off for all foreign crates, a linker that writes no time stamp
@@ -136,28 +133,33 @@ fn set_flags(api: &Api) {
     set_variable(api, "RUSTC_WRAPPER", None);
 }
 
-/// Refuses a checkout of the port that isn't the one the patches were made for.
-fn check_commit(api: &Api, port: &str, folder: &str) -> Result<(), String> {
-    let log = format!("{folder}/port.log");
-    run(api, &program("git")?, &["-C", port, "rev-parse", "HEAD"], folder, &log)?;
-    let head = String::from_utf8_lossy(&store::read(&log)?).trim().to_string();
-    if head != COMMIT {
-        return Err(format!("{port} is at {head}, and the patches are for {COMMIT}: check that commit out"));
+/// Refuses a folder that isn't a checkout of the fork.
+fn check_fork(fork: &str) -> Result<(), String> {
+    if !Path::new(&format!("{fork}/{WINDOWS}/Cargo.toml")).is_file() {
+        return Err(format!("{fork} is no checkout of our fork of the port: it has no {WINDOWS}/Cargo.toml"));
     }
     Ok(())
 }
 
-/// Applies the patches below `tree`, which gets a repository of its own, so that git takes no other for it.
-fn apply(api: &Api, tree: &str, sources: &str, patches: &[&str], log: &str) -> Result<(), String> {
-    let git = program("git")?;
-    if !Path::new(&format!("{tree}/.git")).is_dir() {
-        run(api, &git, &["init", "-q"], tree, log)?;
-    }
-    for patch in patches {
-        let file = format!("{sources}/patches/{patch}.patch");
-        run(api, &git, &["-c", "core.autocrlf=false", "apply", &file], tree, log)?;
-    }
-    Ok(())
+/// The toolchain's `rattle.exe`, which builds the first compiler.
+fn seed() -> Result<String, String> {
+    let toolchain = trial::toolchain_folder();
+    let rattle = crate::project::toolchain(&format!("{toolchain}/toolchain.txt"))?.rattle;
+    Ok(format!("{toolchain}/{rattle}"))
+}
+
+fn stages(api: &Api, folder: &str) -> Result<Stages, String> {
+    let digest = hex_digest(api, folder.as_bytes())?;
+    Ok(Stages {
+        api: Api::open()?,
+        sandbox: Sandbox::open(Api::open()?, &digest, &format!("{folder}/granted"))?,
+        folder: String::from(folder),
+    })
+}
+
+/// The seed, in a folder of its own with its DLL.
+fn first_compiler(api: &Api, stages: &mut Stages, seed: &str) -> Result<String, String> {
+    stages.compiler(api, "seed", seed, &format!("{}/antt.dll", trial::parent(seed)))
 }
 
 /// `FOLDER`, made if it isn't there, by the path that leads to it through no link.
@@ -167,34 +169,33 @@ fn output(api: &Api, folder: &str) -> Result<String, String> {
 }
 
 /// Builds `antt.dll`.
-pub fn dll(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
+pub fn dll(fork: &str, folder: &str) -> Result<bool, String> {
     let api = Api::open()?;
     let folder = output(&api, folder)?;
-    let sources = real(&api, sources)?;
+    let fork = real(&api, fork)?;
+    check_fork(&fork)?;
+    let seed = seed()?;
     check_room(&api, &folder, DLL_ROOM.0, DLL_ROOM.1)?;
-    check_commit(&api, port, &folder)?;
+    // The tree of the DLL: what is its own in the fork, with AnTT, the facade's sources and the allocator beside it.
     let tree = format!("{folder}/dll-tree");
-    let taken = format!("{folder}/dll-port");
     store::remove(&api, &tree)?;
-    store::remove(&api, &taken)?;
-    for part in ["Cargo.toml", "Cargo.lock", "dll/src/lib.rs", "dll/antt.shims", "facade/Cargo.toml"] {
-        copy(&api, &format!("{sources}/{part}"), &format!("{tree}/{part}"), &[])?;
-    }
-    for part in ["winlibc/Cargo.toml", "winlibc/Cargo.lock", "winlibc/src", "pack", "steps"] {
-        copy(&api, &format!("{sources}/{part}"), &format!("{tree}/{part}"), &[])?;
-    }
+    let windows = format!("{fork}/{WINDOWS}");
+    copy(&api, &windows, &tree, &[format!("{windows}/winlibc/target")])?;
     // Only AnTT's tests read the fixtures, which are most of its size, and no build reads the other three.
-    let skipped = ["mathlib", "third_party", "fixtures", "bench"].map(|part| format!("{port}/antt/{part}"));
-    let image = "rattle/bootstrap/image";
-    copy(&api, &format!("{port}/antt"), &format!("{taken}/antt"), &skipped)?;
-    for part in ["rattle/compiler/antt-facade/src", &format!("{image}/allocator.rs"), &format!("{image}/allocator")] {
-        copy(&api, &format!("{port}/{part}"), &format!("{taken}/{part}"), &[])?;
+    let skipped = ["mathlib", "third_party", "fixtures", "bench"].map(|part| format!("{fork}/antt/{part}"));
+    copy(&api, &format!("{fork}/antt"), &format!("{tree}/antt"), &skipped)?;
+    let image = format!("{fork}/rattle/bootstrap/image");
+    copy(&api, &format!("{fork}/rattle/compiler/antt-facade/src"), &format!("{tree}/facade/src"), &[])?;
+    copy(&api, &format!("{image}/allocator.rs"), &format!("{tree}/allocator.rs"), &[])?;
+    copy(&api, &format!("{image}/allocator"), &format!("{tree}/allocator"), &[])?;
+
+    let mut stages = stages(&api, &folder)?;
+    let compiler = first_compiler(&api, &mut stages, &seed)?;
+    let shims = wrappers(&api, &mut stages, &format!("{fork}/rattle"), &compiler)?;
+    copy_file(&api, &shims, &format!("{tree}/antt.shims"))?;
+    for part in ["shims", "seed"] {
+        store::remove(&api, &format!("{folder}/{part}"))?;
     }
-    apply(&api, &taken, &sources, &["antt", "antt-facade", "allocator", "files"], &format!("{folder}/patch.log"))?;
-    copy(&api, &format!("{taken}/antt"), &format!("{tree}/antt"), &[])?;
-    copy(&api, &format!("{taken}/rattle/compiler/antt-facade/src"), &format!("{tree}/facade/src"), &[])?;
-    copy(&api, &format!("{taken}/{image}/allocator.rs"), &format!("{tree}/dll/src/allocator.rs"), &[])?;
-    copy(&api, &format!("{taken}/{image}/allocator"), &format!("{tree}/dll/src/allocator"), &[])?;
 
     set_flags(&api);
     let log = format!("{folder}/dll.log");
@@ -206,7 +207,6 @@ pub fn dll(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
     let built = format!("{target}/release/antt.dll");
     imports::check(&built, &store::read(&built)?, &[])?;
     replace(&api, &built, &made)?;
-    store::remove(&api, &taken)?;
     println!("{made}: SHA-256 {}", hex_digest(&api, &store::read(&made)?)?);
     Ok(true)
 }
@@ -577,10 +577,10 @@ fn build(api: &Api, stages: &mut Stages, name: &str, rattle: &str, compiler: &st
     Ok(format!("{stage}/out/rattle.exe"))
 }
 
-/// Refuses committed wrappers that aren't those that the built compiler asks for: `antt.dll` has them.
-fn check_shims(api: &Api, stages: &mut Stages, rattle: &str, compiler: &str, committed: &str) -> Result<(), String> {
+/// Has `compiler` write the wrappers that the compiler of the sources in `rattle` asks for, and returns the file.
+fn wrappers(api: &Api, stages: &mut Stages, rattle: &str, compiler: &str) -> Result<String, String> {
     let stage = stages.stage(api, "shims")?;
-    copy(api, rattle, &stage, &[])?;
+    copy(api, rattle, &stage, &[format!("{rattle}/bootstrap/image/windows")])?;
     make_folder(&format!("{stage}/out"))?;
     let units = crates(&stage, "compiler/antt")?;
     let Some(last) = units.last() else {
@@ -608,67 +608,55 @@ fn check_shims(api: &Api, stages: &mut Stages, rattle: &str, compiler: &str, com
             stages.run(&stage, &stage, compiler, &words)?;
         }
     }
-    let written = format!("{stage}/out/{}.shims", short(&last.label));
-    if store::read(&written)? != store::read(committed)? {
-        return Err(format!(
-            "the compiler asks for other wrappers than {committed} has: copy {written} over it, commit it, and run \
-             `coil dll` and `coil rattle` again"
-        ));
-    }
-    Ok(())
+    Ok(format!("{stage}/out/{}.shims", short(&last.label)))
 }
 
 /// Builds `rattle.exe` and the map of its functions.
-pub fn rattle(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
+pub fn rattle(fork: &str, folder: &str) -> Result<bool, String> {
     let api = Api::open()?;
     let folder = output(&api, folder)?;
-    let sources = real(&api, sources)?;
+    let fork = real(&api, fork)?;
+    check_fork(&fork)?;
     let dll = format!("{folder}/antt.dll");
-    if !Path::new(&dll).is_file() || !Path::new(&format!("{folder}/dll-tree/antt/Cargo.toml")).is_file() {
-        return Err(format!("{folder} has no antt.dll with its sources: run `coil dll PORT SOURCES {folder}` first"));
+    // Where `coil dll` assembled the DLL's sources.
+    let dll_tree = format!("{folder}/dll-tree");
+    if !Path::new(&dll).is_file() || !Path::new(&format!("{dll_tree}/antt.shims")).is_file() {
+        return Err(format!("{folder} has no antt.dll with its sources: run `coil dll {fork} {folder}` first"));
     }
-    let toolchain = trial::toolchain_folder();
-    let seed = format!("{toolchain}/{}", crate::project::toolchain(&format!("{toolchain}/toolchain.txt"))?.rattle);
+    let seed = seed()?;
     let tools = mingw()?;
     check_room(&api, &folder, RATTLE_ROOM.0, RATTLE_ROOM.1)?;
-    check_commit(&api, port, &folder)?;
 
     let tree = format!("{folder}/tree");
     store::remove(&api, &tree)?;
     // `rattle/antt` leads to the parts of AnTT that the logic takes, so the rest of AnTT isn't copied here.
-    let skipped = [format!("{port}/rattle/build")];
+    let skipped = [format!("{fork}/rattle/build"), format!("{fork}/{WINDOWS}")];
     for part in ["rattle", "x86-model"] {
-        copy(&api, &format!("{port}/{part}"), &format!("{tree}/{part}"), &skipped)?;
+        copy(&api, &format!("{fork}/{part}"), &format!("{tree}/{part}"), &skipped)?;
     }
 
-    // AnTT's command line, which prints one of the generated files. It is built where `coil dll` laid out the patched
-    // AnTT: the port's own doesn't build for Windows.
-    let patched_antt = format!("{folder}/dll-tree");
+    // AnTT's command line, which prints one of the generated files. It is built where `coil dll` laid out AnTT, with
+    // the stand-ins of that tree.
     set_flags(&api);
     let log = format!("{folder}/antt.log");
     println!("Cargo builds AnTT: {log}");
-    let target = format!("{patched_antt}/target-antt");
+    let target = format!("{dll_tree}/target-antt");
     let lock = format!("{folder}/lock/Cargo.lock");
     store::remove(&api, &lock)?;
-    copy(&api, &format!("{patched_antt}/antt/Cargo.lock"), &lock, &[])?;
+    copy(&api, &format!("{dll_tree}/antt/Cargo.lock"), &lock, &[])?;
     let lockfile = format!("resolver.lockfile-path='{lock}'");
     // The port's stand-in for mimalloc, `bootstrap/image/for-antt`, is made for Linux.
-    let allocator = format!("patch.crates-io.mimalloc.path='{sources}/mimalloc'");
-    let libc = format!("patch.crates-io.libc.path='{patched_antt}/winlibc'");
+    let allocator = format!("patch.crates-io.mimalloc.path='{dll_tree}/mimalloc'");
+    let libc = format!("patch.crates-io.libc.path='{dll_tree}/winlibc'");
     let words = [
         CARGO_TOOLCHAIN, "build", "--release", "--offline", "--package", "antt", "--target-dir", &target, "--config",
         &lockfile, "--config", &allocator, "--config", &libc,
         // It prints one listing, so it needs no whole-program optimization, which takes many minutes.
         "--config", "profile.release.lto=false", "--config", "profile.release.codegen-units=16",
     ];
-    run(&api, &program("cargo")?, &words, &format!("{patched_antt}/antt"), &log)?;
+    run(&api, &program("cargo")?, &words, &format!("{dll_tree}/antt"), &log)?;
 
-    let digest = hex_digest(&api, folder.as_bytes())?;
-    let mut stages = Stages {
-        api: Api::open()?,
-        sandbox: Sandbox::open(Api::open()?, &digest, &format!("{folder}/granted"))?,
-        folder: folder.clone(),
-    };
+    let mut stages = stages(&api, &folder)?;
     // Outside the container: there AnTT passes over the project's file, since it can't list the folders above it. It is
     // built of the sources whose build scripts Cargo already runs like this, and it is no compiler of the port.
     println!("AnTT prints the assembly");
@@ -684,35 +672,35 @@ pub fn rattle(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
         return Err(format!("AnTT printed no listing: {folder}/print.log"));
     };
     let listing = format!("{listing}\n");
-    generate(&api, &tree, listing.as_bytes())?;
 
-    // The sources of `rattle.exe` for Windows, then those of the compiler that builds it, which has our Windows layer.
-    let patch_log = format!("{folder}/patch.log");
-    apply(&api, &tree, &sources, &["windows", "whole"], &patch_log)?;
-    let patched = format!("{folder}/patched");
-    store::remove(&api, &patched)?;
-    copy(&api, &format!("{tree}/rattle"), &format!("{patched}/rattle"), &[])?;
-    apply(&api, &patched, &sources, &["emu", "map"], &patch_log)?;
-    let layer = format!("{patched}/rattle/compiler/backend/runtime_windows");
-    let objects = format!("{patched}/rattle/compiler/backend/object/src");
+    // The layer is made before the other generated files, since the hash of the sources counts it.
+    let layer = format!("{tree}/rattle/compiler/backend/runtime_windows");
+    let objects = format!("{tree}/rattle/compiler/backend/object/src");
     let layer_log = format!("{folder}/layer.log");
     println!("{tools}/bin/gcc.exe builds the layer for Linux's system calls, and the port's tests run over it");
     blobs(&api, &tools, &layer, &objects, &layer_log)?;
     test_layer(&api, &tools, &layer, &mut stages, &layer_log)?;
+    generate(&api, &tree, listing.as_bytes())?;
 
-    let first = stages.compiler(&api, "seed", &seed, &format!("{}/antt.dll", trial::parent(&seed)))?;
-    let patched_rattle = format!("{patched}/rattle");
-    let second = build(&api, &mut stages, "a", &patched_rattle, &first, &dll)?;
+    let sources = format!("{tree}/rattle");
+    let first = first_compiler(&api, &mut stages, &seed)?;
+    let second = build(&api, &mut stages, "a", &sources, &first, &dll)?;
     let second = stages.compiler(&api, "a-compiler", &second, &dll)?;
-    let made = build(&api, &mut stages, "b", &format!("{tree}/rattle"), &second, &dll)?;
+    let made = build(&api, &mut stages, "b", &sources, &second, &dll)?;
     let third = stages.compiler(&api, "b-compiler", &made, &dll)?;
-    check_shims(&api, &mut stages, &format!("{tree}/rattle"), &third, &format!("{sources}/dll/antt.shims"))?;
+    let asked = wrappers(&api, &mut stages, &sources, &third)?;
+    if store::read(&asked)? != store::read(&format!("{dll_tree}/antt.shims"))? {
+        return Err(format!(
+            "the compiler that was built asks for other wrappers than antt.dll has, which the seed {seed} wrote: build \
+             a toolchain of {folder}/rattle.exe and run `coil dll` and `coil rattle` with it"
+        ));
+    }
     imports::check(&made, &store::read(&made)?, &["antt.dll"])?;
     replace(&api, &made, &format!("{folder}/rattle.exe"))?;
     replace(&api, &format!("{made}.map"), &format!("{folder}/rattle.exe.map"))?;
     // The copies of the sources are large, and the logs say what was done with them.
     replace(&api, &format!("{layer}/src/blobs.rt"), &format!("{folder}/blobs.rt"))?;
-    for part in ["tree", "patched", "a", "b", "shims", "fuzz", "seed", "a-compiler", "b-compiler", "layer-test", "lock"] {
+    for part in ["tree", "a", "b", "shims", "fuzz", "seed", "a-compiler", "b-compiler", "layer-test", "lock"] {
         store::remove(&api, &format!("{folder}/{part}"))?;
     }
     println!("{folder}/rattle.exe: SHA-256 {}", hex_digest(&api, &store::read(&format!("{folder}/rattle.exe"))?)?);
