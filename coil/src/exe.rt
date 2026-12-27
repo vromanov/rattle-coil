@@ -629,7 +629,7 @@ fn compile(
     let stage = format!("{state}/stage/{}", crates[0].name);
     let log = format!("{state}/{}.log", crates[0].name);
     let digest = hex_digest(&api, state.as_bytes())?;
-    let mut sandbox = Sandbox::open(api, &digest, &format!("{state}/granted"))?;
+    let mut sandbox = Sandbox::open(api, &digest, &format!("{state}/granted"), &format!("{state}/times.log"))?;
     let api = Api::open()?;
     if !sandbox.has(&stage, true) {
         // A stage gets its grant while it is empty.

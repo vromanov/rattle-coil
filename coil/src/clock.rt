@@ -20,6 +20,13 @@ pub struct Clock {
     printer: Option<(Sender<String>, JoinHandle<()>)>,
 }
 
+/// Adds a line to a file of times. A time that can't be written fails no run.
+pub fn append(file: &str, line: &str) {
+    if let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(file) {
+        let _ = file.write_all(format!("{line}\n").as_bytes());
+    }
+}
+
 impl Clock {
     /// Starts the lines of one run with its date and time, and with what it checks.
     pub fn open(api: &Api, file: String, is_loud: bool, what: &str) -> Clock {
@@ -52,9 +59,7 @@ impl Clock {
     }
 
     fn keep(&self, line: &str) {
-        if let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(&self.file) {
-            let _ = file.write_all(format!("{line}\n").as_bytes());
-        }
+        append(&self.file, line);
     }
 
     pub fn say(&self, line: &str) {

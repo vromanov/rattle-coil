@@ -15,6 +15,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from reading import read_now  # noqa: E402
 from stand_in import slow  # noqa: E402
 
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
@@ -23,7 +24,7 @@ project = pathlib.Path(__file__).resolve().parent / "libs"
 for given in (toolchain,):
     if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
         sys.exit(f"{given} is the installed toolchain that all runs use: give this test a toolchain of its own")
-base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
+base = {name: value for name, value in os.environ.items() if name == "COIL_PLACES" or not name.startswith("COIL_")}
 base |= {"COIL_TOOLCHAIN": str(toolchain), "COIL_TIMES": "1", "COIL_SWEEP_WAIT": "1"}
 failed = []
 # Two worktrees of one project, each with its own state.
@@ -56,9 +57,12 @@ def check(name: str, holds: bool, detail: str = "") -> None:
 # A run has to be long enough to be met by a second one, and to be killed in the middle.
 slow(toolchain, 500)
 first = start("one", "together")
+first_said = read_now(first)
 time.sleep(1)
 second = start("two", "together")
-said = [run.communicate()[0] for run in (first, second)]
+said = [all_said() for all_said in (first_said, read_now(second))]
+for number, output in enumerate(said, 1):
+    (scratch / f"said-together-{number}.txt").write_text(output, encoding="utf-8")
 check("two runs at once both pass", first.returncode == 0 and second.returncode == 0, said[0][-300:] + said[1][-300:])
 # The lock is held to prove one step. So either run can prove a step and the other waits, but none is proved twice.
 check("they meet, and the one that waits says so", any("waiting for another run" in output for output in said),
@@ -81,6 +85,7 @@ killed.kill()
 rest = killed.communicate()[0]
 after = start("two", "killed")
 said_after = after.communicate()[0]
+(scratch / "said-after-the-kill.txt").write_text(said_after, encoding="utf-8")
 ran = steps_run(said_after)
 done = steps_run("".join(seen) + rest)
 check("after a killed run the next passes", after.returncode == 0, said_after[-600:])

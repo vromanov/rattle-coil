@@ -184,7 +184,8 @@ impl Run {
         }
         let started = Instant::now();
         let digest = hex_digest(&self.store.api, self.state.as_bytes())?;
-        self.sandbox = Some(Sandbox::open(self.store.api, &digest, &format!("{}/granted", self.state))?);
+        let (marks, times) = (format!("{}/granted", self.state), format!("{}/logs/times.log", self.state));
+        self.sandbox = Some(Sandbox::open(self.store.api, &digest, &marks, &times)?);
         self.clock.phase("the container", started);
         Ok(())
     }

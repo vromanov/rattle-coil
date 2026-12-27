@@ -154,7 +154,7 @@ fn stages(api: &Api, folder: &str) -> Result<Stages, String> {
     let digest = hex_digest(api, folder.as_bytes())?;
     Ok(Stages {
         api: Api::open()?,
-        sandbox: Sandbox::open(Api::open()?, &digest, &format!("{folder}/granted"))?,
+        sandbox: Sandbox::open(Api::open()?, &digest, &format!("{folder}/granted"), &format!("{folder}/times.log"))?,
         folder: String::from(folder),
     })
 }

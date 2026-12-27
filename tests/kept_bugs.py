@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
-environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
+environment = {name: value for name, value in os.environ.items() if name == "COIL_PLACES" or not name.startswith("COIL_")}
 environment |= {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(toolchain), "COIL_SWEEP_WAIT": "1"}
 crate = scratch / "project/kept"
 failed = []

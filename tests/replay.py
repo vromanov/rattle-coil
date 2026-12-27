@@ -61,9 +61,11 @@ def make(program: pathlib.Path, toolchain: pathlib.Path, new: pathlib.Path, is_r
             ignore=lambda folder, names: {"rattle.exe", "antt.dll"} & set(names),
         )
     else:
+        # Copies, not second names: a file with two names has one set of rights, so a grant on a test's folder would
+        # change the rights of the given toolchain's file, and with another container take them away.
         for file in few(toolchain):
             (new / file.relative_to(toolchain)).parent.mkdir(parents=True, exist_ok=True)
-            os.link(file, new / file.relative_to(toolchain))
+            shutil.copyfile(file, new / file.relative_to(toolchain))
     shutil.copy(program, new / compiler / "rattle.exe")
     records = new / "replay"
     records.mkdir()

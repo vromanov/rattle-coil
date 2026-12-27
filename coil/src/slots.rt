@@ -16,6 +16,21 @@ const PROCESSORS_EACH: usize = 2;
 
 const PIPES: &str = "\\\\.\\pipe\\";
 const HELD: &str = "coil.slot.";
+/// Runs that name their places here count among themselves alone. Tests do: what they run takes no time worth a
+/// place, and must take none from real work.
+const VARIABLE: &str = "COIL_PLACES";
+
+/// The name of this run's own places, if it has some: letters, digits, `-` and `_` of what the variable says.
+pub fn own_name() -> Option<String> {
+    let said = std::env::var(VARIABLE).ok()?;
+    let name: String = said.chars().filter(|&one| one.is_ascii_alphanumeric() || one == '-' || one == '_').collect();
+    (!name.is_empty()).then_some(name)
+}
+
+/// What stands before the number of a place in its names.
+fn before() -> String {
+    own_name().map_or_else(String::new, |name| format!("{name}."))
+}
 
 /// The places that this run holds: each the number, its mutex and the pipe that says who holds it.
 pub struct Slots {
@@ -78,6 +93,7 @@ fn holders(api: &Api) -> Vec<String> {
     let mut data: Vec<u16> = vec![0; 320];
     let find = call(api.kernel.get("FindFirstFileW"), &[pattern.as_ptr() as usize, data.as_mut_ptr() as usize]);
     let mut found = Vec::new();
+    let before = before();
     if find == usize::MAX {
         return found;
     }
@@ -85,9 +101,12 @@ fn holders(api: &Api) -> Vec<String> {
         let name = &data[22..282];
         let length = name.iter().position(|&unit| unit == 0).unwrap_or(name.len());
         let name = String::from_utf16_lossy(&name[..length]);
-        if let Some(rest) = name.strip_prefix(HELD) {
-            if let Some((_, who)) = rest.split_once('|') {
-                found.push(String::from(who));
+        if let Some(rest) = name.strip_prefix(HELD).and_then(|rest| rest.strip_prefix(before.as_str())) {
+            // Only a number is left before the holder: else it is a place of other runs, with a name of their own.
+            if let Some((number, who)) = rest.split_once('|') {
+                if number.chars().all(|one| one.is_ascii_digit()) {
+                    found.push(String::from(who));
+                }
             }
         }
         if call(api.kernel.get("FindNextFileW"), &[find, data.as_mut_ptr() as usize]) as u32 == 0 {
@@ -117,7 +136,7 @@ impl Slots {
             if self.held.iter().any(|&(held, _, _)| held == number) {
                 continue;
             }
-            let name = wide(&format!("Global\\coil.place.{number}"));
+            let name = wide(&format!("Global\\coil.place.{}{number}", before()));
             let mutex = call(self.api.kernel.get("CreateMutexW"), &[0, 0, name.as_ptr() as usize]);
             // One of another user's runs, which this one may not open, holds its place.
             if mutex == 0 {
@@ -130,7 +149,7 @@ impl Slots {
                 continue;
             }
             let since = local_time(&self.api);
-            let pipe = wide(&format!("{PIPES}{HELD}{number}|`{}` since {since}", label()));
+            let pipe = wide(&format!("{PIPES}{HELD}{}{number}|`{}` since {since}", before(), label()));
             // PIPE_ACCESS_DUPLEX, bytes, one of its name.
             let pipe = call(self.api.kernel.get("CreateNamedPipeW"), &[pipe.as_ptr() as usize, 3, 0, 1, 0, 0, 0, 0]);
             self.held.push((number, mutex, pipe));

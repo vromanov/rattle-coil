@@ -255,6 +255,8 @@ If the home's drive has clusters over 64 KB, `coil` says so once a day at most: 
 | `COIL_LIMIT_GB` | what the states and the proved parts may take on the disk, in GB of 10⁹ bytes. Without it: 40. The state of the run stays, also above it |
 | `COIL_DAYS` | a state that no run used for so many days is deleted. Without it: 14 |
 | `COIL_SWEEP_WAIT` | set it, and a run ends only when the clean-up after it has |
+| `COIL_CONTAINER` | a name, and the run's programs start in a container of that name's own. For tests alone, which delete it |
+| `COIL_PLACES` | a name, and the run counts places of its own with those of the same name. For tests alone: such a run keeps no limit with the others |
 | `COIL_TIMES` | set it, and each step prints its seconds |
 | `COIL_WAIT_SECONDS` | the longest that `coil` waits for a lock or a program. Without it: an hour, and 4 hours for a whole command that `all` runs |
 

@@ -46,6 +46,7 @@ py -I tests/first_user.py out/coil.exe EMPTY TOOLCHAIN           # what a first 
 py -I tests/target_note.py out/coil.exe EMPTY TOOLCHAIN          # a verdict says what isn't proved for Windows
 py -I tests/forgets.py out/coil.exe EMPTY TOOLCHAIN CRATES       # a plan that forgets a step is refused
 py -I tests/sample.py out/coil.exe NEW TOOLCHAIN                 # `all --sample` runs the marked bugs alone
+py -I tests/container.py out/coil.exe EMPTY TOOLCHAIN            # runs at once start their programs, none fails
 py -I tests/licenses.py SCRATCH                                  # a release's missing license is named
 py -I tests/archive.py EMPTY                                     # what the zip of a release holds
 py -I tests/misfit.py out/coil.exe SCRATCH NEW TOOLCHAIN         # a fault of bugs.toml is told first

@@ -28,11 +28,18 @@ pub struct Sandbox {
     /// The file that names each folder and file whose grant was finished.
     marks: String,
     marked: BTreeSet<String>,
+    times: String,
 }
 
 /// The one profile of `coil`. Windows starts a program in a container only if the container has a profile, which is a
 /// folder and keys on the user's drive: so there is one, made once.
 const PROFILE: &str = "coil.prover";
+
+/// A test names a container of its own with this, which it can delete without harm to anybody's runs.
+const OWN_CONTAINER: &str = "COIL_CONTAINER";
+
+/// How often the profile is asked for while Windows has none: a `coil` without the lock can be at it too.
+const PROFILE_TRIES: u64 = 3;
 
 /// A capability that only `coil` names: its number is made from `coil.shared` as Windows makes a named capability's.
 const SHARED: &str =
@@ -41,6 +48,61 @@ const SHARED: &str =
 /// What a grant to read and run holds, and one to change.
 const TO_READ: u32 = 0x12_00A9;
 const TO_CHANGE: u32 = 0x13_01BF;
+
+/// Whether Windows has a profile for this container. It changes nothing.
+fn has_profile(api: &Api, sid_text: &str) -> bool {
+    let sid = wide(sid_text);
+    // Windows allocates the folder's name, once a run or for a report: it stays until the run ends.
+    let mut folder: [usize; 1] = [0];
+    let get = api.userenv.get("GetAppContainerFolderPath");
+    call(get, &[sid.as_ptr() as usize, folder.as_mut_ptr() as usize]) as u32 == 0
+}
+
+fn profile_name() -> String {
+    let asked = std::env::var(OWN_CONTAINER).unwrap_or_default();
+    let own: String = asked.chars().filter(|one| one.is_ascii_alphanumeric() || *one == '-').take(30).collect();
+    if own.is_empty() { String::from(PROFILE) } else { format!("{PROFILE}.{own}") }
+}
+
+/// Makes the container's profile if Windows has none, and only then. Calls of `CreateAppContainerProfile` that overlap
+/// can delete the profile, also one that was there, and then each start in the container fails with error 2 until a
+/// call makes it again. So the runs of `coil` make it one at a time.
+fn make_profile(api: &Api, sid_text: &str, times: &str) -> Result<(), String> {
+    if has_profile(api, sid_text) {
+        return Ok(());
+    }
+    // A lock for each container: a test with its own holds up nobody else.
+    let name = wide(&format!("Global\\{}.making", profile_name()));
+    // One of another user's runs can't be opened: its user has a profile of their own.
+    let mutex = call(api.kernel.get("CreateMutexW"), &[0, 0, name.as_ptr() as usize]);
+    // WAIT_OBJECT_0, or WAIT_ABANDONED: its holder died.
+    let is_held = mutex != 0 && matches!(call(api.kernel.get("WaitForSingleObject"), &[mutex, 30_000]) as u32, 0 | 0x80);
+    let profile = path_units(&profile_name());
+    let mut status = 0;
+    let mut tries = 0;
+    while tries < PROFILE_TRIES && !has_profile(api, sid_text) {
+        std::thread::sleep(std::time::Duration::from_millis(100 * tries));
+        let mut sid: [usize; 1] = [0];
+        // Its name, how it is shown and what it is for are all the same, and it has no capability of its own.
+        let shown = profile.as_ptr() as usize;
+        let create = api.userenv.get("CreateAppContainerProfile");
+        status = call(create, &[shown, shown, shown, 0, 0, sid.as_mut_ptr() as usize]) as u32;
+        let line = format!("  the container had no profile: asked Windows to make it, HRESULT {status:#x}");
+        eprintln!("coil:{line}");
+        crate::clock::append(times, &line);
+        tries += 1;
+    }
+    if is_held {
+        call(api.kernel.get("ReleaseMutex"), &[mutex]);
+    }
+    if mutex != 0 {
+        close(api, mutex);
+    }
+    if !has_profile(api, sid_text) {
+        return Err(format!("the container of coil can't be made: HRESULT {status:#x}"));
+    }
+    Ok(())
+}
 
 /// A string of Windows that was made for the caller, as text.
 fn read_wide(api: &Api, address: usize) -> String {
@@ -82,6 +144,36 @@ pub fn command_line(words: &[String]) -> String {
         line.push('"');
     }
     line
+}
+
+/// What a start that failed says of what it needed: each path and whether it was there just after, and what the
+/// sweepers did last. Windows says only that something wasn't there, and a clean-up of another run can have taken it.
+fn what_was_there(program: &str, folder: &str, scratch: &str, log: &str, has_container: bool) -> String {
+    let beside = program.rsplit_once('/').map_or(".", |(beside, _)| beside);
+    let needed = [
+        ("the program", String::from(program)), ("the library that it loads", format!("{beside}/antt.dll")),
+        ("the folder to start in", String::from(folder)), ("the folder for its files", String::from(scratch)),
+        ("its log", String::from(log)),
+    ];
+    let mut said = String::from("coil: what the start needed, just after it failed:");
+    for (what, path) in &needed {
+        let is_there = if std::path::Path::new(path).exists() { "there" } else { "NOT there" };
+        said.push_str(&format!("\ncoil:   {what} {path}: {is_there}"));
+    }
+    let is_there = if has_container { "there" } else { "NOT there" };
+    said.push_str(&format!("\ncoil:   the profile of the container: {is_there}"));
+    // A sweeper writes what it deleted beside the states, or in the one state that was named.
+    let state = folder.split("/stage/").next().unwrap_or(folder);
+    for place in [String::from(state), crate::trial::home()] {
+        let Ok(text) = std::fs::read_to_string(format!("{place}/sweeps.log")) else {
+            continue;
+        };
+        let last: Vec<&str> = text.lines().rev().take(3).collect();
+        for line in last.iter().rev() {
+            said.push_str(&format!("\ncoil:   {place}/sweeps.log: {line}"));
+        }
+    }
+    said
 }
 
 /// What a run of a program needs: the program's file, its words with its name first, the folder that it starts in, the
@@ -584,25 +676,15 @@ pub fn share(api: &Api, folder: &str, log: &str) -> Result<(), String> {
 
 impl Sandbox {
     /// The container, with the capability that the digest of the state's folder names.
-    pub fn open(api: Api, digest: &str, marks: &str) -> Result<Sandbox, String> {
-        let profile = path_units(PROFILE);
+    /// `times` is the file that says if the container had to be made.
+    pub fn open(api: Api, digest: &str, marks: &str, times: &str) -> Result<Sandbox, String> {
+        let profile = path_units(&profile_name());
         let mut sid: [usize; 1] = [0];
-        let made = call(
-            api.userenv.get("CreateAppContainerProfile"),
-            &[
-                profile.as_ptr() as usize, profile.as_ptr() as usize, profile.as_ptr() as usize, 0, 0,
-                sid.as_mut_ptr() as usize,
-            ],
-        ) as u32;
-        // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS): another run made it.
-        let status = if made != 0x8007_00b7 {
-            made
-        } else {
-            let derive = api.userenv.get("DeriveAppContainerSidFromAppContainerName");
-            call(derive, &[profile.as_ptr() as usize, sid.as_mut_ptr() as usize]) as u32
-        };
+        // The container's SID follows from its name, with a profile or without one.
+        let derive = api.userenv.get("DeriveAppContainerSidFromAppContainerName");
+        let status = call(derive, &[profile.as_ptr() as usize, sid.as_mut_ptr() as usize]) as u32;
         if status != 0 {
-            return Err(format!("the container of coil can't be made: HRESULT {status:#x}"));
+            return Err(format!("the container of coil has no SID: HRESULT {status:#x}"));
         }
         let mut address: [usize; 1] = [0];
         if call(api.advapi.get("ConvertSidToStringSidW"), &[sid[0], address.as_mut_ptr() as usize]) as u32 == 0 {
@@ -610,12 +692,14 @@ impl Sandbox {
         }
         let sid_text = read_wide(&api, address[0]);
         call(api.kernel.get("LocalFree"), &[address[0]]);
+        make_profile(&api, &sid_text, times)?;
         let marked = fs::read_to_string(marks).unwrap_or_default().lines().map(String::from).collect();
         let shared = sid_of(&api, SHARED)?;
         let state_text = capability(digest)?;
         let state = sid_of(&api, &state_text)?;
         let marks = String::from(marks);
-        Ok(Sandbox { api, sid: sid[0], sid_text, state, state_text, shared, pack: None, marks, marked })
+        let times = String::from(times);
+        Ok(Sandbox { api, sid: sid[0], sid_text, state, state_text, shared, pack: None, marks, marked, times })
     }
 
     /// Whether the grant of this path was finished, and is still there.
@@ -705,7 +789,20 @@ impl Sandbox {
         }
         block.push(0);
         let start = Start { program, words, folder, log, environment: Some(block), job, hidden: false };
-        begin(&self.api, &start, self.sid, &[self.shared, self.state])
+        let mut started = begin(&self.api, &start, self.sid, &[self.shared, self.state]);
+        // An older `coil` beside this one can still delete the profile, and no start works without it. It can be back by
+        // the time that it is looked for, so each start that failed is tried once more, with the profile made if it is
+        // gone. A start that fails again ends the run with no answer.
+        if let Err(problem) = &started {
+            let line = format!("  a program did not start, and is started once more: {problem}");
+            make_profile(&self.api, &self.sid_text, &self.times)?;
+            started = begin(&self.api, &start, self.sid, &[self.shared, self.state]);
+            crate::clock::append(&self.times, &line);
+        }
+        started.map_err(|problem| {
+            let container = has_profile(&self.api, &self.sid_text);
+            format!("{problem}\n{}", what_was_there(program, folder, &scratch, log, container))
+        })
     }
 
     pub fn finish(&self, running: Running) -> Result<(u32, f64), String> {

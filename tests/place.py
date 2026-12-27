@@ -15,6 +15,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from reading import read_now  # noqa: E402
+
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 # What a test writes into is its own. Never the toolchain that a home's `current` names: every run reads that one.
 for above in (toolchain, *toolchain.parents):
@@ -123,7 +126,7 @@ runs = [
                      stderr=subprocess.STDOUT, text=True, errors="replace")
     for number in range(2)
 ]
-said = [one.communicate()[0] for one in runs]
+said = [all_said() for all_said in [read_now(one) for one in runs]]
 check("two runs at once both pass", all(one.returncode == 0 for one in runs), said[0][-300:] + said[1][-300:])
 check("one of them takes it over", sum("reading its" in output for output in said) == 1, said[0][-400:] + said[1][-400:])
 

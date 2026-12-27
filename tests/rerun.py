@@ -20,7 +20,7 @@ project = pathlib.Path(__file__).resolve().parent / "libs"
 for given in (toolchain,):
     if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
         sys.exit(f"{given} is the installed toolchain that all runs use: give this test a toolchain of its own")
-base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
+base = {name: value for name, value in os.environ.items() if name == "COIL_PLACES" or not name.startswith("COIL_")}
 environment = base | {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(toolchain)}
 # No clean-up goes on after a run: the test looks at its folders, and deletes them.
 environment["COIL_SWEEP_WAIT"] = "1"

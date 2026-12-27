@@ -16,6 +16,8 @@ import time
 
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
+# Places of this test's own: it holds all of them, which would stop all other work of the computer.
+base["COIL_PLACES"] = "tests-beside"
 crates = scratch / "project"
 failed = []
 
@@ -73,11 +75,11 @@ kernel.CreateMutexW.restype = ctypes.c_void_p
 kernel.CreateNamedPipeW.restype = ctypes.c_void_p
 held = []
 for number in range(16):
-    mutex = kernel.CreateMutexW(None, False, f"Global\\coil.place.{number}")
+    mutex = kernel.CreateMutexW(None, False, f"Global\\coil.place.tests-beside.{number}")
     deadline = time.monotonic() + 900
     while kernel.WaitForSingleObject(ctypes.c_void_p(mutex), 200) not in (0, 0x80) and time.monotonic() < deadline:
         pass
-    pipe = kernel.CreateNamedPipeW(f"\\\\.\\pipe\\coil.slot.{number}|`the test` since now", 3, 0, 1, 0, 0, 0, None)
+    pipe = kernel.CreateNamedPipeW(f"\\\\.\\pipe\\coil.slot.tests-beside.{number}|`the test` since now", 3, 0, 1, 0, 0, 0, None)
     held.append((mutex, pipe))
 waiting = subprocess.Popen(
     [str(coil), "trial", str(crates / "words")], env=environment("other"), stdout=subprocess.PIPE,

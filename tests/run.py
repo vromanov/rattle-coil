@@ -29,12 +29,13 @@ WORDS: dict[str, list[str]] = {
     "rerun": ["{coil}", "{work}", "{toolchain}"],
     "shared": ["{coil}", "{work}", "{toolchain}"],
     "twins": ["{coil}", "{work}", "{toolchain}"],
+    "container": ["{coil}", "{work}", "{toolchain}"],
 }
 
 
 def stand_in_said(own: pathlib.Path) -> str:
     """What the stand-in refused, as lines that are shown first. `coil` says only that the step gave no answer."""
-    for log in own.rglob("*.log"):
+    for log in (path for path in own.rglob("*.log") if path.is_file()):
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
         for at, line in enumerate(lines):
             if line.startswith("error: the stand-in"):
@@ -51,6 +52,8 @@ def run(name: str, coil: str, program: str, given: str, scratch: pathlib.Path) -
     if "{toolchain}" in WORDS[name]:
         subprocess.run([sys.executable, "-I", str(TESTS / "replay.py"), "make", program, given, str(toolchain)], check=True)
     environment = {key: value for key, value in os.environ.items() if not key.startswith("COIL_")}
+    # Places of the tests' own: a stand-in's call costs almost nothing, and takes no place from real work.
+    environment["COIL_PLACES"] = os.environ.get("COIL_PLACES", "tests")
     done = subprocess.run(
         [sys.executable, "-I", str(TESTS / f"{name}.py"), *words], env=environment, capture_output=True,
         encoding="utf-8", errors="replace",

@@ -23,7 +23,7 @@ from stand_in import slow  # noqa: E402
 
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 # A shared part of one's own is kept: without it the toolchain's is taken.
-environment = {name: value for name, value in os.environ.items() if name == "COIL_SHARED" or not name.startswith("COIL_")}
+environment = {name: value for name, value in os.environ.items() if name in ("COIL_PLACES", "COIL_SHARED") or not name.startswith("COIL_")}
 environment |= {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(toolchain), "COIL_TIMES": "1"}
 failed: list[str] = []
 numbers = itertools.count()

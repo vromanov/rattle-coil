@@ -176,6 +176,11 @@ fn main() -> ExitCode {
     if words.first().map(String::as_str) != Some("sweep") {
         drive::note(&trial::home());
     }
+    // Said, so that nobody takes such a run for one that keeps the computer's limit.
+    let proves = matches!(words.first().map(String::as_str), Some("all" | "bugs" | "build" | "trial"));
+    if let Some(name) = slots::own_name().filter(|_| proves) {
+        eprintln!("coil: this run counts places of its own, `{name}`, as COIL_PLACES says");
+    }
     if let Err(problem) = line_ends::check(&words) {
         return answered(Err(problem));
     }

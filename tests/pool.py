@@ -17,7 +17,7 @@ import time
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:4])
 without_shared = sys.argv[4:] == ["--without-shared"]
 project = pathlib.Path(__file__).resolve().parent / "libs"
-base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
+base = {name: value for name, value in os.environ.items() if name == "COIL_PLACES" or not name.startswith("COIL_")}
 crates = scratch / "project"
 failed = []
 LIBRARIES = ("steps", "buffer", "words")

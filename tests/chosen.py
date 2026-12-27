@@ -15,6 +15,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from aside import discard  # noqa: E402
+from reading import read_now  # noqa: E402
 
 coil, project, scratch, toolchain, port, programs = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
@@ -77,13 +78,15 @@ try:
     check("the same files are laid once", code == 0 and "laid out before" in said, said)
 
     prepares = [start("prepare", laid)]
+    outputs = [read_now(prepares[0])]
     time.sleep(3)
     prepares.append(start("prepare", laid))
+    outputs.append(read_now(prepares[-1]))
     trials: list[tuple[int, str, float]] = []
     while any(process.poll() is None for process in prepares):
         trials.append(run("trial", str(library)))
         time.sleep(5)
-    said_by = [process.communicate()[0] for process in prepares]
+    said_by = [all_said() for all_said in outputs]
     check("both prepares end well", all(process.returncode == 0 for process in prepares), "\n".join(said_by))
     check(
         "the second waits, and then does nothing",
