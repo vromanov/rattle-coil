@@ -94,24 +94,37 @@ check("its build and its bugs are not as wanted", "build words: NOT as wanted" i
 check("and it ends with 1", code == 1, f"{code} {said[-600:]}")
 written(source, healthy)
 
-# A prover that is ended by somebody: that can pass, so it runs again.
+# A prover that is ended by somebody. `all` starts its pool's provers itself: what one of those left is proved by the
+# command of its own that `all` starts next. That command's prover is ended too: that can pass, so it runs again.
 running = subprocess.Popen(
     [str(coil), "all", str(crates / "words"), "--again"], env=environment, stdout=subprocess.PIPE,
     stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
 )
-find = (
+of_pool = (
+    f"Get-CimInstance Win32_Process -Filter \"ParentProcessId={running.pid} and Name='rattle.exe'\" | "
+    "Select-Object -First 1 -ExpandProperty ProcessId"
+)
+of_command = (
     f"$mine = Get-CimInstance Win32_Process -Filter \"ParentProcessId={running.pid} and Name='{coil.name}'\"; "
     "foreach ($one in $mine) { Get-CimInstance Win32_Process -Filter \"ParentProcessId=$($one.ProcessId) and "
     "Name='rattle.exe'\" | Select-Object -First 1 -ExpandProperty ProcessId }"
 )
-victim = ""
-while not victim and running.poll() is None:
-    found = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.split()
-    victim = found[0] if found else ""
-if victim:
-    subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {victim} -Force"], check=True)
+
+
+def end(find: str) -> bool:
+    """Ends the first prover that `find` names, as soon as one runs."""
+    while running.poll() is None:
+        found = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.split()
+        if found:
+            stop = f"Stop-Process -Id {found[0]} -Force"
+            return subprocess.run(["powershell", "-NoProfile", "-Command", stop]).returncode == 0
+    return False
+
+
+ended = [end(of_pool), end(of_command)]
 said = running.communicate()[0].replace("\r\n", "\n")
-check("a prover was ended", bool(victim), said[-600:])
+check("a prover of the pool was ended", ended[0], said[-600:])
+check("and then one of a command", ended[1], said[-600:])
 check("its run runs again", said.count("no answer, run again") == 1, said[-900:])
 check("and then all is as wanted", running.returncode == 0 and "build words: as wanted" in said, f"{running.returncode} {said[-900:]}")
 
