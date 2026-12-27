@@ -7,7 +7,7 @@
 
 use crate::sandbox;
 use crate::sha::hex_digest;
-use crate::win::{
+use crate::win::{BUSY, BUSY_TRIES, wait_busy, 
     Api, IS_FOLDER, IS_LINK, IS_READ_ONLY, case_sensitive, clear_attributes, copy_file, delete_file, delete_folder,
     full_path, hard_link, list, stat, taken,
 };
@@ -16,7 +16,21 @@ use std::fs;
 use std::path::Path;
 
 pub fn read(path: &str) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|error| format!("{path} can't be read: {error}"))
+    let mut tries = 0;
+    loop {
+        match fs::read(path) {
+            Ok(data) => return Ok(data),
+            // Another program holds the file for a moment. The library names it in its own way, not by Windows' number.
+            Err(error) if tries < BUSY_TRIES && error.to_string().contains(BUSY) => {
+                tries += 1;
+                if tries == 1 {
+                    eprintln!("coil: another program holds {path}: waiting for it");
+                }
+                wait_busy(&Api::open()?, tries);
+            }
+            Err(error) => return Err(format!("{path} can't be read: {error}")),
+        }
+    }
 }
 
 /// The folder of the file, made if it isn't there.

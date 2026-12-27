@@ -6,7 +6,7 @@
 use crate::sandbox::Running;
 use crate::store;
 use crate::trial::{self, Run, conclude, no_answer, said_in, texts};
-use crate::win::is_error_console;
+use crate::win::{BUSY, BUSY_TRIES, is_error_console, wait_busy};
 use plan::Step;
 use std::time::Instant;
 
@@ -69,14 +69,24 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
     let mut idle: Vec<usize> = (0..workers).rev().collect();
     let mut trying: Vec<Trying> = Vec::new();
     let mut next = 0;
+    // The copies that found a file held by another program, to run again, and how often each has.
+    let mut again: Vec<usize> = Vec::new();
+    let mut tries = vec![0; variants.len()];
     let mut done = 0;
     let is_watched = is_error_console(&run.store.api);
-    while next < variants.len() || !trying.is_empty() {
-        while next < variants.len() {
+    while next < variants.len() || !again.is_empty() || !trying.is_empty() {
+        while next < variants.len() || !again.is_empty() {
             let Some(worker) = idle.pop() else {
                 break;
             };
-            let variant = &variants[next];
+            let number = match again.pop() {
+                Some(number) => number,
+                None => {
+                    next += 1;
+                    next - 1
+                }
+            };
+            let variant = &variants[number];
             let since = Instant::now();
             run.open_stage(&format!("bug{worker}"))?;
             run.grant_toolchain(step)?;
@@ -97,8 +107,7 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
                 return Err(String::from("there is no sandbox"));
             };
             let running = sandbox.begin(&program, &words, &stage, &format!("{stage}/tmp"), &log, job)?;
-            trying.push(Trying { running, variant: next, worker, since });
-            next += 1;
+            trying.push(Trying { running, variant: number, worker, since });
         }
         let Some(sandbox) = &run.sandbox else {
             return Err(String::from("there is no sandbox"));
@@ -108,6 +117,13 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
         let one = trying.remove(at);
         let (code, busy) = sandbox.finish(one.running)?;
         let mut printed = said_in(&run.log(&format!("bug{}", one.worker)))?;
+        if code != 0 && tries[one.variant] < BUSY_TRIES && printed.contains(BUSY) {
+            tries[one.variant] += 1;
+            wait_busy(&run.store.api, tries[one.variant]);
+            again.push(one.variant);
+            idle.push(one.worker);
+            continue;
+        }
         let has_theorem = run.store.exists(&format!("{}/bug{}/{theorem}", trial::parent(&run.store.stage), one.worker));
         let lost = no_answer(&printed, code);
         conclude(&mut printed, code, has_theorem, name);

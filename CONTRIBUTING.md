@@ -17,14 +17,16 @@ coil all judge keep link plan table   # the proof and the planted bugs of its li
 ```
 
 The tests try `out/coil.exe` on folders that they make. They need Python. `SCRATCH` is a folder for their files,
-`EMPTY` one that doesn't exist yet, `TOOLCHAIN` a proved toolchain and `CRATES` the folder `crates` of rattle-base:
+`EMPTY` one that doesn't exist yet, `TOOLCHAIN` a proved toolchain and `CRATES` the folder `crates` of rattle-base.
+`TEST_TOOLCHAIN` is a proved toolchain of the test's own. A test that writes into a toolchain, or holds its files, never
+takes the installed one, which every run reads: `held.py`, `place.py` and `planted.py` refuse it.
 
 ```
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN     # a kept answer is of its text alone
-py -I tests/kept_compiled.py out/coil.exe SCRATCH NEW TEST_TOOLCHAIN  # a build without a verdict, kept
+py -I tests/kept_compiled.py out/coil.exe SCRATCH NEW TOOLCHAIN OTHER  # a build without a verdict, kept
 py -I tests/key.py out/coil.exe PROJECT EMPTY TOOLCHAIN         # which changes of coil drop the kept answers
 py -I tests/logic.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # new digests of the logic drop a trial's cache
-py -I tests/place.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # a toolchain at a new place, two first runs at once
+py -I tests/place.py out/coil.exe PROJECT EMPTY TEST_TOOLCHAIN  # a toolchain at a new place, two first runs at once
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN       # no file is changed by a second name
@@ -40,6 +42,7 @@ py -I tests/licenses.py SCRATCH                                  # a release's m
 py -I tests/archive.py EMPTY                                     # what the zip of a release holds
 py -I tests/misfit.py out/coil.exe SCRATCH NEW TOOLCHAIN         # a fault of bugs.toml is told first
 py -I tests/rerun.py out/coil.exe SCRATCH NEW TOOLCHAIN          # `all` reruns only what can pass
+py -I tests/held.py out/coil.exe SCRATCH NEW TEST_TOOLCHAIN     # a file held for a moment is waited for
 ```
 
 The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of

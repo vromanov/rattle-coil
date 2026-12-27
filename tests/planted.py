@@ -17,6 +17,10 @@ coil, project, state, toolchain = (pathlib.Path(word).resolve() for word in sys.
 # A home of the test's own: no answer that another run kept is taken, and none is left.
 environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain), COIL_TIMES="1", COIL_HOME=f"{state}-home")
 failed = []
+# What a test writes into is its own. Never the toolchain that a home's `current` names: every run reads that one.
+for above in (pathlib.Path(environment.get("COIL_SHARED", toolchain / "proved")).resolve(), *pathlib.Path(environment.get("COIL_SHARED", toolchain / "proved")).resolve().parents):
+    if above.parent.name == "toolchains" and (above.parent.parent / "current").is_file():
+        sys.exit(f"{above} is the installed toolchain that all runs use: give this test a copy of its own")
 
 
 def run(command: str) -> tuple[int, str, list[str]]:

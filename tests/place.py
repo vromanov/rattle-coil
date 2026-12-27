@@ -3,7 +3,8 @@
     py -I tests/place.py COIL PROJECT SCRATCH TOOLCHAIN
 
 PROJECT has `steps`. SCRATCH doesn't exist yet, lies on the disk of TOOLCHAIN and is deleted by nobody. TOOLCHAIN is a
-proved toolchain: nothing of it is proved again, and nothing in it is written. The test copies it once, 5 GB.
+proved toolchain of the test's own, never an installed one: the copies here are of second names, so they share its
+files and their rights. Nothing of it is proved again. The test copies it once, 5 GB.
 """
 
 import ctypes
@@ -15,6 +16,10 @@ import sys
 import time
 
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+# What a test writes into is its own. Never the toolchain that a home's `current` names: every run reads that one.
+for above in (toolchain, *toolchain.parents):
+    if above.parent.name == "toolchains" and (above.parent.parent / "current").is_file():
+        sys.exit(f"{above} is the installed toolchain that all runs use: give this test a copy of its own")
 base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
 failed = []
 # What a run writes, and what says where the toolchain is: no copy takes them over.

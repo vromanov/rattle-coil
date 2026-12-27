@@ -1,11 +1,11 @@
 """The kept answer of a build that gets no verdict: it is taken while all that the compile reads is the same, and it
 falls with a changed line in the program, in a library that it calls, in its C stand-in or in the toolchain.
 
-    py -I tests/kept_compiled.py COIL PROJECT SCRATCH TOOLCHAIN
+    py -I tests/kept_compiled.py COIL PROJECT SCRATCH TOOLCHAIN OTHER
 
 PROJECT has `pipe_check`, a program with foreign code, `kept_check`, one whose rule says `proved = False`, and all below
-them. SCRATCH doesn't exist yet. TOOLCHAIN is a proved one that the test may touch: the time of the last write of one of
-its files is changed and put back. A stand-in is made with the GCC that COIL_GCC names.
+them. SCRATCH doesn't exist yet. TOOLCHAIN and OTHER are two proved ones, and neither is touched. A stand-in is made
+with the GCC that COIL_GCC names.
 """
 
 import os
@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 
-coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+coil, project, scratch, toolchain, other = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_") or name == "COIL_GCC"}
 environment |= {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(toolchain)}
 failed = []
@@ -78,16 +78,14 @@ anew_then_known("pipe_check", FOREIGN, "a new include")
 header.write_text("/* two */\n")
 anew_then_known("pipe_check", FOREIGN, "a line of the included header")
 
-# The toolchain: one file of it is written again.
-library = next((toolchain / "external").rglob("*.rt"))
-stamp = library.stat()
-try:
-    os.utime(library, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 10**9))
-    for program, words in (("pipe_check", FOREIGN), ("kept_check", NOTHING)):
-        code, said, is_known = built(program)
-        check(f"{program}: a written file of the toolchain makes it run anew", code == 1 and not is_known, said[-600:])
-finally:
-    os.utime(library, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+# Another toolchain: what was kept under this one says nothing there.
+environment["COIL_TOOLCHAIN"] = str(other)
+for program, words in (("pipe_check", FOREIGN), ("kept_check", NOTHING)):
+    code, said, is_known = built(program)
+    check(f"{program}: another toolchain makes it run anew", code == 1 and words in said and not is_known, said[-600:])
+environment["COIL_TOOLCHAIN"] = str(toolchain)
+code, said, is_known = built("pipe_check")
+check("pipe_check: and it is still known under the first", code == 1 and is_known, said[-600:])
 
 # `all` tells both as known, with their own words.
 code, said = run("all", str(scratch / "project/pipe_check"), str(scratch / "project/kept_check"))

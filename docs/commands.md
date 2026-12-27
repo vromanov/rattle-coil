@@ -231,6 +231,9 @@ little memory. `coil` calls none of them a refusal. `trial` and `build` end with
 `unknown: no answer, run it again`, it doesn't count as refused, and `coil` ends with 2. Run it again: a damaged
 output is found, and its step runs again.
 
+A file that another program holds for a moment is no failure: `coil` waits for it, and starts the compiler again, up to
+five times in 15 seconds.
+
 `all` tries such a run a second time, and only such a run: a program that was ended, or a failure that says `Run it
 again`. What your files or the setup decide is told once, before anything is proved, with all the libraries that it
 stops: a folder of `crates.paths` that isn't there, a missing or circular dependency, a fault of `bugs.toml`.

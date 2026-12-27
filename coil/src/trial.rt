@@ -12,7 +12,7 @@ use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
 use crate::tool::files::shown_line;
-use crate::win::{Api, RUN_AGAIN, close, full_path, list, program_path, stat, wait_lock};
+use crate::win::{Api, BUSY, BUSY_TRIES, RUN_AGAIN, close, wait_busy, full_path, list, program_path, stat, wait_lock};
 use keep::Read;
 use plan::{Kind, Step, Tools};
 use std::collections::BTreeSet;
@@ -303,16 +303,31 @@ impl Run {
         let scratch = format!("{stage}/tmp");
         let (program, words) = self.command(step, name)?;
         let log = self.log(name);
-        let Some(sandbox) = &self.sandbox else {
-            return Err(String::from("there is no sandbox"));
+        let mut tries = 0;
+        let (code, said) = loop {
+            let Some(sandbox) = &self.sandbox else {
+                return Err(String::from("there is no sandbox"));
+            };
+            let ran = Instant::now();
+            let (code, busy) = sandbox.run(&program, &words, &stage, &scratch, &log)?;
+            // Much less time on a processor than in all means that it waited, for a processor or for the disk.
+            let took = ran.elapsed().as_secs_f64();
+            self.clock.say(&format!("  the program of {name}: {took:.2} s, {busy:.2} s on a processor"));
+            let said = said_in(&log)?;
+            // A file that another program holds for a moment says nothing: the program starts again.
+            if code == 0 || tries == BUSY_TRIES || !said.contains(BUSY) {
+                break (code, said);
+            }
+            tries += 1;
+            self.clock.say(&format!("  {name}: a file is held by another program, try {tries} of {BUSY_TRIES}"));
+            wait_busy(&self.store.api, tries);
+            // A cache that the step was at when it ended is not one.
+            if let Some(cache) = cache {
+                self.store.remove(&format!("{stage}/{cache}"))?;
+            }
         };
-        let ran = Instant::now();
-        let (code, busy) = sandbox.run(&program, &words, &stage, &scratch, &log)?;
-        // Much less time on a processor than in all means that it waited, for a processor or for the disk.
-        let took = ran.elapsed().as_secs_f64();
-        self.clock.say(&format!("  the program of {name}: {took:.2} s, {busy:.2} s on a processor"));
         self.ran += 1;
-        Ok((code, said_in(&log)?))
+        Ok((code, said))
     }
 
     /// Makes the folders that the step writes to in the stage, and gives its program's file and words. Words that are

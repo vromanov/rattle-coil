@@ -50,6 +50,17 @@ pub fn failed(what: &str) -> String {
 /// such a one again, and no other: what the text on disk or the setup decides comes out the same.
 pub const RUN_AGAIN: &str = "Run it again";
 
+/// What a read says of a file that another program holds at the moment, `coil`'s own and the compiler's.
+pub const BUSY: &str = "Device or resource busy";
+
+/// How often that read is tried again, or the program that made it started again: after one second, then two, and so
+/// on, 15 in all.
+pub const BUSY_TRIES: u32 = 5;
+
+pub fn wait_busy(api: &Api, tries: u32) {
+    call(api.kernel.get("Sleep"), &[tries as usize * 1000]);
+}
+
 /// The errors of Windows that are of that kind: too little memory or another resource, or a file that another program
 /// holds at the moment.
 const PASSING: [u32; 8] = [8, 14, 32, 33, 1450, 1453, 1455, 1816];
