@@ -2,6 +2,7 @@
 //! let it skip, each in the sandbox with its inputs alone, and prints the open goals. Nothing here is
 //! promised.
 
+use crate::tool::outcome::fails_at;
 use crate::chosen;
 use crate::clock::Clock;
 use crate::cost;
@@ -55,8 +56,14 @@ pub fn show(output: &str, full: bool) {
 pub fn chosen_lines(output: &str, full: bool) -> String {
     let lines: Vec<Vec<u8>> = output.lines().map(|line| line.as_bytes().to_vec()).collect();
     let chosen = judge::report::choose(&lines, full);
-    let mut shown: Vec<String> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
-        .map(|(line, _)| shown_line(line, full)).collect();
+    let mut shown = Vec::new();
+    for (at, (line, _)) in output.lines().zip(&chosen).enumerate().filter(|(_, (_, is_shown))| **is_shown) {
+        shown.push(shown_line(line, full));
+        // The whole message has the values already.
+        if let Some(values) = fails_at(output, at).filter(|_| !full) {
+            shown.push(format!("      {values}"));
+        }
+    }
     // A program that names Windows alone gets only the compiler's four words, which don't say what to write.
     if shown.iter().any(|line| line.contains("this crate doesn't support `x86_64-linux`")) {
         shown.push(String::from(
@@ -363,9 +370,12 @@ impl Run {
         let call = self.staged(step, name, cache)?;
         found::remove(&call.stage)?;
         let outputs = texts(&step.outputs);
+        let is_proving = matches!(step.kind, Kind::Theorem | Kind::Trial);
         let kept = match outputs.first() {
-            Some(first) if self.stored && first.starts_with("crates/") && matches!(step.kind, Kind::Theorem) => {
-                Some(found::place(&self.state, &call.stage, first)?)
+            Some(first) if self.stored && first.starts_with("crates/") && is_proving => {
+                // A trial's file is that of the theorem step, whose first output a theorem step has itself.
+                let of = if matches!(step.kind, Kind::Trial) { found::theorem_of(name) } else { first.clone() };
+                Some(found::place(&self.state, &call.stage, &of)?)
             }
             _ => None,
         };
@@ -401,10 +411,14 @@ impl Run {
         if let Some(kept) = kept {
             found::take(&call.stage, &kept)?;
             found::say(&mut said, name);
-            // A program that ended at a stored proof runs once more, without the store.
-            if code != 0 && said.contains(found::GAVE_UP) {
-                self.clock.say(&format!("  {name}: a stored proof broke the program, which runs again without them"));
+            // A program that died with the stored proofs, or ended at one, runs once more without them.
+            if code > 1 || (code != 0 && said.contains(found::GAVE_UP)) {
+                self.clock.say(&format!("  {name}: the program died with the stored proofs, and runs again without them"));
                 self.stored = false;
+                // A cache that the step was at when it ended is not one.
+                if let Some(cache) = cache {
+                    self.store.remove(&format!("{}/{cache}", call.stage))?;
+                }
                 return self.start(step, name, cache);
             }
         }
@@ -1152,6 +1166,8 @@ pub fn plan_fault(folder: &str) -> Result<(), String> {
 /// declarations are printed.
 pub fn trial(folder: &str, full: bool, is_costed: bool) -> Result<bool, String> {
     let mut opened = open(folder, "trial", false)?;
+    // What a trial found before, the kernel only checks again. A cost is that of a search.
+    opened.run.stored = !is_costed;
     if is_costed {
         chosen::set(&opened.api, "RATTLE_TIMES", "1")?;
         // What is kept or cached says nothing of its cost: the trial's step loses both.

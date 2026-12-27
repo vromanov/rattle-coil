@@ -175,7 +175,7 @@ struct Project {
 enum Program {
     /// `kept`: where the proofs that the program finds are kept, if its stage was given them.
     Step { at: usize, open: Unmade, stage: String, log: String, kept: Option<String> },
-    Trial { library: usize, open: Unchecked, call: Call, tries: u32 },
+    Trial { library: usize, open: Unchecked, call: Call, tries: u32, kept: Option<String> },
     Copy { library: usize, variant: usize, worker: usize, since: Instant },
 }
 
@@ -694,11 +694,15 @@ fn start_trials(
         };
         run.give_pack(true)?;
         let call = run.staged(step, &library.name, Some(&open.cache))?;
+        let kept = match run.stored {
+            true => Some(found::place(&run.state, &call.stage, &found::theorem_of(&library.name))?),
+            false => None,
+        };
         library.phase = Phase::Trying;
         let running = begin(pool, project, &call, false)?;
         project.opened.run.give_pack(false)?;
         project.opened.run.ran += 1;
-        proves(pool, running, slot, number, key, Program::Trial { library: at, open, call, tries: 0 });
+        proves(pool, running, slot, number, key, Program::Trial { library: at, open, call, tries: 0, kept });
         pool.trials += 1;
     }
     Ok(())
@@ -796,8 +800,8 @@ fn ended(
                 Err(_) => State::Left,
             };
         }
-        Program::Trial { library: at, open, call, tries } => {
-            let said = said_in(&call.log)?;
+        Program::Trial { library: at, open, call, tries, mut kept } => {
+            let mut said = said_in(&call.log)?;
             let run = &mut project.opened.run;
             let library = &mut project.bugged[at];
             run.clock.say(&format!("  the program of {}: {busy:.2} s on a processor", library.name));
@@ -809,9 +813,25 @@ fn ended(
                 run.give_pack(true)?;
                 let running = begin(pool, project, &call, false)?;
                 project.opened.run.give_pack(false)?;
-                let program = Program::Trial { library: at, open, call, tries: tries + 1 };
+                let program = Program::Trial { library: at, open, call, tries: tries + 1, kept };
                 proves(pool, running, slot, number, key, program);
                 return Ok(());
+            }
+            if let Some(file) = kept.take() {
+                found::take(&call.stage, &file)?;
+                found::say(&mut said, &library.name);
+                // A program that died with the stored proofs, or ended at one, runs once more without them.
+                if code > 1 || (code != 0 && said.contains(found::GAVE_UP)) {
+                    run.clock.say(&format!(
+                        "  {}: the program died with the stored proofs, and runs again without them", library.name));
+                    run.store.remove(&format!("{}/{}", call.stage, open.cache))?;
+                    run.give_pack(true)?;
+                    let running = begin(pool, project, &call, false)?;
+                    project.opened.run.give_pack(false)?;
+                    let program = Program::Trial { library: at, open, call, tries, kept };
+                    proves(pool, running, slot, number, key, program);
+                    return Ok(());
+                }
             }
             run.store.stage = call.stage;
             let (code, said) = run.checked(open, &library.name, code, said)?;

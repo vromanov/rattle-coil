@@ -4,6 +4,7 @@
 //! copy that the stage of its worker holds, so neither the project nor the state of the healthy library changes. What
 //! each says is judged by `judge`. Nothing here is promised.
 
+use crate::tool::outcome::fails_at;
 use crate::clock::Clock;
 use crate::variants::{self, Printed, Reuse, Variant};
 use crate::answers::{Answer, Question, Reading};
@@ -165,6 +166,12 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, known: usize, full: bool
             Verdict::Unknown => String::from("unknown: no goal and no known message"),
         };
         answer.say(&format!("{}{}{}", pad(&bug.name, width), pad(cut(&text, 45), 46), bug.meaning));
+        // Where checked values refute the goal, they say what the bug does.
+        if let Verdict::Goal(line) | Verdict::Invariant(line) = verdict {
+            if let Some(values) = fails_at(part, line).filter(|_| !full) {
+                answer.say(&format!("    {values}"));
+            }
+        }
         // What the compiler said first, so that the bug can be fixed without `--full`.
         let first = match verdict {
             Verdict::Broken(line) => part.lines().nth(line),
@@ -537,6 +544,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
     let mut opened = trial::open(folder, "bugs", false)?;
     opened.run.needs_cache = true;
     opened.run.is_again = again;
+    opened.run.stored = !again;
     let all = listed(&opened.folder)?;
     let total = all.len();
     let bugs = chosen(all, asked)?;

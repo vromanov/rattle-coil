@@ -52,6 +52,12 @@ bugs: 2 of 2 as wanted, 0 of them known before
   [programs](#programs).
 - `bugs` ends with 0 if each bug is refused. It checks the healthy crate first, and stops if that one doesn't pass.
   Your files don't change.
+- `trial`, `build`, `all` and the healthy crate of `bugs` keep the proofs that they find, and the next run of the
+  library takes them. The kernel checks each against today's statement, so one that no longer fits is only searched
+  again. A line says how many were taken. `--again`, `trial --cost` and the copies with planted bugs take none. This
+  needs an `antt.dll` that knows `RATTLE_FOUND`.
+- Where checked values refute a goal, the short output of `trial` and `bugs` ends it with `fails at name = value`.
+  It names what the prover's message names, and that list can be cut: `--full` shows the message.
 - A `bugs.toml` with a bug that can't be put in ends with 1 before anything is proved. The message names the bug, the
   file and the `old` that is missing. `all` says it first and runs no bug of that library.
 - Bugs inside the bodies of different functions share one run: a caller never sees a body. A bug is said to be refused

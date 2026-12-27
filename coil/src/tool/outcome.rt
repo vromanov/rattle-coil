@@ -36,6 +36,66 @@ pub fn shown_lines(output: &str, full: bool) -> String {
     shown.join("\n")
 }
 
+/// How many values a line names.
+const MOST_VALUES: usize = 4;
+
+/// What the prover says of a goal whose hypotheses hold at values where it fails, which the kernel checked: the goal is
+/// false, and not merely unproved.
+const REFUTED: &str = "The hypotheses hold, and the goal fails";
+
+/// A name of a message as the program writes it, or nothing if it is more than a variable or one operation on two.
+fn readable(name: &str) -> Option<String> {
+    let name = name.replace("Prim.Native.Nat.", "").replace("known.args.", "").replace("known.", "");
+    let words: Vec<&str> = name.split(' ').collect();
+    match words[..] {
+        [one] => Some(String::from(one)),
+        [operator, left, right] => {
+            let operator = operator.strip_prefix('◌')?.strip_suffix('◌')?;
+            (!left.contains('(') && !right.contains(')')).then(|| format!("{left} {operator} {right}"))
+        }
+        _ => None,
+    }
+}
+
+/// `fails at name = value, ...`, if the line `at` of the output names a goal that checked values refute. The variables
+/// are named first, then what one operation on them gives: the message has more, and cuts its own list.
+pub fn fails_at(output: &str, at: usize) -> Option<String> {
+    let mut lines = output.lines().skip(at);
+    if !lines.next()?.trim_start().starts_with("goal ") {
+        return None;
+    }
+    // The goal's message: from its first comment line to the next goal or error. A long comment wraps onto lines that
+    // don't begin as one.
+    let mut message = String::new();
+    for line in lines.take_while(|line| !line.starts_with("error") && !line.trim_start().starts_with("goal ")) {
+        let line = line.trim();
+        if message.is_empty() && !line.starts_with("-- ") {
+            continue;
+        }
+        message.push_str(line.strip_prefix("-- ").unwrap_or(line).trim());
+        message.push(' ');
+    }
+    let after = &message[message.find(REFUTED)? + REFUTED.len()..];
+    // The values follow what the goal asks for, which the prover may cut short before its closing backtick.
+    let values = &after[after.find(" at `")? + 4..];
+    // Each as `name` = `value`, between backticks. A name can be cut short too, so each `=` is looked at by itself.
+    let quoted: Vec<&str> = values.split('`').collect();
+    let (mut variables, mut others) = (Vec::new(), Vec::new());
+    for three in quoted.windows(3).filter(|three| three[1].trim() == "=") {
+        if let Some(name) = readable(three[0]) {
+            let one = format!("{name} = {}", three[2]);
+            if name.contains(' ') {
+                others.push(one);
+            } else {
+                variables.push(one);
+            }
+        }
+    }
+    variables.extend(others);
+    variables.truncate(MOST_VALUES);
+    (!variables.is_empty()).then(|| format!("fails at {}", variables.join(", ")))
+}
+
 /// A number with a comma before each three digits.
 fn grouped(number: u128) -> String {
     let digits = format!("{number}");

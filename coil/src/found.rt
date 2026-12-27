@@ -14,6 +14,12 @@ const COUNTS: &str = "FOUND\t";
 /// In the line with which `antt.dll` ends its process when a stored proof broke it.
 pub const GAVE_UP: &str = "this run ends here";
 
+/// The first output of the theorem step of the library `name`. A trial of the library takes and fills its file too: the
+/// kernel checks each proof against today's statement, whichever of the two found it.
+pub fn theorem_of(name: &str) -> String {
+    format!("crates/{name}/{name}.theorem")
+}
+
 /// Puts into the stage the file that is kept for the step whose first output is `first`, or an empty one.
 pub fn place(state: &str, stage: &str, first: &str) -> Result<String, String> {
     let folder = format!("{state}/found");
@@ -57,7 +63,8 @@ pub fn say(said: &mut String, name: &str) {
             continue;
         }
         let fields: Vec<&str> = line.trim_end().split('\t').collect();
-        if fields.len() == 4 {
+        // A run that looked at no proof says nothing.
+        if fields.len() == 4 && fields[3] != "0" {
             let (used, refused, all) = (fields[1], fields[2], fields[3]);
             let unfit = if refused == "0" {
                 String::new()
