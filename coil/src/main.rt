@@ -95,7 +95,16 @@ fn refusal(error: &Error, names: &[String]) -> String {
     match error {
         Error::Unknown(number) => format!("{} depends on a library that isn't there", name(*number)),
         Error::Circle(circle) => {
-            let circle: Vec<String> = circle.iter().map(|name| text(name)).collect();
+            let mut circle: Vec<String> = circle.iter().map(|name| text(name)).collect();
+            // From its first name by the alphabet, so that each library that runs into it tells the same circle.
+            let mut least = 0;
+            for at in 1..circle.len() {
+                if circle[at] < circle[least] {
+                    least = at;
+                }
+            }
+            let mut before: Vec<String> = circle.drain(..least).collect();
+            circle.append(&mut before);
             let first = circle.first().cloned().unwrap_or_default();
             format!("the libraries depend on each other in a circle: {} -> {first}", circle.join(" -> "))
         }

@@ -54,7 +54,8 @@ fn listed(api: &Api, holder: &str) -> Result<Vec<String>, String> {
         }
         let folder = format!("{holder}/{named}");
         if !Path::new(&folder).is_dir() {
-            return Err(format!("{file} line {}: `{named}` leads to no folder", at + 1));
+            let missing = crate::win::full_path(api, &folder)?.replace('\\', "/");
+            return Err(format!("{file} line {}: `{named}` leads to no folder: there is no {missing}", at + 1));
         }
         folders.push(real(api, &folder)?);
     }

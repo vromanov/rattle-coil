@@ -388,7 +388,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
     }
     std::io::stdout().flush().map_err(|error| format!("the answer can't be printed: {error}"))?;
     if !lost.is_empty() {
-        return Err(format!("no answer for: {}. Run these again", lost.join(" ")));
+        return Err(format!("no answer for: {}. {}", lost.join(" "), crate::win::RUN_AGAIN));
     }
     Ok(all_refused)
 }

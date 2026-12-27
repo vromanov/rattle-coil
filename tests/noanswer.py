@@ -96,8 +96,10 @@ check("it does not count as refused", "3 of 4 bugs are refused" in said, said[-6
 code, said = run("bugs", *lost)
 check("run again, it is refused", code == 0 and "1 of 1 bugs are refused" in said, f"{code} {said[-600:]}")
 
-# The same while it works on a run that bugs share: they run again, and each gets its answer.
-victim, said, status = ended(*four, "--again")
+# The same while it works on a run that bugs share: they run again, and each gets its answer. Only bugs of different
+# functions share one, and the four above are all of `push_number`.
+apart = ["digit_lost", "rounded_up", "bytes_with_tenths", "text_turned"]
+victim, said, status = ended(*apart, "--again")
 check("a prover of a shared run was ended", bool(victim), said[-600:])
 check("its bugs run again, and each is refused", status == 0 and "4 of 4 bugs are refused" in said, f"{status} {said[-600:]}")
 check("the library's file is as it was", source.read_bytes() == original)

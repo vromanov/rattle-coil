@@ -306,6 +306,16 @@ pub fn question(reading: &mut Reading, folder: &str, name: &str, words: &str) ->
     }
 }
 
+/// What the files say against a build of the library in this folder before any step of it runs, if anything.
+pub fn fault(folder: &str, name: &str) -> Option<String> {
+    let found = match rules::rule(&format!("{folder}/BUILD.bazel")) {
+        Ok(rule) if is_without_verdict(&rule) => crate::exe::reads(folder).map(|_| ()),
+        Ok(_) => trial::plan_fault(folder),
+        Err(problem) => Err(format!("{name}: {problem}")),
+    };
+    found.err()
+}
+
 /// The build of the library in this folder. With `again`, a kept answer isn't taken.
 pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     let started = Instant::now();

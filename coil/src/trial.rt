@@ -12,7 +12,7 @@ use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
 use crate::tool::files::shown_line;
-use crate::win::{Api, close, full_path, list, program_path, stat, wait_lock};
+use crate::win::{Api, RUN_AGAIN, close, full_path, list, program_path, stat, wait_lock};
 use keep::Read;
 use plan::{Kind, Step, Tools};
 use std::collections::BTreeSet;
@@ -127,7 +127,7 @@ impl Run {
     /// what its step wrote.
     pub fn without_answer(&mut self, step: &str, why: &str) -> String {
         self.store.distrust();
-        format!("{step} gave no answer: {why}\ncoil: that says nothing about the library. Run it again")
+        format!("{step} gave no answer: {why}\ncoil: that says nothing about the library. {RUN_AGAIN}")
     }
 
     fn lock_shared(&mut self) -> Result<(), String> {
@@ -856,6 +856,21 @@ impl Opened {
         }
         Ok(())
     }
+}
+
+/// What the files of the library in this folder and of those below say against the plan of its build. It is found
+/// without a state, before anything is proved.
+pub fn plan_fault(folder: &str) -> Result<(), String> {
+    let api = Api::open()?;
+    let (project_folder, name) = library_folder(&api, folder)?;
+    let toolchain_folder = toolchain_folder();
+    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+    let mut places = Places { project: project_folder, toolchain: toolchain_folder, crates: Known::new() };
+    let libraries = project::libraries(&api, &[format!("crates/{name}")], "", &toolchain, &mut places, true)?;
+    let tools = project::tools(&toolchain, "", "8", &places)?;
+    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
+    plan::plan(&libraries, &tools).map_err(|error| crate::refusal(&error, &names))?;
+    Ok(())
 }
 
 /// The trial of the library in this folder.

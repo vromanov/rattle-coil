@@ -24,7 +24,7 @@ use crate::sandbox::Sandbox;
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
 use crate::trial::{self, LONGEST_LINE, library_folder, text};
-use crate::win::{Api, close, wait_lock};
+use crate::win::{Api, RUN_AGAIN, close, wait_lock};
 use link::{Error, Unit};
 use std::path::Path;
 use std::time::Instant;
@@ -660,6 +660,6 @@ fn compile(
     match code {
         0 => Ok(Some(format!("{stage}/{output}"))),
         1 => Ok(None),
-        code => Err(format!("the compiler ended with {code:#x}, which says nothing about the program. Run it again")),
+        code => Err(format!("the compiler ended with {code:#x}, which says nothing about the program. {RUN_AGAIN}")),
     }
 }

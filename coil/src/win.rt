@@ -41,8 +41,18 @@ pub fn is_error_console(api: &Api) -> bool {
 
 /// What failed, with Windows' number for it.
 pub fn failed(what: &str) -> String {
-    format!("{what} failed, Windows error {}", last_error())
+    let error = last_error();
+    let again = if PASSING.contains(&error) { format!(". {RUN_AGAIN}") } else { String::new() };
+    format!("{what} failed, Windows error {error}{again}")
 }
+
+/// What a failure says that can go away by itself, such as too little memory or a program that was ended. `all` runs
+/// such a one again, and no other: what the text on disk or the setup decides comes out the same.
+pub const RUN_AGAIN: &str = "Run it again";
+
+/// The errors of Windows that are of that kind: too little memory or another resource, or a file that another program
+/// holds at the moment.
+const PASSING: [u32; 8] = [8, 14, 32, 33, 1450, 1453, 1455, 1816];
 
 /// The path as the `W` functions take it.
 pub fn path_units(path: &str) -> Vec<u16> {

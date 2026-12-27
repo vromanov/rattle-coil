@@ -177,7 +177,7 @@ pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, Str
         for ((id, _), printed) in ids.iter().zip(said) {
             if let Some(why) = printed.no_answer {
                 opened.close()?;
-                return Err(format!("no answer for a copy: {why}. Run it again"));
+                return Err(format!("no answer for a copy: {why}. {}", crate::win::RUN_AGAIN));
             }
             write(&format!("{notes}/{id}.out"), &printed.said);
             write(&format!("{notes}/{id}.time"), &format!("{}\n", printed.millis));

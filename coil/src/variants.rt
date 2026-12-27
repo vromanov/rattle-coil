@@ -134,7 +134,8 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
     ));
     if run.store.digest_tree(&healthy)? != before {
         run.store.remove(&healthy)?;
-        return Err(String::from("a copy changed the healthy library's cache of AnTT: there is no answer. Run it again"));
+        let why = "a copy changed the healthy library's cache of AnTT: there is no answer";
+        return Err(format!("{why}. {}", crate::win::RUN_AGAIN));
     }
     // The copies of the cache are of no use to another run, and a large library's takes 100 MB.
     for worker in 0..workers {

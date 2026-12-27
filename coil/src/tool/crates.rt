@@ -169,7 +169,9 @@ pub fn listed_folders(holder: &str) -> Vec<String> {
         }
         let folder = format!("{holder}/{named}");
         if !is_dir(&folder) {
-            fail(&format!("{file} line {}: `{named}` leads to no folder", at + 1));
+            let missing = Api::open().and_then(|api| full_path(&api, &folder.replace('/', "\\"))).map(|full| plain(&full));
+            let missing = missing.unwrap_or(folder.clone());
+            fail(&format!("{file} line {}: `{named}` leads to no folder: there is no {missing}", at + 1));
         }
         folders.push(real(&folder));
     }

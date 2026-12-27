@@ -5,7 +5,7 @@
 use crate::answers::{self, Answer, Question, Reading};
 use crate::sandbox;
 use crate::store;
-use crate::win::{Api, program_path};
+use crate::win::{Api, RUN_AGAIN, program_path};
 use crate::notes;
 use std::path::Path;
 
@@ -44,6 +44,34 @@ fn reason(said: &str) -> String {
     found.unwrap_or("it said nothing").chars().take(200).collect()
 }
 
+/// Whether a run that ended like this can answer if it runs again: it died, or it failed for a reason that says it can
+/// pass. All that the files or the setup decide comes out the same.
+fn can_pass(code: u32, said: &str) -> bool {
+    code > 2 || code == 2 && said.contains(RUN_AGAIN)
+}
+
+/// The libraries whose build the files on disk rule out, told before anything is proved: each fault once, with all the
+/// libraries that it stops. One whose answer is kept is not looked at.
+fn stopped(reading: &mut Reading, libraries: &[(String, String)], words: &[&str], again: bool) -> Vec<String> {
+    let mut faults: Vec<(String, Vec<String>)> = Vec::new();
+    for (folder, name) in libraries {
+        if !again && question(reading, folder, name, words).and_then(|question| question.recall()).is_some() {
+            continue;
+        }
+        let Some(problem) = crate::build::fault(folder, name) else { continue };
+        match faults.iter_mut().find(|(known, _)| *known == problem) {
+            Some((_, names)) => names.push(name.clone()),
+            None => faults.push((problem, vec![name.clone()])),
+        }
+    }
+    let mut stopped = Vec::new();
+    for (problem, names) in faults {
+        println!("NOT as wanted, and none of their runs started: {}\n{problem}", names.join(" "));
+        stopped.extend(names);
+    }
+    stopped
+}
+
 /// The question that the kept answer of this action on this library stands under. For a build it is that of `build`. For
 /// bugs it rests on all the files of the library and of those below, so it can be asked before a state is opened.
 fn question(reading: &mut Reading, folder: &str, name: &str, words: &[&str]) -> Option<Question> {
@@ -64,8 +92,9 @@ fn keep(question: &Question, said: &str) -> Result<(), String> {
     question.keep(&answer)
 }
 
-/// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted. A run that ends
-/// with neither yes nor no has failed, or the machine under it: it is run once more, and then told as that.
+/// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted. What the files
+/// say against a library is told first and once. A run that ends with neither yes nor no is run once more if its failure
+/// can pass, and then told as that.
 pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let api = Api::open()?;
     let libraries = named(&api, words)?;
@@ -81,12 +110,22 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     for (folder, name) in &libraries {
         if let Some(problem) = crate::bugs::unfit(folder, &[])? {
             println!("bugs {name}: NOT as wanted: {problem}");
-            tallies[1][1] += 1;
             unfit.push(name.clone());
-            failed.push((format!("bugs-{name}"), problem));
+        }
+    }
+    let build_words: &[&str] = if full { &["build", "--full"] } else { &["build"] };
+    let stopped = stopped(&mut reading, &libraries, build_words, again);
+    for (folder, name) in &libraries {
+        if unfit.contains(name) && !stopped.contains(name) {
+            tallies[1][1] += 1;
         }
     }
     for (folder, name) in &libraries {
+        if stopped.contains(name) {
+            tallies[0][1] += 1;
+            tallies[1][1] += usize::from(Path::new(&format!("{folder}/bugs.toml")).is_file());
+            continue;
+        }
         let has_bugs = Path::new(&format!("{folder}/bugs.toml")).is_file();
         for (number, action) in ["build", "bugs"].into_iter().enumerate() {
             if number == 1 && (!has_bugs || unfit.contains(name)) {
@@ -117,7 +156,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
                 }
                 None => {
                     let (mut code, mut said) = run()?;
-                    if code > 1 {
+                    if can_pass(code, &said) {
                         println!("{action} {name}: no answer, run again: {}", reason(&said));
                         (code, said) = run()?;
                     }
@@ -152,7 +191,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
                 println!("{action} {name}: built and tried, no verdict: foreign code{known}");
                 tried.push(name.clone());
                 continue;
-            } else if code == 1 {
+            } else if !can_pass(code, &said) {
                 println!("{action} {name}: NOT as wanted: {}", reason(&said));
                 failed.push((format!("{action}-{name}"), said.clone()));
             } else {
@@ -189,5 +228,5 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     if !unanswered.is_empty() {
         println!("and no answer for {} more, by a failure of coil or of the machine", unanswered.len());
     }
-    Ok(failed.is_empty())
+    Ok(failed.is_empty() && stopped.is_empty() && unfit.is_empty())
 }
