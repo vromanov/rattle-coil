@@ -1,0 +1,67 @@
+# Deliberate bugs. In each, `old` occurs exactly once in src/lib.rt and is replaced by `new`.
+
+[[bug]]
+name = "lazy_answer"
+meaning = "the answer is always empty"
+old = "    (top, steps)\n"
+new = "    (Top::NoLine, steps)\n"
+
+[[bug]]
+name = "later_tie_first"
+meaning = "of two equal lines the later one comes first"
+old = "Top::OneLine(a) => {\n            if a.len < line.len {"
+new = "Top::OneLine(a) => {\n            if a.len <= line.len {"
+
+[[bug]]
+name = "later_tie_takes_third"
+meaning = "a fourth line as long as the third pushes it out"
+old = "} else if c.len < line.len {"
+new = "} else if c.len <= line.len {"
+
+[[bug]]
+name = "second_lost"
+meaning = "a shorter second line is forgotten"
+old = "Top::TwoLines(a, line)\n"
+new = "Top::OneLine(a)\n"
+
+[[bug]]
+name = "cr_counted"
+meaning = "the CR of a CR LF is counted in the length"
+old = "let end = if cr { at - 1 } else { at };"
+new = "let end = at;"
+
+[[bug]]
+name = "cr_stays"
+meaning = "a CR in one line shortens the next one too"
+old = "            cr = false;\n"
+new = ""
+
+[[bug]]
+name = "no_final_newline"
+meaning = "a last line of one byte without a newline is dropped"
+old = "if start < at {"
+new = "if start + 1 < at {"
+
+[[bug]]
+name = "extra_empty_line"
+meaning = "a final newline makes one more, empty line"
+old = "if start < at {"
+new = "if start <= at {"
+
+[[bug]]
+name = "wrong_number"
+meaning = "lines are counted from 0"
+old = "let mut number = 1;"
+new = "let mut number = 0;"
+
+[[bug]]
+name = "copies"
+meaning = "the right answer, but by copying the whole text"
+old = "    let mut steps = Steps::none();\n"
+new = "    let _copy = text.to_vec();\n    let mut steps = Steps::none();\n"
+
+[[bug]]
+name = "slow"
+meaning = "each line is read a second time when it ends"
+old = "            number += 1;\n"
+new = "            number += 1;\n            for _ in start..at {\n                steps.one();\n            }\n"

@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, length, ltb, take, true, ℕ, ◌+◌, ◌-◌, ◌∷◌
+from Rattle.lines.types use Line, Top, NoLine, OneLine, TwoLines, ThreeLines
+
+-- The line that ends before the byte at `at`. It began at `start`. A CR before the end is not a part of it.
+abbrev pub ended : ℕ → ℕ → ℕ → Bool → Line
+ended number start at cr = record {
+  number = number;
+  start = start;
+  len = at - start - cond cr 1 0;
+}
+
+-- The lines of a text, in the order of the file, from the byte at `at` on. The line that is being read is number
+-- `number` and began at `start`. `cr` says that the byte before `at` is a CR (13). A line ends at an LF (10).
+-- Bytes after the last LF are a line too, and no bytes after it are none.
+abbrev pub walk : ℕ → ℕ → ℕ → Bool → List ℕ → List Line
+walk number start at cr [] = cond (ltb start at) [ ended number start at false ] []
+walk number start at cr (byte ∷ rest) =
+  cond (eqb byte 10)
+    (ended number start at cr ∷ walk (number + 1) (at + 1) (at + 1) false rest)
+    (walk number start (at + 1) (eqb byte 13) rest)
+
+-- All the lines of a text. The first is number 1.
+abbrev pub all_lines : List ℕ → List Line
+all_lines text = walk 1 0 0 false text
+
+-- Puts a line into a list that is in order, behind each line that is as long or longer.
+abbrev pub insert : Line → List Line → List Line
+insert line [] = [ line ]
+insert line (first ∷ rest) = cond (ltb (Line.len first) (Line.len line)) (line ∷ first ∷ rest) (first ∷ insert line rest)
+
+-- The lines, longest first. Lines of equal length keep the order of the file, since each goes behind the earlier ones.
+abbrev pub ranked : List Line → List Line → List Line
+ranked done [] = done
+ranked done (line ∷ rest) = ranked (insert line done) rest
+
+-- What the answer holds, as a list.
+abbrev pub listed : Top → List Line
+listed NoLine = []
+listed (OneLine a) = [ a ]
+listed (TwoLines a b) = a ∷ [ b ]
+listed (ThreeLines a b c) = a ∷ b ∷ [ c ]

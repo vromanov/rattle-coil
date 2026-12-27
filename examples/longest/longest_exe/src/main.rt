@@ -1,0 +1,114 @@
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+//! `longest FILE` reads the file, asks the library `lines` for the three longest lines and prints them.
+
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, IsTerminal, Read, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use lines::{Line, Top};
+
+/// The largest file that is read: 1 GiB.
+const MAX_BYTES: u64 = 1 << 30;
+
+const EXIT_FILE: u8 = 1;
+const EXIT_USAGE: u8 = 2;
+
+const USAGE: &str = "usage: longest FILE\n\
+    Prints the three longest lines of FILE, longest first, each with its number and its length in bytes.";
+
+enum Failure {
+    Usage,
+    Read(io::Error),
+    Folder,
+    TooLarge,
+    Write(io::Error),
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, Failure> {
+    if path.is_dir() {
+        return Err(Failure::Folder);
+    }
+    let file = File::open(path).map_err(Failure::Read)?;
+    let mut text = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut text).map_err(Failure::Read)?;
+    if text.len() as u64 > MAX_BYTES {
+        return Err(Failure::TooLarge);
+    }
+    Ok(text)
+}
+
+fn found(top: Top) -> [Option<Line>; 3] {
+    match top {
+        Top::NoLine => [None, None, None],
+        Top::OneLine(a) => [Some(a), None, None],
+        Top::TwoLines(a, b) => [Some(a), Some(b), None],
+        Top::ThreeLines(a, b, c) => [Some(a), Some(b), Some(c)],
+    }
+}
+
+/// Writes one row for each line. A file gets the bytes as they are. A console takes only UTF-8,
+/// so there each byte that isn't part of it shows as U+FFFD.
+fn print(text: &[u8], top: Top) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    let console = out.is_terminal();
+    for line in found(top).into_iter().flatten() {
+        let bytes = &text[line.start..line.start + line.len];
+        write!(out, "line {}, {} bytes: ", line.number, line.len)?;
+        if console {
+            out.write_all(String::from_utf8_lossy(bytes).as_bytes())?;
+        } else {
+            out.write_all(bytes)?;
+        }
+        out.write_all(b"\n")?;
+    }
+    out.flush()
+}
+
+fn run(arguments: &[OsString]) -> Result<(), Failure> {
+    let [name] = arguments else {
+        return Err(Failure::Usage);
+    };
+    let text = read(Path::new(name))?;
+    if text.is_empty() {
+        eprintln!("longest: {} is empty, it has no lines", Path::new(name).display());
+        return Ok(());
+    }
+    let (top, steps) = lines::longest(&text);
+    steps.forget();
+    print(&text, top).map_err(Failure::Write)
+}
+
+fn main() -> ExitCode {
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let Err(failure) = run(&arguments) else {
+        return ExitCode::SUCCESS;
+    };
+    let name = arguments.first().map(|name| Path::new(name).display().to_string()).unwrap_or_default();
+    let code = match failure {
+        Failure::Usage => {
+            eprintln!("{USAGE}");
+            EXIT_USAGE
+        }
+        Failure::Read(error) => {
+            eprintln!("longest: cannot read {name}: {error}");
+            EXIT_FILE
+        }
+        Failure::Folder => {
+            eprintln!("longest: {name} is a folder, give a file");
+            EXIT_FILE
+        }
+        Failure::TooLarge => {
+            eprintln!("longest: {name} is larger than 1 GiB, the largest file that longest reads");
+            EXIT_FILE
+        }
+        Failure::Write(error) => {
+            eprintln!("longest: cannot write the answer: {error}");
+            EXIT_FILE
+        }
+    };
+    ExitCode::from(code)
+}

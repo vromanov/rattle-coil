@@ -1,0 +1,49 @@
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+//! The worst inputs for `coil extremes`: without arguments one line for each case, `NAME TIME MEMORY`, and with
+//! `NAME ITEMS` the measured work on a text of that many bytes.
+
+use std::hint::black_box;
+
+const LF: u8 = b'\n';
+
+/// Lines of 1, 2, 3 and more bytes, so that each new line goes ahead of the three that are kept.
+fn ever_longer(bytes: usize) -> Vec<u8> {
+    let mut text = Vec::with_capacity(bytes);
+    let mut length = 1;
+    while text.len() < bytes {
+        text.resize(bytes.min(text.len() + length), b'x');
+        text.push(LF);
+        length += 1;
+    }
+    text.truncate(bytes);
+    text
+}
+
+fn main() -> u8 {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let [name, items] = words.as_slice() else {
+        println!("longest:one-line n 0");
+        println!("longest:empty-lines n 0");
+        println!("longest:crlf n 0");
+        println!("longest:ever-longer n 0");
+        return 0;
+    };
+    let Ok(items) = items.parse::<usize>() else {
+        return 2;
+    };
+    let text = match name.as_str() {
+        "longest:one-line" => vec![b'x'; items],
+        "longest:empty-lines" => vec![LF; items],
+        "longest:crlf" => b"a\r\n".iter().copied().cycle().take(items).collect(),
+        "longest:ever-longer" => ever_longer(items),
+        _ => return 2,
+    };
+    probe::measure(|| {
+        let (top, steps) = lines::longest(black_box(&text));
+        steps.forget();
+        black_box(top);
+    });
+    0
+}

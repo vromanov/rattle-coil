@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from native.List use take-take
+from RattleGenerated.Prelude use List, [], take, ℕ, ◌∷◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.lines.specs use insert, ranked
+from Rattle.lines.types use Line
+from std.Path use ap, sym, ◌∙◌
+
+-- Cutting a list after `n` items, then again after putting one in front, is cutting once.
+pub take-front : (n : ℕ) (line : Line) (lines : List Line) → take n (line ∷ take n lines) ≡ take n (line ∷ lines)
+take-front zero _ _ = grind (take)
+take-front (suc _) _ [] = grind (take)
+take-front (suc n) line (first ∷ rest) = grind (take, take-front n first rest)
+
+-- A line that goes in behind the first `n` doesn't reach the first `n`.
+pub take-insert : (n : ℕ) (line : Line) (lines : List Line) → take n (insert line (take n lines)) ≡ take n (insert line lines)
+take-insert zero _ _ = grind (take)
+take-insert (suc _) _ [] = grind (take)
+take-insert (suc n) line (first ∷ rest) = grind (take, insert, take-front n first rest, take-insert n line rest)
+
+-- What fell out never comes back: to keep the first `n` after each line is to keep them at the end.
+pub ranked-take : (n : ℕ) (rest done : List Line) → take n (ranked (take n done) rest) ≡ take n (ranked done rest)
+ranked-take n [] done = grind (ranked, take-take n n done)
+ranked-take n (line ∷ rest) done =
+  grind (ranked, take-insert n line done, ranked-take n rest (insert line (take n done)), ranked-take n rest (insert line done))
+
+pub ruleset default_tactic = (auto, ranked-take)

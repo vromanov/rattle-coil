@@ -1,0 +1,3 @@
+# Measures for a program of `coil extremes`. It has no proofs, and calls Windows.
+rattle_library(name = "probe", deps = ["@rattle//library/std"])
+windows_dlls(names = ["kernel32.dll"])

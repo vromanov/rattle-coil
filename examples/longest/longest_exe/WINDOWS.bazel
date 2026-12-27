@@ -1,0 +1,4 @@
+rattle_binary(
+    name = "longest_exe",
+    deps = ["//crates/lines", "@rattle//library/std"],
+)
