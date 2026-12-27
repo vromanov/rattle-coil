@@ -72,7 +72,7 @@ kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel.CreateMutexW.restype = ctypes.c_void_p
 kernel.CreateNamedPipeW.restype = ctypes.c_void_p
 held = []
-for number in range(12):
+for number in range(16):
     mutex = kernel.CreateMutexW(None, False, f"Global\\coil.place.{number}")
     deadline = time.monotonic() + 900
     while kernel.WaitForSingleObject(ctypes.c_void_p(mutex), 200) not in (0, 0x80) and time.monotonic() < deadline:
