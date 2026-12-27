@@ -4,7 +4,7 @@ falls with a changed line in the program, in a library that it calls, in its C s
     py -I tests/kept_compiled.py COIL PROJECT SCRATCH TOOLCHAIN OTHER
 
 PROJECT has `pipe_check`, a program with foreign code, `kept_check`, one whose rule says `proved = False`, and all below
-them. SCRATCH doesn't exist yet. TOOLCHAIN and OTHER are two proved ones, and neither is touched. A stand-in is made
+them. SCRATCH doesn't exist yet. TOOLCHAIN and OTHER are two proved ones that differ in what their files hold, and neither is touched. A stand-in is made
 with the GCC that COIL_GCC names.
 """
 
