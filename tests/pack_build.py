@@ -1,4 +1,4 @@
-"""A build reads the toolchain from the pack only while the pack is the one that was written for it.
+"""The steps of `build` and `all` read the toolchain from the pack only while it is the one that was written for it.
 
     py -I tests/pack_build.py COIL PROJECT SCRATCH TOOLCHAIN
 
@@ -9,6 +9,7 @@ some minutes.
 
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -46,6 +47,25 @@ def build(state: str, *words: str) -> tuple[str, bool, str]:
     return said, is_packed, f"{done.returncode} {verdict}"
 
 
+def every(state: str, *words: str) -> tuple[str, bool, str]:
+    """The same for `all` of the sample, which proves in one pool what a build proves step by step, and runs one bug."""
+    own = environment | {"COIL_HOME": str(scratch / f"home-{state}"), "COIL_STATE": str(scratch / state)}
+    done = subprocess.run(
+        [str(coil), "all", "--sample", str(sample), *words], env=own, capture_output=True, encoding="utf-8", errors="replace"
+    )
+    said = done.stdout + done.stderr
+    kept = scratch / state / "kept" / "crates" / "words" / "words.theorem"
+    is_packed = kept.is_file() and b"pack:external" in kept.read_bytes()
+    verdict = "; ".join(line for line in said.splitlines() if line.startswith(("build ", "bugs ")))
+    return said, is_packed, f"{done.returncode} {verdict}"
+
+
+def records(state: str) -> dict[str, int]:
+    """When each step's record was written. A step that runs again writes its record again."""
+    kept = scratch / state / "kept" / "crates"
+    return {str(file.relative_to(kept)): file.stat().st_mtime_ns for file in kept.glob("*/*") if file.suffix != ".cache"}
+
+
 def put(at: int, byte: bytes) -> None:
     """Writes one byte of the pack and leaves its size and time as they were."""
     state = pack.stat()
@@ -56,6 +76,33 @@ def put(at: int, byte: bytes) -> None:
 
 
 scratch.mkdir(parents=True)
+# A copy of the crates in which `words` has one bug, marked as the sample of `all`.
+shutil.copytree(project, scratch / "sample" / "crates")
+sample = scratch / "sample" / "crates" / "words"
+first = (sample / "bugs.toml").read_bytes().split(b"[[bug]]")[1]
+(sample / "bugs.toml").write_bytes(b"sample = true\n\n[[bug]]" + first)
+wanted = "0 build words: as wanted; bugs words: as wanted"
+
+said, is_packed, pooled = every("all")
+check("all takes the pack that prepare wrote", is_packed and pooled == wanted, said)
+times = (scratch / "all" / "logs" / "times.log").read_text(encoding="utf-8")
+check("and reads it whole once in its run", times.count("the pack:") == 1, times[:900])
+
+was_written = records("all")
+said, _, _ = build("all")
+check("a build takes over what all made with the pack", records("all") == was_written, said)
+
+said, is_packed, again = every("all", "--again")
+check("with --again the steps of all read the files, and say the same", not is_packed and again == pooled, said)
+
+said, is_packed, _ = build("mixed")
+was_written = records("mixed")
+said, is_packed, taken = every("mixed")
+now = records("mixed")
+ran = sorted(name for name, at in was_written.items() if now[name] != at)
+check("all takes over what a build made with the pack", not ran, f"these steps ran again: {ran}")
+check("and says the same", taken.replace(", known", "") == pooled, said)
+
 said, is_packed, proved = build("whole")
 check("a build takes the pack that prepare wrote", is_packed and proved.startswith("0 verdict"), said)
 
@@ -74,6 +121,9 @@ try:
     said, is_packed, damaged = build("damaged")
     check("a build doesn't take a pack with one byte changed", not is_packed and "isn't what was written" in said, said)
     check("and says the same without it", damaged == proved, said)
+    said, is_packed, damaged = every("all-damaged")
+    check("all doesn't take it either", not is_packed and "isn't what was written" in said, said)
+    check("and says the same", damaged == pooled, said)
 finally:
     put(at, was)
 
@@ -85,6 +135,8 @@ record.write_bytes(kept.replace(b"of:" + part, b"of:0000000000000000"))
 try:
     said, is_packed, other = build("other")
     check("a build doesn't take the pack of another toolchain", not is_packed and other == proved, said)
+    said, is_packed, other = every("all-other")
+    check("and all doesn't", not is_packed and other == pooled, said)
 finally:
     record.write_bytes(kept)
 

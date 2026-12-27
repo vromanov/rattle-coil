@@ -161,6 +161,8 @@ pub struct Run {
     pub stored: bool,
     /// Whether the steps of this run that make a library of the project are given the pack: a build's, after `pack_steps`.
     packs_steps: bool,
+    /// Whether this run found that the pack isn't what was written: then its trials don't get it either.
+    refuses_pack: bool,
 }
 
 /// Whether a step that writes this file is one that only the toolchain decides.
@@ -579,7 +581,7 @@ impl Run {
     }
 
     /// Whether the step's program is given the pack: a step of a build that makes a library of the project.
-    fn is_given_pack(&self, step: &Step) -> bool {
+    pub fn is_given_pack(&self, step: &Step) -> bool {
         self.packs_steps && self.pack.is_some() && step.outputs.first().is_some_and(|output| output.starts_with(b"crates/"))
     }
 
@@ -1110,7 +1112,7 @@ fn open_locked(
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let state = state.clone();
-    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new(), stored: false, packs_steps: false };
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new(), stored: false, packs_steps: false, refuses_pack: false };
     // With `anew`, a failure can leave the lock of the shared part held.
     if let Err(problem) = open_shared(&mut run, anew) {
         run.unlock_shared();
@@ -1154,24 +1156,38 @@ impl Opened {
     }
 
     /// Has the steps of a build that make a library of the project read the toolchain from the pack. It is read whole
-    /// first, once: a build takes nothing by its size and time that it takes over.
+    /// first, once in a run: a build takes nothing by its size and time that it takes over.
     pub fn pack_steps(&mut self) -> Result<(), String> {
         if pack::IS_USED {
-            let started = Instant::now();
             let file = format!("{}/{}", self.run.store.shared, pack::FILE);
-            if let Some(found) = pack::checked(&self.api, &file, &self.run.store.part())? {
+            // Another project of this run can have read it.
+            let found = match self.run.store.once.packs.get(&file) {
+                Some(found) => found.clone(),
+                None => {
+                    let started = Instant::now();
+                    let found = pack::checked(&self.api, &file, &self.run.store.part())?;
+                    self.run.store.once.packs.insert(file, found.clone());
+                    self.run.clock.phase("the pack", started);
+                    found
+                }
+            };
+            if let Some(found) = found {
                 self.run.store.packed = found.names;
                 self.run.pack = Some((found.file, found.digest));
                 self.run.packs_steps = true;
+            } else if pack::is_checked(&format!("{}/{}", self.run.store.shared, pack::FILE), &self.run.store.part()) {
+                // The pack is this shared part's, but not what was written: what `open` loaded by size and time goes.
+                self.run.store.packed.clear();
+                self.run.pack = None;
+                self.run.refuses_pack = true;
             }
-            self.run.clock.phase("the pack", started);
         }
         Ok(())
     }
 
     /// Takes the pack of the shared part, which the programs of a trial are given.
     pub fn load_pack(&mut self) {
-        if pack::IS_USED {
+        if pack::IS_USED && !self.run.refuses_pack {
             if let Some(found) = pack::load(&self.api, &format!("{}/{}", self.run.store.shared, pack::FILE)) {
                 self.run.store.packed = found.names;
                 self.run.pack = Some((found.file, found.digest));

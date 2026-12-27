@@ -38,7 +38,8 @@ maps into memory instead of opening thousands of them. A file goes in only with 
 recorded for it. A trial takes the pack by its size and time of last write. A build takes it only after reading it
 whole, once in a run, and finding the digest that it was written with: the pack holds outputs that a build takes over.
 Its digest stands in the record of each step that was given it. Only the steps that make a library of the project are
-given it in a build, and with `--again` they read the files themselves. `coil all` still reads them for its own steps.
+given it, in `coil build` and among the steps of `coil all`, which reads the pack whole once in its run. With `--again`
+they read the files themselves.
 
 ## What a state keeps
 

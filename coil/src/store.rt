@@ -5,6 +5,7 @@
 //! logic: in one stage, its step would drop thousands of second names that the next step needs. What is under the store's `crates` is the project's, or was made from it, and is
 //! copied into the stage anew for each step. Every other file has a second name there. Nothing here is promised.
 
+use crate::pack::Pack;
 use crate::sandbox;
 use crate::sha::hex_digest;
 use crate::win::{BUSY, BUSY_TRIES, WAITING, note, wait_busy, 
@@ -95,11 +96,13 @@ pub struct Once {
     files: BTreeMap<String, (u64, u64, String)>,
     /// By the file that lists them: the logic's digests, and the digest of each library of the logic.
     pub logic: BTreeMap<String, (String, Vec<(String, String)>)>,
+    /// By its file: the pack as it was found when a build's steps were to be given it, read whole, or none.
+    pub packs: BTreeMap<String, Option<Pack>>,
 }
 
 impl Once {
     pub fn new() -> Once {
-        Once { files: BTreeMap::new(), logic: BTreeMap::new() }
+        Once { files: BTreeMap::new(), logic: BTreeMap::new(), packs: BTreeMap::new() }
     }
 }
 
@@ -579,6 +582,7 @@ impl Store {
     pub fn distrust(&mut self) {
         self.hashed.clear();
         self.once.files.clear();
+        self.once.packs.clear();
     }
 
     /// A step wrote the file anew.

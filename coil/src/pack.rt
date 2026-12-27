@@ -28,6 +28,7 @@ pub const FILE: &str = "pack/external.pack";
 const VARIABLE: &str = "RATTLE_PACK";
 
 /// A pack that is whole, as it can be given to a prover.
+#[derive(Clone)]
 pub struct Pack {
     pub file: String,
     pub digest: String,

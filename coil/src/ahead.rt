@@ -255,7 +255,7 @@ fn named(step: &Step, names: &[String]) -> String {
 }
 
 /// Opens the state of a project and plans all that the pool proves there.
-fn open_project(wanted: &Wanted, full: bool, once: &mut Once) -> Result<Project, String> {
+fn open_project(wanted: &Wanted, full: bool, again: bool, once: &mut Once) -> Result<Project, String> {
     let mut names = wanted.builds.clone();
     for (name, _) in &wanted.bugs {
         if !names.contains(name) {
@@ -269,7 +269,9 @@ fn open_project(wanted: &Wanted, full: bool, once: &mut Once) -> Result<Project,
         logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(),
     };
     std::mem::swap(once, &mut project.opened.run.store.once);
-    let made = planned(&mut project, wanted, full);
+    // The builds' steps take the pack as `build`'s do, and with `again` they read the files as its do.
+    let packed = if again { Ok(()) } else { project.opened.pack_steps() };
+    let made = packed.and_then(|()| planned(&mut project, wanted, full));
     std::mem::swap(once, &mut project.opened.run.store.once);
     match made {
         Ok(()) => Ok(project),
@@ -355,7 +357,7 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
     // What one project reads of the toolchain and the shared part, the next one takes.
     let mut once = Once::new();
     for one in wanted {
-        match open_project(one, full, &mut once) {
+        match open_project(one, full, again, &mut once) {
             Ok(mut project) => {
                 // Theorem steps take the proofs that earlier ones found, unless the run is to search anew.
                 project.opened.run.stored = !again;
@@ -527,6 +529,10 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
         };
         free_seat(project, pool, kind);
         let step = &project.opened.planned.steps[at];
+        let is_packed = project.opened.run.is_given_pack(step);
+        if is_packed {
+            project.opened.run.give_pack(true)?;
+        }
         let call = project.opened.run.staged(step, &name, None)?;
         // A library's theorem step takes the proofs that an earlier one found, as `build`'s does.
         let kept = match texts(&step.outputs).first() {
@@ -535,6 +541,9 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
             _ => None,
         };
         let running = begin(pool, project, &call, false)?;
+        if is_packed {
+            project.opened.run.give_pack(false)?;
+        }
         project.opened.run.ran += 1;
         project.state[at] = State::Running;
         let program = Program::Step { at, open, stage: call.stage, log: call.log, kept };
