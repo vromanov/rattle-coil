@@ -72,13 +72,14 @@ jobs:
           & "$env:RUNNER_TEMP\work\coil.exe" exe coil out/coil.exe
           & out\coil.exe exe coil out/release.exe
 
-      # If it proved anything, the seed's toolchain would not be the one that this coil takes.
+      # If it proved anything, the seed's toolchain would not be the one that this coil takes. An unpacked one is read
+      # once, and then coil says `nothing was proved`.
       - name: The seed's proofs still count
         timeout-minutes: 20
         run: |
           $said = & out\release.exe prepare $env:COIL_TOOLCHAIN
           $said
-          if ($LASTEXITCODE -ne 0 -or -not ($said -match '^prepared already')) {
+          if ($LASTEXITCODE -ne 0 -or -not ($said -match '^(prepared already|nothing was proved):')) {
             throw 'This coil would prove the standard library anew: make a new seed.'
           }
 
