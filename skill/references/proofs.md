@@ -67,9 +67,8 @@ its general part out as a lemma about your notions, put that into the rule set, 
 Keep in the rule set only lemmas without which a goal comes back.
 A new lemma can also break a goal that was closed, as `append_assoc` did in `draw_header` of the disk map: after each one run the whole trial.
 **Which lemmas belong in the set.** Those that close a goal, whoever wrote them: your own, the authors' and those of `List` or `Bits`. Never add all ready
-sets that fit the code at once: one lemma can lead a proof away from another, and then nothing closes. `coil needless CRATE --lemmas` finds them: it takes out
-the hand proofs, runs the search of `find` on the open goals, and keeps the fewest lemmas. Tried on `scan` of the disk map: with the crate's own lemmas alone
-the search gave up and no proof went, and with those that `find` names 11 of 34 hand proofs went.
+sets that fit the code at once: one lemma can lead a proof away from another, and then nothing closes. `coil find` proposes a lemma for an open goal, and
+nothing else proposes one. Tried on `scan` of the disk map: with the crate's own lemmas alone no hand proof went, and with those that `find` names 11 of 34 went.
 A lemma can be needed though no finished proof names it, since it also steers the search. In `judge` of rattle-coil 5 goals stay open without `swap_permutes`,
 and none of the found proofs names it. So only a trial without a lemma tells whether it can go.
 **State once in the body what two goals need.** `prove! { cluster ≡ specs.cluster_bytes bytes.now };` adds the goal `prove`, and every goal behind it has the fact
@@ -84,9 +83,10 @@ needed made a goal fail that was proved before, since a search stops after 1,000
 `pub mod Lemmas` at the top of `specs/Lib.antt`). The other crate writes `from Rattle.CRATE.specs.Lemmas use NAME` above its rule set. Tried: with a
 lemma of `buffer` the crate `words` is proved, and without it two goals stay open.
 After a change of a promise, an invariant or a lemma, a goal can close without its old proof. **Run `coil needless CRATE --lemmas`** before you
-commit a library: it takes out all hand proofs of goals on a copy, and names those whose goal doesn't come back, the lemmas that nothing uses,
-and the fewest lemmas for the rule set. `--write FOLDER` puts the slim proofs there. It takes no lemma out of a file, and `build` gives the verdict.
-Plain `coil needless CRATE` takes 2 trials. With `--lemmas` a library with many lemmas takes far more, 162 for `judge`: run that in the background, once, at the end.
+commit a library: it takes out all hand proofs of goals on a copy, and names those whose goal doesn't come back and the lemmas that nothing uses.
+Of the rule set it leaves out the lemmas that no proof names: if the trial passes without them, they can go. If it doesn't, and they are at most 4, each is also
+tried alone. A lemma that a proof names is never tried. `--write FOLDER` puts the slim files there. It takes no lemma out of a file, and `build` gives the verdict.
+It takes 2 trials, and with `--lemmas` at most 6 more.
 A theorem that is a promise in itself, such as `readable` in `draw` (each text has a contrast of 4.5), is called unused too: keep it, and say above it what it promises.
 **Then your own small lemmas.** A lemma that says what one more step of a loop does (`has_snoc`, `read_at`, `take_all`) closes the same goal in many functions once it stands in the set.
 In `plan` of rattle-coil 28 names in the set left 43 of 98 proofs by hand and 1,382 of 1,988 lines, and the trial got no slower.

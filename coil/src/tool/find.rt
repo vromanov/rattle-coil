@@ -615,7 +615,7 @@ pub fn probe(workspace: &str, name: &str, notes: &str, seconds: u64) {
                     continue;
                 }
                 let target: Vec<Vec<u8>> = open.iter().filter(|other| **other != goal.name).cloned().collect();
-                if let Some(fewest) = probes.fewest(&set, &kept, &search::Want::Closes(target)) {
+                if let Some(fewest) = probes.fewest(&set, &kept, &target) {
                     let members: Vec<usize> = (0..fewest.len()).filter(|&at| fewest[at] == b'1' && !kept[at]).collect();
                     closed.push(Closed { goal: number, members });
                 }
@@ -652,10 +652,6 @@ pub fn probe(workspace: &str, name: &str, notes: &str, seconds: u64) {
         }).collect();
         let set = with_own(&found);
         let members: Vec<&Lemma> = found.iter().filter_map(|&at| places[at]).map(|at| &all[at]).collect();
-        // For `needless`, which searches on from these. A lemma that has to move first can't be named yet.
-        let named: String = found.iter().filter(|&&at| places[at].is_some_and(|place| all[place].pasted.is_none()))
-            .map(|&at| format!("{}\t{}\n", written[at].entry, written[at].import)).collect();
-        write(&format!("{notes}/{}", search::FOUND), &named);
         lines = search::imports_of(&written, &set, &lines_of_text(&text));
         lines.push(search::rule_set(&written, &set));
         if search::heard(notes, "confirm").is_none() {

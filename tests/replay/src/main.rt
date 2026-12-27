@@ -3,7 +3,8 @@
 //!
 //! A call is known by its words and by the files below `crates/` of its stage. Its record lies in the folder `replay`
 //! of the toolchain. A file that a step wrote is given back as a short text made from its path and the digest of what
-//! the real one wrote, so the records are small, and a later call that reads it finds the same record again.
+//! the real one wrote, so the records are small, and a later call that reads it finds the same record again. Of the
+//! answers that a trial leaves in its cache, the start of each file is kept: `coil` reads names there.
 //!
 //! If the folder `replay` has a file `real`, the program records: it runs the program that this file names, and writes
 //! down what it did. A file `delays` there, a line `MILLISECONDS TEXT` each, makes a call whose words hold TEXT end
@@ -69,6 +70,19 @@ fn library_files(words: &[String]) -> Vec<String> {
     let mut found: Vec<String> = words.iter().filter(|word| is_library_file(word)).cloned().collect();
     found.sort();
     found
+}
+
+/// How much of a file of answers is kept. The names that `coil` reads stand before the terms, which are most of it.
+const NAMES: usize = 32 * 1024;
+
+/// The files of answers in this cache.
+fn answers(cache: &str) -> BTreeSet<String> {
+    let Ok(entries) = fs::read_dir(cache) else {
+        return BTreeSet::new();
+    };
+    entries.filter_map(|entry| entry.ok().map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .filter(|name| name.contains("answers") && name.ends_with(".oantt"))
+        .map(|name| format!("{cache}/{name}")).collect()
 }
 
 /// What is wrong with the library files that this call names: they have to be those of the recorded call that the test
@@ -175,6 +189,8 @@ fn replay(records: &str, call: &str, made_of: &str, words: &[String]) -> Result<
             ["out", path, real] => put(path, placeholder(path, real).as_bytes())?,
             ["keep", path, file] => {
                 let text = fs::read(format!("{records}/{file}")).map_err(|error| format!("{file}: {error}"))?;
+                // A name of its own: the file there can be a second name of a healthy cache's one.
+                let _ = fs::remove_file(path);
                 put(path, &text)?;
             }
             // Written once: a copy's cache has second names of the healthy one's files, which no program may change.
@@ -285,8 +301,16 @@ fn record(records: &str, real: &str, call_name: &str, words: &[String]) -> Resul
             record.push_str(&format!("out {path} {}\n", digest(&text)));
         }
     }
+    // Kept of every call: a copy that changes nothing is the same call as the library's own trial, and has its record.
     for path in &caches {
         record.push_str(&format!("cache {path}\n"));
+        for found in answers(path).iter() {
+            let text = fs::read(found).map_err(|error| format!("{found}: {error}"))?;
+            let start = &text[..text.len().min(NAMES)];
+            let file = format!("{}.keep", digest(start));
+            put(&format!("{records}/{file}"), start)?;
+            record.push_str(&format!("keep {found} {file}\n"));
+        }
     }
     let log = fs::read(&said).map_err(|error| format!("{said}: {error}"))?;
     let log = String::from_utf8_lossy(&log).into_owned();

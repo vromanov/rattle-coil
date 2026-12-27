@@ -1,15 +1,14 @@
 //! `needless`: which hand proofs of goals Rattle doesn't need, which lemmas nothing uses, and with `--lemmas` which lemmas
-//! close goals from the default tactic. What is of use, what a trial left open and when no lemma of a set can be left out
+//! the crate's own rule set can lose. What is of use, what a trial left open and when no lemma of a set can be left out
 //! is decided in `judge`.
 //!
 //! `plan` copies the crate. Inside the sandbox, `probe` is called again and again: it makes the copies to try next and
 //! names them, until it has its report. It keeps no state: it goes through the whole search each time, with the results
 //! that the folder of notes has, and asks for the first that are missing. `judge` prints the report.
 //!
-//! The lemmas are not tried one by one. A set of them is halved: each round leaves out one piece of the set, all pieces
-//! side by side, and drops all pieces that the rest does without. A lemma that was needed once is tried again only at the
-//! end, where each lemma, left out alone, has to leave a goal open. The first set is the lemmas that the needless proofs
-//! call.
+//! With `--lemmas`, the lemmas of the rule set that no proof names are left out in one trial. If that doesn't pass, a few
+//! of them are also left out one at a time. What the report says can go is what a whole trial passed without. A new
+//! lemma for the rule set is proposed by `find` alone. `Search` here halves a set of lemmas for it.
 
 use crate::answers::Answer;
 use crate::tool::crates::{depended_on, place, rule_name};
@@ -18,11 +17,10 @@ use crate::tool::outcome::{below_of, lines_of, show, PART};
 use judge::needless as decide;
 
 const BEFORE: &str = "default_tactic_before";
-/// The notes by which `probe` asks for the search of `find`, and gets its answer. `find` writes the second one.
-const WANTED: &str = "wants-find";
-pub const FOUND: &str = "found";
-/// After so many lemmas that break a goal or a trial, the search stops: more of them is rarely a matter of the lemmas.
-const MOST_HARMFUL: usize = 5;
+/// The note with the names that the proofs of the crate's own trial refer to, a line each.
+pub const NAMED: &str = "named";
+/// Up to this many lemmas that can't go together are also tried one at a time.
+const ALONE: usize = 4;
 const AUTO_MODULE: &str = "from Rattle.core.specs.Lemmas.Auto use auto";
 const ALIAS: &str = "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic";
 const RULES: &str = "pub ruleset default_tactic = (";
@@ -262,77 +260,6 @@ pub fn imports_name(of: &Crate, module: &str, name: &str) -> bool {
     listed.split(',').any(|one| one.trim() == name)
 }
 
-/// The public definitions of a lemma file of `specs`, of this crate or of one below.
-fn shared_lemmas(of: &Crate, folder: &str, name: &str, known: &mut Vec<Candidate>) {
-    if !is_file(&format!("{folder}/specs/Lemmas.antt")) {
-        return;
-    }
-    let source = source_of(folder, "specs/Lemmas.antt");
-    let mut items = Vec::new();
-    items_of(&source, 0, &mut items);
-    let alias = format!("{name}_lemmas");
-    for item in items.iter().filter(|item| item.sort == Sort::Lemma && item.is_public) {
-        if known.iter().any(|one| last_part(&one.entry) == item.name) {
-            continue;
-        }
-        let module = format!("Rattle.{name}.specs.Lemmas");
-        known.push(if imports_name(of, &module, &item.name) {
-            Candidate { entry: item.name.clone(), import: String::new(), item: None }
-        } else {
-            Candidate { entry: format!("{alias}.{}", item.name), import: format!("use {module} as {alias}"), item: None }
-        });
-    }
-}
-
-/// The lemmas that can close a goal from the default tactic: what the rule set has, the public lemmas of `proofs`, and
-/// those of `specs/Lemmas.antt` here and in the crates that this one depends on.
-pub fn candidates(of: &Crate) -> Vec<Candidate> {
-    let mut found = Vec::new();
-    for entry in entries_of(&of.items) {
-        let item = of.items.iter().position(|item| item.sort == Sort::Lemma && item.name == last_part(&entry));
-        found.push(Candidate { entry, import: String::new(), item });
-    }
-    for (at, item) in of.items.iter().enumerate() {
-        let in_proofs = of.sources[item.file].path.starts_with("proofs/");
-        if !in_proofs || item.sort != Sort::Lemma || !item.is_public
-            || found.iter().any(|one| last_part(&one.entry) == item.name) {
-            continue;
-        }
-        let path = of.sources[item.file].path.as_str();
-        if path == "proofs/Lib.antt" {
-            found.push(Candidate { entry: item.name.clone(), import: String::new(), item: Some(at) });
-            continue;
-        }
-        let inside = path.strip_prefix("proofs/").and_then(|path| path.strip_suffix(".antt")).unwrap_or(path);
-        let module = format!("Rattle.{}.crate.proofs.{}", of.name, inside.replace("/", "."));
-        if imports_name(of, &module, &item.name) {
-            found.push(Candidate { entry: item.name.clone(), import: String::new(), item: Some(at) });
-            continue;
-        }
-        let (alias, import) = match alias_of(of, &module) {
-            Some(alias) => (alias, String::new()),
-            None => {
-                let alias = format!("{}_lemmas", inside.replace("/", "_"));
-                let import = format!("use {module} as {alias}");
-                (alias, import)
-            }
-        };
-        found.push(Candidate { entry: format!("{alias}.{}", item.name), import, item: Some(at) });
-    }
-    let own = found.len();
-    shared_lemmas(of, &of.folder, &of.name, &mut found);
-    // Those of this crate are items here, and one that the rule set takes is of use.
-    for one in found.iter_mut().skip(own) {
-        one.item = of.items.iter().position(|item| {
-            of.sources[item.file].path == "specs/Lemmas.antt" && item.name == last_part(&one.entry)
-        });
-    }
-    for other in depended_on(&of.folder) {
-        shared_lemmas(of, &format!("{}/{other}", folder_of(&of.folder)), &other, &mut found);
-    }
-    found
-}
-
 /// The rule set of the members of `set`, as a line of `Lib.antt`.
 pub fn rule_set(all: &[Candidate], set: &[u8]) -> String {
     let mut entries = vec![String::from("auto")];
@@ -448,17 +375,13 @@ pub fn ruled(text: &str, all: &[Candidate], set: &[u8]) -> String {
     out
 }
 
-/// A copy of the crate with these proof files, and with the rule set of `set` if there is one.
-pub fn make_copy(of: &Crate, target: &str, texts: &[String], all: &[Candidate], set: Option<&[u8]>) {
+/// A copy of the crate with these proof files.
+pub fn make_copy(of: &Crate, target: &str, texts: &[String]) {
     remove(target);
     make_dir(target);
     copy(&of.folder, target);
     for (source, text) in of.sources.iter().zip(texts) {
-        let path = format!("{target}/{}", source.path);
-        match set {
-            Some(set) if source.path == "proofs/Lib.antt" => write(&path, &ruled(text, all, set)),
-            _ => write(&path, text),
-        }
+        write(&format!("{target}/{}", source.path), text);
     }
 }
 
@@ -482,7 +405,7 @@ pub fn heard(notes: &str, id: &str) -> Option<Heard> {
     Some(Heard { is_whole: decide::is_whole(&lines), open: decide::opened(&lines), output, millis })
 }
 
-/// The search: what is asked for and what is known.
+/// The search of `find`: what is asked for and what is known.
 pub struct Search {
     pub notes: String,
     /// Each set that was tried, with the name of its trial.
@@ -491,22 +414,9 @@ pub struct Search {
     pub wanted: Vec<Vec<u8>>,
 }
 
-/// What a set has to do for the search to take it.
-pub enum Want {
-    /// Leave no goal open beside these.
-    Closes(Vec<Vec<u8>>),
-    /// Leave this goal open, which the plain tactic closes.
-    Opens(Vec<u8>),
-    /// End the trial without a whole answer.
-    Breaks,
-}
-
-pub fn does(heard: &Heard, want: &Want) -> bool {
-    match want {
-        Want::Closes(target) => heard.is_whole && decide::within(&heard.open, target),
-        Want::Opens(goal) => heard.is_whole && decide::is_among(goal, &heard.open),
-        Want::Breaks => !heard.is_whole,
-    }
+/// Whether the trial was whole and left no goal open beside these.
+fn does(heard: &Heard, target: &[Vec<u8>]) -> bool {
+    heard.is_whole && decide::within(&heard.open, target)
 }
 
 impl Search {
@@ -530,20 +440,19 @@ impl Search {
         known
     }
 
-    /// The first of the tried sets that does what is wanted.
-    pub fn first(&mut self, sets: &[Vec<u8>], want: &Want) -> Option<Vec<u8>> {
-        sets.iter().find(|set| self.ask(set.as_slice()).is_some_and(|heard| does(&heard, want))).cloned()
+    /// The first of the tried sets that leaves no goal open beside these.
+    pub fn first(&mut self, sets: &[Vec<u8>], target: &[Vec<u8>]) -> Option<Vec<u8>> {
+        sets.iter().find(|set| self.ask(set.as_slice()).is_some_and(|heard| does(&heard, target))).cloned()
     }
 
-    /// A set inside `start` that does what is wanted, and that no member can be left out of. Nothing, while a trial that
-    /// is needed for it is missing.
+    /// A set inside `start` that leaves no goal open beside `target`, and that no member can be left out of. Nothing,
+    /// while a trial that is needed for it is missing.
     ///
     /// A member that was left out alone, and the rest didn't do, is taken as needed and isn't tried again until the end,
     /// where `is_least` asks for each. So a lemma costs one trial when it is needed, and pieces of many cost one together.
     ///
-    /// A member of `kept` is never left out, and then the answer is what stands beside them, without the last question:
-    /// this finds the lemmas that break what the crate's own rule set does.
-    pub fn fewest(&mut self, start: &[u8], kept: &[bool], want: &Want) -> Option<Vec<u8>> {
+    /// A member of `kept` is never left out, and then the answer is what stands beside them, without the last question.
+    pub fn fewest(&mut self, start: &[u8], kept: &[bool], target: &[Vec<u8>]) -> Option<Vec<u8>> {
         let mut current = start.to_vec();
         let mut needed: Vec<bool> = kept.to_vec();
         let mut size = (current.iter().filter(|&&one| one == b'1').count() + 1) / 2;
@@ -560,7 +469,7 @@ impl Search {
                 for (set, id) in &self.tried {
                     if let Some(heard) = heard(&self.notes, id) {
                         sets.push(set.clone());
-                        answers.push(does(&heard, want));
+                        answers.push(does(&heard, target));
                     }
                 }
                 if decide::is_least(&current, &sets, &answers) {
@@ -571,7 +480,7 @@ impl Search {
                 if !self.knows(&probes) {
                     return None;
                 }
-                match self.first(&probes, want) {
+                match self.first(&probes, target) {
                     Some(smaller) => current = smaller,
                     None => fail("the search for the lemmas found no end: a set can't be tried twice with two answers"),
                 }
@@ -589,7 +498,7 @@ impl Search {
             let pieces: Vec<&[usize]> = free.chunks(size).collect();
             let mut removable = Vec::new();
             for (probe, piece) in probes.iter().zip(&pieces) {
-                if self.ask(probe).is_some_and(|heard| does(&heard, want)) {
+                if self.ask(probe).is_some_and(|heard| does(&heard, target)) {
                     removable.extend_from_slice(piece);
                 } else if piece.len() == 1 {
                     needed[piece[0]] = true;
@@ -606,7 +515,7 @@ impl Search {
             if !self.knows(&together) {
                 return None;
             }
-            current = match self.first(&together, want).or_else(|| self.first(&probes, want)) {
+            current = match self.first(&together, target).or_else(|| self.first(&probes, target)) {
                 Some(smaller) => smaller,
                 None => current,
             };
@@ -620,15 +529,6 @@ pub fn without_members(set: &[u8], members: &[usize]) -> Vec<u8> {
         fewer[member] = b'0';
     }
     fewer
-}
-
-/// What the search over the lemmas found.
-struct Chosen {
-    set: Vec<u8>,
-    /// Lemmas that break a goal or a trial, with what each does.
-    harmful: Vec<(String, String)>,
-    /// Too many lemmas broke the trial one after the other, so the search stopped.
-    gave_up: bool,
 }
 
 /// The first error of a trial, with the place that it names.
@@ -647,127 +547,122 @@ pub fn text_of(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
 
-/// The lemmas that the proofs of these goals call, directly or through others.
-fn called_by(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], goals: &[Vec<u8>]) -> Vec<u8> {
-    let start: Vec<bool> = of.items.iter()
-        .map(|item| item.sort == Sort::Answer && decide::is_among(item.name.as_bytes(), goals)).collect();
-    let reached = decide::reach(&start, edges);
-    all.iter().map(|one| if one.item.is_some_and(|item| reached[item]) { b'1' } else { b'0' }).collect()
+/// Whether the trial was whole and left no goal open.
+fn is_passed(heard: &Heard) -> bool {
+    heard.is_whole && heard.open.is_empty()
 }
 
-/// Whether the next step is the search of `find`: `probe` has asked for it, and nothing has answered yet.
-pub fn wants_found(notes: &str) -> bool {
-    is_file(&format!("{notes}/{WANTED}")) && !is_file(&format!("{notes}/{FOUND}"))
-}
-
-/// Takes what `find` named into the notes, a lemma on each line. Without one the file is empty.
-pub fn take_found(notes: &str, find_notes: &str) {
-    let named = format!("{find_notes}/{FOUND}");
-    let text = if is_file(&named) { read(&named) } else { String::new() };
-    write(&format!("{notes}/{FOUND}"), &text);
-}
-
-/// Adds the lemmas that `find` named to the candidates, and says which candidates it named. It draws on the authors' sets
-/// and on every lemma of the libraries, which `candidates` doesn't.
-fn with_found(of: &Crate, all: &mut Vec<Candidate>, notes: &str) -> Vec<bool> {
-    let mut named = vec![false; all.len()];
-    let file = format!("{notes}/{FOUND}");
-    let text = if is_file(&file) { read(&file) } else { String::new() };
-    for line in text.lines() {
-        let Some((entry, import)) = line.split_once('\t') else {
-            continue;
-        };
-        match all.iter().position(|one| last_part(&one.entry) == last_part(entry)) {
-            Some(at) => named[at] = true,
-            None => {
-                let item = of.items.iter().position(|item| item.sort == Sort::Lemma && item.name == last_part(entry));
-                all.push(Candidate { entry: String::from(entry), import: String::from(import), item });
-                named.push(true);
-            }
-        }
+/// What a trial that didn't pass says against its rule set.
+fn told(heard: &Heard) -> String {
+    if !heard.is_whole {
+        return format!("the trial ends with: {}", first_error(&heard.output));
     }
-    named
+    let goals: Vec<String> = heard.open.iter().take(10).map(|goal| text_of(goal)).collect();
+    let more = heard.open.len() - goals.len();
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    format!("these goals stay open: {}{more}", goals.join(", "))
 }
 
-/// The set of lemmas for the rule set. Nothing, while trials are missing. `named`: those that `find` named.
-fn choose_lemmas(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], named: &[bool], plain: &Heard,
-    search: &mut Search) -> Option<Chosen> {
-    // The crate's own entries stand first. With them alone the trial is the plain one.
-    let own_count = entries_of(&of.items).len();
-    let own: Vec<bool> = (0..all.len()).map(|at| at < own_count).collect();
-    let none = vec![false; all.len()];
-    let mut full = vec![b'1'; all.len()];
-    // What `find` saw close, beside the crate's own entries. All lemmas together can close less than these alone: one
-    // lemma can lead a proof away from another.
-    let by_find: Vec<u8> = (0..all.len()).map(|at| if own[at] || named[at] { b'1' } else { b'0' }).collect();
-    let mut found_open = None;
-    if named.contains(&true) {
-        if !search.knows(&[full.clone(), by_find.clone()]) {
-            return None;
-        }
-        found_open = search.ask(&by_find)
-            .filter(|heard| heard.is_whole && decide::within(&heard.open, &plain.open))
-            .map(|heard| heard.open);
-    }
-    let mut harmful = Vec::new();
-    let mut target = loop {
-        let heard = search.ask(&full)?;
-        let harm = heard.open.iter().find(|goal| !decide::is_among(goal, &plain.open));
-        let (want, what) = if !heard.is_whole {
-            (Want::Breaks, format!("the trial ends with: {}", first_error(&heard.output)))
-        } else if let Some(goal) = harm {
-            (Want::Opens(goal.clone()), format!("with it the goal {} stays open", text_of(goal)))
-        } else {
-            break heard.open.clone();
-        };
-        if harmful.len() >= MOST_HARMFUL {
-            // The search over all lemmas is lost, and what `find` named does no harm.
-            match &found_open {
-                Some(open) => {
-                    full = by_find.clone();
-                    break open.clone();
-                }
-                None => return Some(Chosen { set: vec![b'0'; all.len()], harmful, gave_up: true }),
-            }
-        }
-        let culprits = search.fewest(&full, &own, &want)?;
-        if !culprits.contains(&b'1') {
-            fail(&format!("no lemma is at fault, and {what}"));
-        }
-        for (at, &one) in culprits.iter().enumerate() {
-            if one == b'1' {
-                full[at] = b'0';
-                harmful.push((all[at].entry.clone(), what.clone()));
-            }
-        }
+/// The name under which the proofs know the lemma of this entry: an import of `Lib.antt` can give it another one.
+fn real_name(of: &Crate, entry: &str) -> String {
+    let name = last_part(entry);
+    let renamed = of.sources.iter().filter(|source| source.path == "proofs/Lib.antt")
+        .flat_map(|source| &source.lines)
+        .flat_map(|line| line.split(','))
+        .map(|piece| piece.rsplit_once(" use ").map_or(piece, |(_, after)| after).trim())
+        .find_map(|piece| piece.split_once(" as ").filter(|(_, other)| other.trim() == name).map(|(real, _)| real.trim()));
+    String::from(renamed.unwrap_or(name))
+}
+
+/// The text with these entries left out of its rule set. A text without the rule set stays as it is.
+fn without_entries(text: &str, entries: &[String], gone: &[usize]) -> String {
+    let Some(set) = text.find("ruleset default_tactic ") else {
+        return String::from(text);
     };
-    if let Some(open) = found_open.filter(|open| open.len() < target.len()) {
-        full = by_find;
-        target = open;
-    }
-    let closed: Vec<Vec<u8>> = plain.open.iter().filter(|goal| !decide::is_among(goal, &target)).cloned().collect();
-    // Nothing closes, and the crate's rule set has no entry that could go.
-    if closed.is_empty() && own_count == 0 {
-        return Some(Chosen { set: vec![b'0'; all.len()], harmful, gave_up: false });
-    }
-    // The crate's own entries can go too: lemmas that close a goal only together are closed already with them, so what
-    // counts is what stays closed, never what one more lemma closes. The search starts with them and with what the hand
-    // proofs of the goals that close call.
-    let mut start = called_by(of, edges, all, &closed);
-    for (at, one) in start.iter_mut().enumerate() {
-        if own[at] || named[at] {
-            *one = b'1';
+    let Some(start) = text[set..].find('(').map(|at| set + at + 1) else {
+        return String::from(text);
+    };
+    let Some(end) = text[start..].find(')').map(|at| start + at) else {
+        return String::from(text);
+    };
+    let kept: Vec<&str> = text[start..end].lines().flat_map(|line| code_of(line).split(',')).map(|one| one.trim())
+        .filter(|one| !one.is_empty() && !gone.iter().any(|&at| entries[at] == *one)).collect();
+    format!("{}{}{}", &text[..start], kept.join(", "), &text[end..])
+}
+
+/// What the pruning of the crate's own rule set found.
+struct Pruned {
+    /// The entries that the rule set has, beside `auto`.
+    entries: Vec<String>,
+    /// How many of them no proof names.
+    unnamed: usize,
+    /// Those that can go: a whole trial passed without all of them.
+    gone: Vec<usize>,
+    /// What to say of those that stay though no proof names them.
+    kept: Vec<String>,
+    trials: usize,
+}
+
+/// Which lemmas the rule set can lose. Nothing, while a trial is missing: the copies to try next are made, and their names
+/// go into `ids`. `texts` are the proof files without the needless proofs.
+fn prune(of: &Crate, texts: &[String], group: &str, notes: &str, ids: &mut Vec<String>) -> Option<Pruned> {
+    let entries = entries_of(&of.items);
+    let named = read(&format!("{notes}/{NAMED}"));
+    let unnamed: Vec<usize> = (0..entries.len())
+        .filter(|&at| !named.lines().any(|name| name == real_name(of, &entries[at]))).collect();
+    let mut gone = Vec::new();
+    let mut kept = Vec::new();
+    let mut trials = 0;
+    // The trial, of this name, of the crate without these entries of the rule set.
+    let mut tried = |id: String, without: &[usize]| -> Option<Heard> {
+        let known = heard(notes, &id);
+        if known.is_none() {
+            let texts: Vec<String> = texts.iter().map(|text| without_entries(text, &entries, without)).collect();
+            make_copy(of, &format!("{group}/{id}"), &texts);
+            ids.push(id);
         }
-        if full[at] == b'0' {
-            *one = b'0';
+        known
+    };
+    let listed = |members: &[usize]| members.iter().map(|&at| entries[at].as_str()).collect::<Vec<&str>>().join(", ");
+    if !unnamed.is_empty() {
+        let all = tried(String::from("without"), &unnamed)?;
+        trials = 1;
+        if is_passed(&all) {
+            gone = unnamed.clone();
+        } else if unnamed.len() > 1 && unnamed.len() <= ALONE {
+            // All of them are made before the first is missed, so that they are tried side by side.
+            let alone: Vec<Option<Heard>> = unnamed.iter().map(|&at| tried(format!("without{at}"), &[at])).collect();
+            let alone: Vec<Heard> = alone.into_iter().collect::<Option<Vec<Heard>>>()?;
+            trials += unnamed.len();
+            gone = unnamed.iter().zip(&alone).filter(|(_, one)| is_passed(one)).map(|(&at, _)| at).collect();
+            let passing = gone.clone();
+            if passing.len() > 1 {
+                // All that pass alone, together. If all do, that trial is the first one, which didn't pass.
+                let mut is_together = false;
+                if passing.len() < unnamed.len() {
+                    is_together = is_passed(&tried(String::from("together"), &passing)?);
+                    trials += 1;
+                }
+                if !is_together {
+                    gone.truncate(1);
+                }
+            }
+            for (&at, one) in unnamed.iter().zip(&alone).filter(|(at, _)| !gone.is_empty() && !gone.contains(at)) {
+                let why = if passing.contains(&at) {
+                    format!("it can go alone, but not together with {}", listed(&gone))
+                } else {
+                    format!("without it {}", told(one))
+                };
+                kept.push(format!("keep {}: {why}", entries[at]));
+            }
+        }
+        if gone.is_empty() {
+            let them = if unnamed.len() == 1 { "it" } else { "them" };
+            kept.push(format!("keep {them}: without {} {}", listed(&unnamed), told(&all)));
         }
     }
-    let want = Want::Closes(target);
-    if !does(&search.ask(&start)?, &want) {
-        start = full;
-    }
-    let set = search.fewest(&start, &none, &want)?;
-    Some(Chosen { set, harmful, gave_up: false })
+    let unnamed = unnamed.len();
+    Some(Pruned { entries, unnamed, gone, kept, trials })
 }
 
 /// The sets that were tried, as the notes have them.
@@ -805,54 +700,22 @@ pub fn probe(workspace: &str, name: &str, notes: &str) {
     let of = crate_at(&format!("{workspace}/crates/{name}"), name);
     let group = format!("{workspace}/needless-{name}");
     let words = read(&format!("{group}/words"));
-    let with_lemmas = words.lines().any(|word| word == "--lemmas");
     let edges = uses(&of.items);
     // What a definition that isn't an answer uses can't go, or the copy wouldn't compile.
     let held: Vec<bool> = of.items.iter().map(|item| item.sort == Sort::Other || item.sort == Sort::Lemma).collect();
     let held = decide::reach(&held, &edges);
     let stripped: Vec<bool> = of.items.iter().enumerate().map(|(at, item)| item.sort == Sort::Answer && !held[at]).collect();
-    let stripped = without(&of, &stripped);
-    let mut all = if with_lemmas { candidates(&of) } else { Vec::new() };
-    let mut ids: Vec<String> = Vec::new();
-    let mut search = Search { notes: String::from(notes), tried: tried_sets(notes), wanted: Vec::new() };
-
-    let plain = heard(notes, "plain");
-    if plain.is_none() {
-        make_copy(&of, &format!("{group}/plain"), &stripped, &all, None);
-        ids.push(String::from("plain"));
-    }
-    // The goals that are open without the hand proofs say which lemmas `find` has to look for.
-    if with_lemmas && plain.as_ref().is_some_and(|plain| plain.is_whole && !plain.open.is_empty())
-        && !is_file(&format!("{notes}/{FOUND}")) {
-        write(&format!("{notes}/{WANTED}"), "");
-        return;
-    }
-    let named = with_found(&of, &mut all, notes);
-    let mut chosen = None;
-    if !all.is_empty() {
-        if let Some(plain) = plain.as_ref().filter(|plain| plain.is_whole) {
-            chosen = choose_lemmas(&of, &edges, &all, &named, plain, &mut search);
-        }
-    }
-    for (number, set) in search.wanted.iter().enumerate() {
-        let id = format!("set{}", search.tried.len() + number);
-        make_copy(&of, &format!("{group}/{id}"), &stripped, &all, Some(set));
-        write(&format!("{notes}/{id}.set"), &text_of(set));
-        ids.push(id);
-    }
-    if !ids.is_empty() {
-        round(notes, &ids);
-        return;
-    }
-    let Some(plain) = plain else {
+    let Some(plain) = heard(notes, "plain") else {
+        make_copy(&of, &format!("{group}/plain"), &without(&of, &stripped));
+        round(notes, &[String::from("plain")]);
         return;
     };
     if !plain.is_whole {
         report_broken(notes, "the crate without its hand proofs", &plain);
         return;
     }
-    let is_written = words.lines().any(|word| word == "--write");
-    finish(&of, &edges, &all, &plain, chosen, &stripped, &group, notes, with_lemmas, is_written);
+    let has = |word: &str| words.lines().any(|one| one == word);
+    finish(&of, &edges, &plain, &group, notes, has("--lemmas"), has("--write"));
 }
 
 /// Prints the names of the copies to try, and counts the round.
@@ -877,45 +740,25 @@ pub fn seconds(millis: u64) -> String {
     format!("{}.{} s", millis / 1000, millis % 1000 / 100)
 }
 
-/// Tries the slim crate, and the time of the rule set, and then writes the report.
-fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard, chosen: Option<Chosen>,
-    stripped: &[String], group: &str, notes: &str, with_lemmas: bool, is_written: bool) {
-    let set = chosen.as_ref().map(|chosen| chosen.set.clone());
-    // Whether the chosen set differs from the crate's own, whose entries stand first. It can be smaller, even empty.
-    let own_count = entries_of(&of.items).len();
-    let is_new = chosen.as_ref().is_some_and(|chosen| !chosen.gave_up
-        && chosen.set.iter().enumerate().any(|(at, &one)| (one == b'1') != (at < own_count)));
-    let uses_lemmas = is_new && set.as_ref().is_some_and(|set| set.contains(&b'1'));
-    // Open with the chosen rule set, which the search has tried, or with the crate's own default tactic.
-    let tried = tried_sets(notes);
-    let ruled_trial = set.as_ref().filter(|_| is_new)
-        .and_then(|set| tried.iter().find(|(one, _)| one == set))
-        .and_then(|(_, id)| heard(notes, id));
-    let open = ruled_trial.map_or_else(|| plain.open.clone(), |heard| heard.open);
-    // What stays: the goal comes back, or something that stays uses it. With a new rule set, the old one names nothing.
-    let roots: Vec<bool> = of.items.iter().enumerate().map(|(at, item)| match item.sort {
-        Sort::Answer => decide::is_among(item.name.as_bytes(), &open),
-        Sort::Lemma => all.iter().enumerate().any(|(member, one)| one.item == Some(at)
-            && set.as_ref().is_some_and(|set| set[member] == b'1')),
-        Sort::Import => false,
-        Sort::Other => !(is_new && item.text.contains("ruleset default_tactic")),
+/// Tries the slim crate, and the rule set without what no proof names, and then writes the report.
+fn finish(of: &Crate, edges: &[(usize, usize)], plain: &Heard, group: &str, notes: &str, with_lemmas: bool,
+    is_written: bool) {
+    // What stays: the goal comes back, or something that stays uses it.
+    let roots: Vec<bool> = of.items.iter().map(|item| match item.sort {
+        Sort::Answer => decide::is_among(item.name.as_bytes(), &plain.open),
+        Sort::Other => true,
+        Sort::Lemma | Sort::Import => false,
     }).collect();
     let needed = decide::reach(&roots, edges);
     let gone: Vec<bool> = of.items.iter().enumerate().map(|(at, item)| item.sort == Sort::Answer && !needed[at]).collect();
     let slim = without(of, &gone);
-    let slim_set = if is_new { set.as_deref() } else { None };
     let mut ids = Vec::new();
     if heard(notes, "slim").is_none() {
-        make_copy(of, &format!("{group}/slim"), &slim, all, slim_set);
+        make_copy(of, &format!("{group}/slim"), &slim);
         ids.push(String::from("slim"));
     }
-    // The plain tactic and the rule set side by side, so that their times can be compared.
-    if uses_lemmas && heard(notes, "time-plain").is_none() {
-        make_copy(of, &format!("{group}/time-plain"), stripped, all, None);
-        make_copy(of, &format!("{group}/time-rules"), stripped, all, set.as_deref());
-        ids.push(String::from("time-plain"));
-        ids.push(String::from("time-rules"));
-    }
+    // Beside the slim crate, whose trial is what the pruned ones are measured against.
+    let pruned = if with_lemmas { prune(of, &slim, group, notes, &mut ids) } else { None };
     if !ids.is_empty() {
         round(notes, &ids);
         return;
@@ -923,31 +766,11 @@ fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard
     let Some(last) = heard(notes, "slim") else {
         return;
     };
-    let times = match (heard(notes, "time-plain"), heard(notes, "time-rules")) {
-        (Some(without), Some(with)) if uses_lemmas => Some((without.millis, with.millis)),
-        _ => None,
-    };
-    // Which lemma costs the time: each left out alone, side by side.
-    let is_slow = times.is_some_and(|(without, with)| with > without + 2000 && with * 2 > without * 3);
-    let members: Vec<usize> = set.as_ref()
-        .map_or(Vec::new(), |set| (0..set.len()).filter(|&i| set[i] == b'1').collect());
-    if is_slow && heard(notes, &format!("slow{}", members[0])).is_none() {
-        let mut ids = Vec::new();
-        for &member in &members {
-            let mut fewer = set.clone().unwrap_or_default();
-            fewer[member] = b'0';
-            let id = format!("slow{member}");
-            make_copy(of, &format!("{group}/{id}"), stripped, all, Some(&fewer));
-            ids.push(id);
-        }
-        round(notes, &ids);
-        return;
-    }
     let mut text = String::new();
     let answers: Vec<usize> = (0..of.items.len()).filter(|&at| of.items[at].sort == Sort::Answer).collect();
     let needless: Vec<usize> = answers.iter().copied().filter(|&at| !needed[at]).collect();
     let used: Vec<usize> = answers.iter().copied()
-        .filter(|&at| needed[at] && !decide::is_among(of.items[at].name.as_bytes(), &open)).collect();
+        .filter(|&at| needed[at] && !decide::is_among(of.items[at].name.as_bytes(), &plain.open)).collect();
     let lines: usize = needless.iter().map(|&at| of.items[at].count).sum();
     text.push_str(&format!("T {} hand proofs of goals: {} needless with {lines} lines, {} stay\n",
         answers.len(), needless.len(), answers.len() - needless.len()));
@@ -975,92 +798,53 @@ fn finish(of: &Crate, edges: &[(usize, usize)], all: &[Candidate], plain: &Heard
             text.push_str(&format!("{kind} {}\t{}\n", item.name, sized(item)));
         }
     }
-    if with_lemmas {
-        lemma_report(&mut text, of, all, chosen.as_ref(), times, is_slow, &members, notes);
+    // A rule set says nothing about a crate that doesn't pass as it is.
+    let pruned = pruned.filter(|_| is_passed(&last));
+    if let Some(pruned) = &pruned {
+        lemma_report(&mut text, pruned);
     }
-    let is_passed = last.is_whole && decide::within(&last.open, &Vec::new());
-    if is_passed {
-        let ruled_with = if is_new { "with exactly the rule set above, " } else { "" };
-        text.push_str(&format!("T checked: {ruled_with}the crate without the needless proofs passes its trial. `build` \
-            gives the verdict\n"));
+    let lost: &[usize] = pruned.as_ref().map_or(&[], |pruned| &pruned.gone);
+    if is_passed(&last) {
+        let also = if lost.is_empty() { "" } else { " and without those lemmas" };
+        text.push_str(&format!("T checked: the crate without the needless proofs{also} passes its trial. `build` gives \
+            the verdict\n"));
     } else {
         text.push_str("T WRONG: the crate without the needless proofs does NOT pass its trial. Take none of them out\n");
         for line in last.output.lines().filter(|line| line.starts_with("error") || line.starts_with("    goal ")).take(10) {
             text.push_str(&format!("T   {}\n", crate::tool::files::cut(line, 200)));
         }
     }
-    let code = !needless.is_empty() || !is_passed;
+    let code = !needless.is_empty() || !lost.is_empty() || !is_passed(&last);
     text.push_str(if code { "F\n" } else { "OK\n" });
     write(&format!("{notes}/report"), &text);
     for (source, text) in of.sources.iter().zip(&slim) {
-        let new = match slim_set {
-            Some(set) if source.path == "proofs/Lib.antt" => ruled(text, all, set),
-            _ => text.clone(),
-        };
+        let entries = pruned.as_ref().map_or(&[][..], |pruned| pruned.entries.as_slice());
+        let new = if lost.is_empty() { text.clone() } else { without_entries(text, entries, lost) };
         let old: String = source.lines.iter().map(|line| format!("{line}\n")).collect();
-        if new != old && is_written && is_passed {
+        if new != old && is_written && is_passed(&last) {
             write(&format!("{notes}/{}.new", source.path.replace("/", "%")), &new);
         }
     }
 }
 
-fn lemma_report(text: &mut String, of: &Crate, all: &[Candidate], chosen: Option<&Chosen>, times: Option<(u64, u64)>,
-    is_slow: bool, members: &[usize], notes: &str) {
-    let Some(chosen) = chosen else {
-        text.push_str("T lemmas: the crate has no public lemma to try, and none below it has `specs/Lemmas.antt`\n");
-        return;
-    };
-    let rounds = read(&format!("{notes}/rounds"));
-    let trials: u64 = rounds.lines().map(|line| line.parse::<u64>().unwrap_or(0)).sum();
-    let own_count = entries_of(&of.items).len();
-    let dropped: Vec<&str> = (0..own_count.min(all.len())).filter(|&at| !chosen.gave_up && chosen.set[at] != b'1')
-        .map(|at| all[at].entry.as_str()).collect();
-    if !dropped.is_empty() {
-        text.push_str(&format!("T lemmas that the rule set has now and can lose, since every goal closes without them: {}\n",
-            dropped.join(", ")));
+fn lemma_report(text: &mut String, pruned: &Pruned) {
+    let entries = &pruned.entries;
+    if entries.is_empty() {
+        text.push_str("T lemmas: the rule set has no lemma beside `auto`\n");
+    } else if pruned.unnamed == 0 {
+        text.push_str(&format!("T lemmas: none is tried, since proofs name each one of the rule set: {}\n", entries.join(", ")));
     }
-    for (at, (_, what)) in chosen.harmful.iter().enumerate() {
-        if chosen.harmful[..at].iter().any(|(_, known)| known == what) {
-            continue;
-        }
-        let entries: Vec<&str> = chosen.harmful.iter().filter(|(_, other)| other == what).map(|(entry, _)| entry.as_str())
-            .collect();
-        text.push_str(&format!("T lemmas left out: {}, since {what}\n", entries.join(", ")));
+    if !pruned.gone.is_empty() {
+        let lost: Vec<&str> = pruned.gone.iter().map(|&at| entries[at].as_str()).collect();
+        text.push_str(&format!("T lemmas that the rule set can lose, since no proof names them and every goal closes without \
+            them: {}\n", lost.join(", ")));
     }
-    if chosen.gave_up {
-        text.push_str(&format!("T lemmas: the search stopped, since {MOST_HARMFUL} lemmas broke a goal or the trial\n"));
-    } else if members.is_empty() && dropped.is_empty() {
-        text.push_str(&format!("T lemmas: none of {} closes a goal\n", all.len()));
-    } else {
-        if members.is_empty() {
-            text.push_str("T lemmas: no goal needs one. Put into proofs/Lib.antt:\n");
-        } else {
-            text.push_str(&format!("T lemmas: {} of {} close goals, and none of those can be left out. Put into \
-                proofs/Lib.antt:\n", members.len(), all.len()));
-        }
-        let lib = of.sources.iter().find(|source| source.path == "proofs/Lib.antt");
-        let lines: Vec<String> = lib.map_or(Vec::new(), |source| source.lines.clone());
-        for line in imports_of(all, &chosen.set, &lines) {
-            text.push_str(&format!("T   {line}\n"));
-        }
-        text.push_str(&format!("T   {}\n", rule_set(all, &chosen.set)));
+    for kept in &pruned.kept {
+        text.push_str(&format!("T lemmas: {kept}\n"));
     }
-    text.push_str(&format!("T {trials} trials in {} rounds\n", rounds.lines().count()));
-    if let Some((without, with)) = times {
-        text.push_str(&format!("T a trial of the goals: {} with the plain tactic, {} with the rule set\n",
-            seconds(without), seconds(with)));
-    }
-    if let Some((without, with)) = times.filter(|_| is_slow) {
-        let fastest = members.iter().filter_map(|&member| heard(notes, &format!("slow{member}")).map(|one| (one.millis, member)))
-            .min();
-        // One lemma is named only if leaving it out saves half of what the rule set costs.
-        match fastest {
-            Some((millis, member)) if millis < with && (with - millis) * 2 >= with - without => {
-                text.push_str(&format!("T SLOW: mostly by {}: without it {}\n", all[member].entry, seconds(millis)));
-            }
-            _ => text.push_str("T SLOW: no one lemma is the cause, each left out alone saves less than half of the extra time\n"),
-        }
-    }
+    let many = if pruned.trials == 1 { "trial" } else { "trials" };
+    text.push_str(&format!("T lemmas: {} {many} of the rule set. A new lemma for it is proposed by `find`, for a goal that \
+        is open\n", pruned.trials));
 }
 
 /// The names of the crates beside `folder` that depend on it and name the lemma in their proofs or specs.
@@ -1115,7 +899,7 @@ pub fn judge(folder: &str, output_file: &str, words: &[&str], answer: &mut Answe
             fail("no report. The crate has to pass its trial before its proofs can be judged");
         }
         show(&output, false);
-        fail("no report: the run was stopped before its end. With --lemmas a large crate can take more than the 30 minutes");
+        fail("no report: the run was stopped before its end");
     };
     let mut beside = None;
     let mut is_clean = false;

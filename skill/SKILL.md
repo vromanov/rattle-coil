@@ -48,7 +48,7 @@ To write no needless proof, and to find a weak promise:
 | Command | Shows |
 |---|---|
 | `coil find CRATE [GOAL...]` | a lemma of the library, or a ready set of lemmas, that closes an open goal. Run it before you prove by hand |
-| `coil needless CRATE [--lemmas]` | which proofs by hand, or which lemmas of the rule set, Rattle doesn't need. `--write FOLDER` writes the files without those proofs there |
+| `coil needless CRATE [--lemmas]` | which proofs by hand Rattle doesn't need, and with `--lemmas` which lemmas the rule set can lose. `--write FOLDER` writes the files without them there |
 | `coil promises CRATE` | which functions lack a promise that all code keeps |
 | `coil lazy CRATE [FUNCTION...]` | whether a contract lets a lazy answer pass |
 | `coil run CRATE [WORD...]` | makes the program and runs it with these words. This checks no proof |
@@ -114,7 +114,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
    extremes and run `extremes`: a proof covers neither the stack, nor the time, nor how much memory `add` takes.
    Test `main` and everything else that has no promise in the usual way.
 7. Run `needless`: a hand proof that Rattle doesn't need hides what the promise forbids. Take out what it names, a lemma also from the `use` lines.
-   Then `needless --lemmas`. Take its rule set only if a trial gets less than twice as slow, or if `bugs` refuses more bugs by a promise. Run `build` again.
+   Then `needless --lemmas`: take out of the rule set what it says can go, and run `build` again. A new lemma comes from `find`, for an open goal.
    Commit the code, `specs/`, `proofs/` and `bugs.toml` together.
 8. If this skill lacked something or was wrong, say so, with what you ran as the evidence.
 

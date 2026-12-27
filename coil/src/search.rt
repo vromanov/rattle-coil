@@ -3,6 +3,7 @@
 //! that the tool reads. The copies lie in the state, so the project never changes. Nothing here is promised.
 
 use crate::answers::{Answer, Question};
+use crate::refs;
 use crate::store;
 use crate::tool::files::{full, is_dir, make_dir, read, remove, walk, write};
 use crate::tool::{find, lazy, needless, outcome};
@@ -128,30 +129,6 @@ fn tried_copies(run: &mut Run, step: &Step, work: &str, kind: &str, name: &str, 
     Ok(())
 }
 
-/// The search of `find` for the goals that the crate leaves open without its hand proofs: `needless --lemmas` takes the
-/// lemmas that it names as candidates too. The crate that `find` searches is the copy that `needless` tried first.
-fn found_for_needless(run: &mut Run, step: &Step, folder: &str, work: &str, name: &str, notes: &str) -> Result<(), String> {
-    let inner = format!("{work}/find");
-    let inner_notes = format!("{inner}/notes");
-    make_dir(&inner_notes);
-    find::plan(folder, &inner, &[]);
-    for (file, text) in changed(&format!("{work}/needless-{name}/plain"), &format!("{inner}/crates/{name}"))? {
-        store::write(&format!("{inner}/crates/{name}/{file}"), &text)?;
-    }
-    write(&format!("{inner_notes}/plain.out"), &read(&format!("{notes}/plain.out")));
-    let began = Instant::now();
-    loop {
-        find::probe(&inner, name, &inner_notes, began.elapsed().as_secs());
-        let ids = asked(&inner_notes);
-        if ids.is_empty() {
-            break;
-        }
-        tried_copies(run, step, &inner, "find", name, &inner_notes, &ids)?;
-    }
-    needless::take_found(notes, &inner_notes);
-    Ok(())
-}
-
 /// The command for the library in this folder. The answer is whether all is as wanted.
 pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, String> {
     let kind = which.name();
@@ -189,7 +166,20 @@ pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, Str
     }
     make_dir(&notes);
     match which {
-        Search::Needless => needless::plan(&folder, &work, &words),
+        Search::Needless => {
+            needless::plan(&folder, &work, &words);
+            // Before the first copy, whose trial starts from the cache that the library's own trial left.
+            if words.contains(&"--lemmas") {
+                let named = match refs::named_by(&mut opened.run, step) {
+                    Ok(named) => named,
+                    Err(problem) => {
+                        opened.close()?;
+                        return Err(problem);
+                    }
+                };
+                write(&format!("{notes}/{}", needless::NAMED), &named.join("\n"));
+            }
+        }
         Search::Find => {
             find::plan(&folder, &work, &words);
             write(&format!("{notes}/plain.out"), &printed);
@@ -202,14 +192,10 @@ pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, Str
             Search::Find => find::probe(&work, &name, &notes, began.elapsed().as_secs()),
         }
         let ids = asked(&notes);
-        let done = if !ids.is_empty() {
-            tried_copies(&mut opened.run, step, &work, kind, &name, &notes, &ids)
-        } else if which == Search::Needless && needless::wants_found(&notes) {
-            found_for_needless(&mut opened.run, step, &folder, &work, &name, &notes)
-        } else {
+        if ids.is_empty() {
             break;
-        };
-        if let Err(problem) = done {
+        }
+        if let Err(problem) = tried_copies(&mut opened.run, step, &work, kind, &name, &notes, &ids) {
             opened.close()?;
             return Err(problem);
         }

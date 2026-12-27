@@ -41,6 +41,7 @@ mod place;
 mod program;
 mod project;
 mod rattle;
+mod refs;
 mod rules;
 mod sandbox;
 mod search;

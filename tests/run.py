@@ -30,6 +30,7 @@ WORDS: dict[str, list[str]] = {
     "shared": ["{coil}", "{work}", "{toolchain}"],
     "twins": ["{coil}", "{work}", "{toolchain}"],
     "container": ["{coil}", "{work}", "{toolchain}"],
+    "prune": ["{coil}", "{work}", "{toolchain}"],
 }
 
 

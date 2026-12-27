@@ -1,0 +1,91 @@
+code 1
+cache crates/longest/longest.trial.cache
+keep crates/longest/longest.trial.cache/Rattle-longest-crate-answers.oantt e1b97683af2db071.keep
+log
+error: `first_longest` has goals that its tactic doesn't prove
+  --> crates/longest/src/lib.rt:10:1
+   |
+10 | pub fn first_longest(text: &[u8]) -> (usize, usize, Steps)
+   | ^
+    given loop-byte : first_longest-loop-byte → Type κ
+      -- first_longest-loop-byte is { this-call : ThisCall; args : { text : slice-RefSlice-Value ℕ; }; text : slice-RefSlice-Value ℕ; steps : Steps-Value; steps-initial : Steps-Value; ended : ℕ; ended-initial : ℕ; current : ℕ; current-initial : ℕ; number : ℕ; number-initial : ℕ; longest : ℕ; longest-initial : ℕ; byte-iterator : slice-iter-Iter-Value ℕ; byte-iterator-initial : slice-iter-Iter-Value ℕ; target : Target; }
+      this-call : ThisCall
+      args : { text : slice-RefSlice-Value ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { text-length : (2 * (length args.text.now)) < (address_space target); text-items : EachItem ℕ (λ item. item < (2 ^ 8)) args.text.now; }
+      none-steps : { result : Steps-Value; ensures : { value : ⟦result ≡ 0⟧ where result = none-steps.result; }; }
+      into_iter : { result : slice-iter-Iter-Value ℕ; ensures : { value : ⟦into_iter_gives self result⟧ where self = args.text, result = into_iter.result; }; }
+      loop-byte : { steps : Steps-Value; ended : ℕ; current : ℕ; number : ℕ; longest : ℕ; byte-iterator : slice-iter-Iter-Value ℕ; is-finite : (first_longest-total_if this-call args.text) → (((slice-iter-impl-Iterator-for-Iter-a-T-members ℕ).remaining.at_most loop-byte.byte-iterator) < endless); invariant : first_longest.loop-byte { this-call = this-call; args = args; text = args.text; steps = loop-byte.steps; ended = loop-byte.ended; current = loop-byte.current; number = loop-byte.number; longest = loop-byte.longest; byte-iterator = loop-byte.byte-iterator; steps-initial = none-steps.result; ended-initial = 0; current-initial = 0; number-initial = 0; longest-initial = 0; byte-iterator-initial = into_iter.result; target = target; }; }
+      ranges-loop-byte : { ended : loop-byte.ended < (address_space target); current : loop-byte.current < (address_space target); number : loop-byte.number < (address_space target); longest : loop-byte.longest < (address_space target); }
+      borrow-next : { new : slice-iter-Iter-Value ℕ; }
+      next : { result : option-Option-Value (RefValue ℕ); ensures : { value : ⟦next_gives self.old result self.new⟧ where self = { old = loop-byte.byte-iterator; new = borrow-next.new; }, result = next.result; }; range-variants : { Some : (this-field-0 : RefValue ℕ) → (next.result ≡ option-Option-make-Some (RefValue ℕ) this-field-0) → this-field-0.now < (2 ^ 8); }; }
+      in-Some : { field-0 : RefValue ℕ; is : next.result ≡ option-Option-make-Some (RefValue ℕ) in-Some.field-0; }
+      ranges-byte : { byte : in-Some.field-0.now < (2 ^ 8); }
+      borrow-one : { new : Steps-Value; }
+      one : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old + 1⟧ where self = { old = loop-byte.steps; new = borrow-one.new; }; }; }
+      if-byte-eq10 : { is : in-Some.field-0.now ≡ 10; }
+      if-number-eq0 : { number : ℕ; branch :
+      | inl way
+        if-number-eq0 : { is : loop-byte.number ≡ 0; }
+        number-is : if-number-eq0.number ≡ 1
+      | inr way
+        if-number-eq0 : { is : ¬ (loop-byte.number ≡ 0); }
+        number-is : if-number-eq0.number ≡ loop-byte.number
+      }
+      ranges-if-number-eq0 : { number : if-number-eq0.number < (address_space target); }
+      -- no longer known: if-byte-eq10, if-number-eq0, ranges-if-number-eq0
+      if-byte-eq10 : { is : ¬ (in-Some.field-0.now ≡ 10); }
+      current : { result : ℕ; is : current.result ≡ loop-byte.current + 1; range : current.result < (address_space target); }
+      if-current-longest : { is : loop-byte.longest < current.result; }
+      -- no longer known: if-byte-eq10, current, if-current-longest
+      if-byte-eq10 : { longest : ℕ; number : ℕ; ended : ℕ; current : ℕ; branch :
+      | inl way
+        if-byte-eq10 : { is : in-Some.field-0.now ≡ 10; }
+        if-number-eq0 : { number : ℕ; branch :
+        | inl way
+          if-number-eq0 : { is : loop-byte.number ≡ 0; }
+          number-is : if-number-eq0.number ≡ 1
+        | inr way
+          if-number-eq0 : { is : ¬ (loop-byte.number ≡ 0); }
+          number-is : if-number-eq0.number ≡ loop-byte.number
+        }
+        ranges-if-number-eq0 : { number : if-number-eq0.number < (address_space target); }
+        ended : { result : ℕ; is : ended.result ≡ loop-byte.ended + 1; range : ended.result < (address_space target); }
+        longest-is : if-byte-eq10.longest ≡ loop-byte.longest
+        number-is : if-byte-eq10.number ≡ if-number-eq0.number
+        ended-is : if-byte-eq10.ended ≡ ended.result
+        current-is : if-byte-eq10.current ≡ 0
+      | inr way
+        if-byte-eq10 : { is : ¬ (in-Some.field-0.now ≡ 10); }
+        current : { result : ℕ; is : current.result ≡ loop-byte.current + 1; range : current.result < (address_space target); }
+        if-current-longest : { longest : ℕ; number : ℕ; branch :
+        | inl way
+          if-current-longest : { is : loop-byte.longest < current.result; }
+          number : { result : ℕ; is : number.result ≡ loop-byte.ended + 1; range : number.result < (address_space target); }
+          longest-is : if-current-longest.longest ≡ current.result
+          number-is : if-current-longest.number ≡ number.result
+        | inr way
+          if-current-longest : { is : current.result ≤ loop-byte.longest; }
+          longest-is : if-current-longest.longest ≡ loop-byte.longest
+          number-is : if-current-longest.number ≡ loop-byte.number
+        }
+        ranges-if-current-longest : { longest; number; }
+        longest-is : if-byte-eq10.longest ≡ if-current-longest.longest
+        number-is : if-byte-eq10.number ≡ if-current-longest.number
+        ended-is : if-byte-eq10.ended ≡ loop-byte.ended
+        current-is : if-byte-eq10.current ≡ current.result
+      }
+      ranges-if-byte-eq10 : { longest; number; ended; current; }
+    goal loop-byte-preserved, line 21 : first_longest.loop-byte { this-call = this-call; args = args; text = args.text; steps = borrow-one.new; ended = if-byte-eq10.ended; current = if-byte-eq10.current; number = if-byte-eq10.number; longest = if-byte-eq10.longest; byte-iterator = borrow-next.new; steps-initial = none-steps.result; ended-initial = 0; current-initial = 0; number-initial = 0; longest-initial = 0; byte-iterator-initial = into_iter.result; target = target; }
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.longest.crate.needs use first_longest-loop-byte-preserved-goal
+      pub first_longest-loop-byte-preserved {𝓁} : first_longest-loop-byte-preserved-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      first_longest-loop-byte-preserved known = grind_qf
+
+found 1 error

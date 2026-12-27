@@ -73,7 +73,7 @@ bugs: 2 of 2 as wanted, 0 of them known before
 |---|---|
 | `coil promises FOLDER` | lists which functions lack a promise about the answer, the end, the steps or the memory |
 | `coil lazy FOLDER [FUNCTION...] [--full] [--again]` | puts an answer that does no work into each body, and says whether the promise lets it pass |
-| `coil needless FOLDER [--lemmas] [--write FOLDER] [--again]` | says which proofs written by hand, and which lemmas, aren't needed. `--write` puts the files without them into another folder |
+| `coil needless FOLDER [--lemmas] [--write FOLDER] [--again]` | says which proofs written by hand, and which lemmas, aren't needed. With `--lemmas` also which lemmas the crate's rule set can lose. `--write` puts the files without them into another folder |
 | `coil find FOLDER [GOAL...] [--again]` | looks for a lemma or a ready set that closes an open goal |
 
 ```

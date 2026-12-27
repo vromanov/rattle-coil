@@ -1,0 +1,89 @@
+//! The names of the definitions that the proofs of a trial refer to, as AnTT's cache has them. `needless --lemmas` tries
+//! the lemmas of the rule set that no proof names, so a name that is missed or wrong costs a trial and never changes a
+//! verdict. The files are untrusted data: one that isn't as expected gives no name. Nothing here is promised.
+//!
+//! A file is some lines of text and then a body from `ATB2` on: a list of strings, a list of levels, and a list of
+//! references, each a tag and one or two numbers. A tag 0 is a definition of another module, by the number of its name.
+
+use crate::store;
+use crate::trial::{Run, texts};
+use crate::win::{Api, list};
+use plan::Step;
+
+/// A number as the body writes it, seven bits a byte, the lowest first.
+fn number(data: &[u8], at: &mut usize) -> Option<usize> {
+    let mut value = 0;
+    let mut shift = 0;
+    while shift < 56 {
+        let byte = *data.get(*at)?;
+        *at += 1;
+        value |= ((byte & 0x7f) as usize) << shift;
+        if byte < 0x80 {
+            return Some(value);
+        }
+        shift += 7;
+    }
+    None
+}
+
+/// The last part of each name of another module that the file's terms refer to.
+fn names(data: &[u8], found: &mut Vec<String>) -> Option<()> {
+    let mut at = data.windows(4).position(|bytes| bytes == b"ATB2")? + 4;
+    let mut strings: Vec<&[u8]> = Vec::new();
+    for _ in 0..number(data, &mut at)? {
+        let size = number(data, &mut at)?;
+        let end = at.checked_add(size)?;
+        strings.push(data.get(at..end)?);
+        at = end;
+    }
+    for _ in 0..number(data, &mut at)? {
+        number(data, &mut at)?;
+        for _ in 0..number(data, &mut at)? {
+            number(data, &mut at)?;
+            number(data, &mut at)?;
+        }
+    }
+    for _ in 0..number(data, &mut at)? {
+        let tag = *data.get(at)?;
+        at += 1;
+        let first = number(data, &mut at)?;
+        if tag == 2 || tag == 5 || tag == 6 {
+            number(data, &mut at)?;
+        } else if tag > 7 {
+            return None;
+        }
+        if tag == 0 {
+            let name = String::from_utf8_lossy(strings.get(first)?);
+            found.push(String::from(name.rsplit_once('.').map_or(&*name, |(_, last)| last)));
+        }
+    }
+    Some(())
+}
+
+/// The names that the answers in this folder of a cache refer to, each once.
+fn named_in(api: &Api, folder: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(entries) = list(api, folder) else {
+        return found;
+    };
+    for entry in entries {
+        if entry.name.contains("answers") && entry.name.ends_with(".oantt") {
+            if let Ok(data) = store::read(&format!("{folder}/{}", entry.name)) {
+                let _ = names(&data, &mut found);
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The names that the proofs of the library's own trial refer to. `step` is that trial's step, which has run.
+pub fn named_by(run: &mut Run, step: &Step) -> Result<Vec<String>, String> {
+    let outputs = texts(&step.outputs);
+    let [_, cache] = outputs.as_slice() else {
+        return Err(String::from("a trial's step has no output and cache"));
+    };
+    run.open_stage(crate::kind_name(&step.kind))?;
+    Ok(named_in(&run.store.api, &format!("{}/{cache}", run.store.stage)))
+}

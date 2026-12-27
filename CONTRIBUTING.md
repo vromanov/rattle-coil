@@ -39,7 +39,6 @@ py -I tests/twins.py out/coil.exe EMPTY TOOLCHAIN                # no file is ch
 py -I tests/few_files.py out/coil.exe EMPTY TOOLCHAIN           # a state that holds less still answers right
 py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN        # the limit of what is kept
 sh tests/kept_searches.sh out/coil.exe EMPTY                    # when lazy, needless and find give a kept answer
-sh tests/needless_lemmas.sh out/coil.exe EMPTY                  # which lemmas of a rule set can go
 py -I tests/chosen.py out/coil.exe PROJECT EMPTY TOOLCHAIN PORT PROGRAMS   # a new toolchain beside the one in use
 py -I tests/edits.py out/coil.exe PROJECT EMPTY TOOLCHAIN        # a build sees each edit
 py -I tests/first_user.py out/coil.exe EMPTY TOOLCHAIN           # what a first user meets
