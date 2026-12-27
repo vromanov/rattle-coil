@@ -192,8 +192,8 @@ prepare changes nothing for anyone. A run keeps the toolchain that it started wi
 that are older than the one in use and the one before it are deleted, unless a run holds them. One with a file
 `name` is never deleted: delete its folder by hand. A toolchain in another folder is taken by `COIL_TOOLCHAIN` only.
 
-`name` is a text file of one line beside `toolchain.txt`, such as `candidate, not yet current`. `build`, `bugs` and `all`
-say that line with what the toolchain answers. It is part of no key: write or delete it at any time, and each proof stays.
+`name` is a text file of one line beside `toolchain.txt`, such as `candidate, not yet current`. With it, `coil prepare`
+proves a toolchain and doesn't take it into use. `build`, `bugs` and `all` say that line with what the toolchain answers. It is part of no key: write or delete it at any time, and each proof stays.
 To take a candidate into use, delete its `name` and run `coil prepare` of its folder, which proves nothing again.
 
 A proved toolchain can be copied to another folder or computer, such as in the zip of a release. `prepare` notes the

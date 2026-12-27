@@ -81,6 +81,15 @@ for written in ("last/\n", "last\\\n", "new/\nlast/\n"):
     check(f"the one before stays, written as {written!r}", "last" in left and "older" not in left, f"{left} {said}")
 
 made("older")
+(new / "name").write_text("a candidate\n")
+left, said = switched("last\n")
+check("one with a name isn't taken into use", current.read_text() == "last\n" and "a candidate" in said, f"{current.read_text()!r} {said}")
+check("and nothing goes for it", "older" in left, f"{left} {said}")
+(new / "name").unlink()
+left, said = switched("last\n")
+check("without its name it is", current.read_text().split() == ["new", "last"] and "older" not in left, f"{left} {said}")
+
+made("older")
 left, said = switched("nowhere\n")
 check("nothing goes if the one before isn't there", {"last", "older"} <= left and "no toolchain is deleted" in said, f"{left} {said}")
 

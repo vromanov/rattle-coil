@@ -81,12 +81,18 @@ fn is_prepared(api: &Api, folder: &str) -> bool {
 
 /// Names a prepared folder of `folders()` in `current`, by a rename, and deletes the prepared ones that are older than
 /// the two that `current` then has and that no run holds. One with a file `name` stays: it was made by
-/// hand for a use that `current` doesn't tell. A toolchain from elsewhere is left to whoever set it.
+/// hand for a use that `current` doesn't tell, and it isn't taken into use either. A toolchain from elsewhere is left to
+/// whoever set it.
 pub fn switch(api: &Api, folder: &str) -> Result<(), String> {
     let folders = folders();
     let Some(name) = folder.replace('\\', "/").strip_prefix(&format!("{folders}/")).map(String::from) else {
         return Ok(());
     };
+    if let Some(called) = project::name_of(folder) {
+        println!("not taken into use, since it calls itself: {called}");
+        println!("To try it, set COIL_TOOLCHAIN={folder}. To take it into use, delete {folder}/name and prepare it again");
+        return Ok(());
+    }
     let (current, previous) = named();
     let before = if current.as_deref() == Some(name.as_str()) { previous } else { current };
     let file = format!("{}/current", trial::home());

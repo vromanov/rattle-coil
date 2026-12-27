@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- `prepare` takes a toolchain with a file `name` into use only when that file is gone, as docs/commands.md says.
+
 ## [0.1.0] - 2026-12-28
 
 The first version that others can use.
