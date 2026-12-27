@@ -72,12 +72,13 @@ pub fn say(said: &mut String, name: &str) {
             // A step that took none says nothing of the store.
             if used > 0 {
                 let searched = asked.saturating_sub(used);
+                let were = if searched == 1 { "was" } else { "were" };
                 let others = if searched == 0 {
                     String::new()
                 } else if refused == 0 {
-                    format!(". {searched} were searched")
+                    format!(". {searched} {were} searched")
                 } else {
-                    format!(". {searched} were searched, {refused} of them because the earlier proof no longer fitted")
+                    format!(". {searched} {were} searched, {refused} of them because the earlier proof no longer fitted")
                 };
                 println!("coil: {name}: {used} of {asked} proofs came from an earlier build and were checked again{others}");
             }

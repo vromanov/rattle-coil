@@ -173,7 +173,8 @@ coil all judge keep link plan table   # the proof and the planted bugs of its li
 
 ## Help, contributing, license
 
-- Questions, bugs and ideas: open an issue. Maintained by [@vromanov](https://github.com/vromanov).
+- Questions, bugs and ideas: open an issue, with what `coil version` prints. Maintained by
+  [@vromanov](https://github.com/vromanov).
 - [CONTRIBUTING.md](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [security](SECURITY.md).
 - [Apache License 2.0](LICENSE).
 
