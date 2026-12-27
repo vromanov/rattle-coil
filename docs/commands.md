@@ -164,8 +164,9 @@ You need these only to build a toolchain from its sources, see [toolchain.md](to
 A toolchain that others use is never changed. Without `FOLDER`, `coil lay` puts a new one below `toolchains` in the
 home folder. Only when `coil prepare` of it ends well, the file `current` there names it. So a failed or a half done
 prepare changes nothing for anyone. A run keeps the toolchain that it started with. After a prepare, the prepared ones
-that are older than the one in use and the one before it are deleted, unless a run holds them. A toolchain in another
-folder is taken by `COIL_TOOLCHAIN` only.
+that are older than the one in use and the one before it are deleted, unless a run holds them. One with a `name` line
+in its `toolchain.txt` is never deleted: delete its folder by hand. A toolchain in another folder is taken by
+`COIL_TOOLCHAIN` only.
 
 A proved toolchain can be copied to another folder or computer, such as in the zip of a release. `prepare` notes the
 digest of each of its files. At the first run at the new place `coil` reads each file against that list, once. Then it

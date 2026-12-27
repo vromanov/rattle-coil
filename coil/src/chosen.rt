@@ -7,6 +7,7 @@
 //!
 //! `current` has two lines: the name of the folder in use, and that of the one before it, which is kept too.
 
+use crate::project;
 use crate::store;
 use crate::trial;
 use crate::win::{Api, call, path_units};
@@ -78,7 +79,8 @@ fn is_prepared(api: &Api, folder: &str) -> bool {
 }
 
 /// Names a prepared folder of `folders()` in `current`, by a rename, and deletes the prepared ones that are older than
-/// the two that `current` then has and that no run holds. A toolchain from elsewhere is left to whoever set it.
+/// the two that `current` then has and that no run holds. One with a `name` line in its `toolchain.txt` stays: it was
+/// made by hand for a use that `current` doesn't tell. A toolchain from elsewhere is left to whoever set it.
 pub fn switch(api: &Api, folder: &str) -> Result<(), String> {
     let folders = folders();
     let Some(name) = folder.replace('\\', "/").strip_prefix(&format!("{folders}/")).map(String::from) else {
@@ -96,6 +98,10 @@ pub fn switch(api: &Api, folder: &str) -> Result<(), String> {
         let is_named = entry.name == name || Some(&entry.name) == before.as_ref();
         let is_gone = entry.name.ends_with(".gone");
         if is_named || !(is_gone || is_prepared(api, &old)) {
+            continue;
+        }
+        if let Some(called) = project::name_of(&old).filter(|_| !is_gone) {
+            println!("kept the named toolchain {old} ({called}): delete its folder by hand when it isn't needed");
             continue;
         }
         // A folder with a file that is open can't be renamed: a run that holds it, or runs a program in it, keeps it.
