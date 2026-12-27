@@ -1129,31 +1129,34 @@ fn open_locked(
     Ok(Opened { api, held, run, tools, planned, names, libraries, name, folder, root, is_build, is_thrown_away: false })
 }
 
+/// The plan of one library of the project, the names of the libraries that it numbers, and those. It reads the files of
+/// the project and of the toolchain and changes nothing, so several run at once.
+pub fn plan_of(api: &Api, tools: &Tools, project_folder: &str, name: &str, is_build: bool)
+    -> Result<(plan::Plan, Vec<String>, Vec<plan::Library>), String> {
+    let toolchain_folder = toolchain_folder();
+    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
+    let roots = [format!("crates/{name}")];
+    let libraries = project::libraries(api, &roots, "", &toolchain, &mut places, is_build)?;
+    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
+    let made = if is_build { plan::plan(&libraries, tools) } else { plan::trial(&libraries, tools, 0) };
+    let planned = made.map_err(|error| crate::refusal(&error, &names))?;
+    Ok((planned, names, libraries))
+}
+
 impl Opened {
     /// The plan of the trial of another library of the project, and the names of the libraries that it numbers.
     pub fn trial_of(&self, project_folder: &str, name: &str) -> Result<(plan::Plan, Vec<String>), String> {
-        let (planned, names, _) = self.plan_of(project_folder, name, false)?;
+        let (planned, names, _) = plan_of(&self.api, &self.tools, project_folder, name, false)?;
         Ok((planned, names))
     }
 
     /// The plan of the build of one library of the project, the names of the libraries that it numbers, and those.
     pub fn build_of(&self, project_folder: &str, name: &str)
         -> Result<(plan::Plan, Vec<String>, Vec<plan::Library>), String> {
-        self.plan_of(project_folder, name, true)
+        plan_of(&self.api, &self.tools, project_folder, name, true)
     }
 
-    fn plan_of(&self, project_folder: &str, name: &str, is_build: bool)
-        -> Result<(plan::Plan, Vec<String>, Vec<plan::Library>), String> {
-        let toolchain_folder = toolchain_folder();
-        let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
-        let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
-        let roots = [format!("crates/{name}")];
-        let libraries = project::libraries(&self.api, &roots, "", &toolchain, &mut places, is_build)?;
-        let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
-        let made = if is_build { plan::plan(&libraries, &self.tools) } else { plan::trial(&libraries, &self.tools, 0) };
-        let planned = made.map_err(|error| crate::refusal(&error, &names))?;
-        Ok((planned, names, libraries))
-    }
 
     /// Has the steps of a build that make a library of the project read the toolchain from the pack. It is read whole
     /// first, once in a run: a build takes nothing by its size and time that it takes over.
@@ -1165,7 +1168,8 @@ impl Opened {
                 Some(found) => found.clone(),
                 None => {
                     let started = Instant::now();
-                    let found = pack::checked(&self.api, &file, &self.run.store.part())?;
+                    let read = self.run.store.read_in_run(&file);
+                    let found = pack::checked(&self.api, &file, &self.run.store.part(), read)?;
                     self.run.store.once.packs.insert(file, found.clone());
                     self.run.clock.phase("the pack", started);
                     found

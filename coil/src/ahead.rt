@@ -11,9 +11,11 @@ use crate::answers::{Answer, Question, Reading};
 use crate::bugs::Judging;
 use crate::found;
 use crate::notes;
+use crate::pack;
 use crate::sandbox::Running;
 use crate::slots::{self, Memory, Slots};
 use crate::store::{self, Once};
+use crate::threads;
 use crate::trial::{self, Call, Checked, Opened, Unchecked, Unmade, is_shared, said_in, texts};
 use crate::variants::{Batch, Reuse, Variant};
 use crate::win::{Api, BUSY, BUSY_TRIES, close, is_error_console, wait_busy};
@@ -287,9 +289,10 @@ fn open_project(wanted: &Wanted, full: bool, again: bool, once: &mut Once) -> Re
         logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(),
     };
     std::mem::swap(once, &mut project.opened.run.store.once);
+    let hashed = hash_shared(&mut project, again);
     // The builds' steps take the pack as `build`'s do, and with `again` they read the files as its do.
     let packed = if again { Ok(()) } else { project.opened.pack_steps() };
-    let made = packed.and_then(|()| planned(&mut project, wanted, full));
+    let made = hashed.and(packed).and_then(|()| planned(&mut project, wanted, full));
     std::mem::swap(once, &mut project.opened.run.store.once);
     match made {
         Ok(()) => Ok(project),
@@ -301,13 +304,40 @@ fn open_project(wanted: &Wanted, full: bool, again: bool, once: &mut Once) -> Re
     }
 }
 
+/// The large files of what all projects share, and the pack that a build's steps are given, are read for their digests
+/// side by side: one after another they took seconds of each run, also of one with nothing to prove.
+fn hash_shared(project: &mut Project, again: bool) -> Result<(), String> {
+    let steps = project.opened.planned.steps.iter();
+    let shared = steps.filter(|step| step.outputs.first().is_some_and(|output| is_shared(&trial::text(output))));
+    let names: Vec<String> = shared.flat_map(|step| texts(&step.outputs)).collect();
+    let store = &mut project.opened.run.store;
+    let file = format!("{}/{}", store.shared, pack::FILE);
+    let is_given = !again && pack::IS_USED && pack::is_checked(&file, &store.part());
+    let also = if is_given && !store.once.packs.contains_key(&file) { vec![file] } else { Vec::new() };
+    store.hash_ahead(&names, &also)
+}
+
 fn planned(project: &mut Project, wanted: &Wanted, full: bool) -> Result<(), String> {
     let steps = &project.opened.planned.steps;
     let outputs = outputs_of(steps);
     project.needed = steps.iter().enumerate().map(|(at, step)| writers(steps, &outputs, step, at)).collect();
+    // Each plan reads files and says nothing of another, so they are made side by side.
+    let tools = &project.opened.tools;
+    let plans = |name: &str, is_build: bool| trial::plan_of(&Api::open()?, tools, &wanted.project, name, is_build);
+    let trials = threads::each(&wanted.bugs, |(name, _)| plans(name, false))?;
+    // Asked before any step runs, as `build` asks it, by one reader, which names the toolchain once. One that can't be
+    // asked is left to `build`.
+    let words = if full { "build --full" } else { "build" };
+    let mut reading = Reading::new();
+    let asked: Vec<(String, String, Question)> = wanted.builds.iter().filter_map(|name| {
+        let folder = format!("{}/{name}", wanted.project);
+        let question = crate::build::question(&mut reading, &folder, name, words)?;
+        Some((name.clone(), folder, question))
+    }).collect();
+    let builds = threads::each(&asked, |(name, _, _)| plans(name, true))?;
     let mut bugged = Vec::new();
-    for (name, folder) in &wanted.bugs {
-        let (plan, names) = project.opened.trial_of(&wanted.project, name)?;
+    for ((name, folder), made) in wanted.bugs.iter().zip(trials) {
+        let (plan, names, _) = made?;
         let Some(trial) = plan.steps.iter().position(|step| matches!(step.kind, Kind::Trial)) else {
             return Err(String::from("the plan has no step of a trial"));
         };
@@ -349,19 +379,12 @@ fn planned(project: &mut Project, wanted: &Wanted, full: bool) -> Result<(), Str
         }
     }
     project.bugged = bugged;
-    let words = if full { "build --full" } else { "build" };
-    for name in &wanted.builds {
-        let folder = format!("{}/{name}", wanted.project);
-        // Asked before any step runs, as `build` asks it. One that can't be asked is left to `build`.
-        let Some(question) = crate::build::question(&mut Reading::new(), &folder, name, words) else {
-            continue;
-        };
-        let (plan, names, libraries) = project.opened.build_of(&wanted.project, name)?;
+    for ((name, folder, question), made_plan) in asked.into_iter().zip(builds) {
+        let (plan, names, libraries) = made_plan?;
         let steps = &project.opened.planned.steps;
         let made = same_steps(steps, &plan.steps);
         let below: Vec<usize> = made.iter().filter_map(|&at| at).collect();
         if below.len() == made.len() {
-            let name = name.clone();
             project.built.push(Built { name, folder, plan, names, libraries, below, question, is_done: false });
         }
     }
@@ -589,8 +612,8 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
 /// Says of each library whose steps are all made what `build` says of it, and keeps that. One with a step that failed
 /// is left to `build`.
 fn judge_builds(project: &mut Project, answers: &mut Answers) -> Result<(), String> {
-    let mut now = crate::answers::Reading::new();
-    for built in &mut project.built {
+    let mut judged: Vec<(usize, Answer)> = Vec::new();
+    for (number, built) in project.built.iter_mut().enumerate() {
         if built.is_done || built.below.iter().any(|&at| matches!(project.state[at], State::Waiting | State::Running)) {
             continue;
         }
@@ -609,7 +632,17 @@ fn judge_builds(project: &mut Project, answers: &mut Answers) -> Result<(), Stri
         let mut answer = Answer::quiet();
         crate::build::judged(&run.store, &built.plan, &built.libraries, &notes::of(&built.folder), &mut answer)?;
         answer.say(crate::build::RESTS_ON_NO_TRIAL);
-        if built.question.is_unchanged_in(&run.store.store, &mut now) {
+        judged.push((number, answer));
+    }
+    // An answer is kept if what it rests on reads as it did when it was asked. Each library's files are read anew, after
+    // all the walks, and side by side.
+    let run = &project.opened.run;
+    let store = &run.store.store;
+    let asked: Vec<&Question> = judged.iter().map(|(number, _)| &project.built[*number].question).collect();
+    let unchanged = threads::each_with(&asked, Reading::new, |now, question| question.is_unchanged_in(store, now))?;
+    for ((number, answer), is_unchanged) in judged.into_iter().zip(unchanged) {
+        let built = &project.built[number];
+        if is_unchanged {
             built.question.keep(&answer)?;
             run.clock.say(&format!("  {}: judged beside {}", built.name, "the other steps"));
             answers.builds.insert(built.folder.clone(), answer.text);

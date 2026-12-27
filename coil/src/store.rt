@@ -7,7 +7,8 @@
 
 use crate::pack::Pack;
 use crate::sandbox;
-use crate::sha::hex_digest;
+use crate::sha::{file_digest, hex_digest};
+use crate::threads;
 use crate::win::{BUSY, BUSY_TRIES, WAITING, note, wait_busy, 
     Api, IS_FOLDER, IS_LINK, IS_READ_ONLY, case_sensitive, clear_attributes, copy_file, delete_file, delete_folder,
     full_path, hard_link, list, stat, taken,
@@ -107,6 +108,9 @@ impl Once {
         Once { files: BTreeMap::new(), logic: BTreeMap::new(), packs: BTreeMap::new(), is_pack_told: false }
     }
 }
+
+/// From this size on a file is hashed in pieces, so that threads don't hold gigabytes.
+const IN_PIECES: u64 = 64 << 20;
 
 /// The toolchain, the store and the stage, and the digests that were asked for.
 pub struct Store {
@@ -503,6 +507,65 @@ impl Store {
         };
         self.digests.insert(String::from(name), digest.clone());
         Ok(digest)
+    }
+
+    /// Reads and hashes, on several threads, those of these files that no digest is known of, and keeps what it reads
+    /// where the reading of another project of the run is kept: whoever asks for a digest later finds it there. `names`
+    /// are those of the store, `also` are files by their place. What isn't there is left to the one that asks for it. A
+    /// file that a thread can't read is an error of the run, and no earlier digest stands in for it.
+    pub fn hash_ahead(&mut self, names: &[String], also: &[String]) -> Result<(), String> {
+        // By its place: the file's size and the time of its last write.
+        let mut wanted: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+        for name in names {
+            let is_listed = name.ends_with('/');
+            let files = if is_listed || !self.logic.contains(name) && self.is_folder(&self.place(name)) {
+                self.files_in(name)?
+            } else {
+                vec![name.clone()]
+            };
+            for file in files {
+                let place = self.place(&file);
+                let Some((size, written)) = self.stamp(&place)? else {
+                    continue;
+                };
+                let is_taken = !self.is_fresh || self.is_toolchain(&place);
+                let is_known = self.hashed.get(&file).is_some_and(|(then_size, then_written, _)| *then_size == size && *then_written == written);
+                if !(is_taken && is_known) {
+                    wanted.insert(place, (size, written));
+                }
+            }
+        }
+        for place in also {
+            if let Some((_, size, written)) = stat(&self.api, place) {
+                wanted.insert(place.clone(), (size, written));
+            }
+        }
+        let mut wanted: Vec<(String, u64, u64)> = wanted.into_iter()
+            .filter(|(place, (size, written))| self.read_ahead_as(place, *size, *written).is_none())
+            .map(|(place, (size, written))| (place, size, written))
+            .collect();
+        // The largest first, so that no thread is left with one at the end.
+        wanted.sort_by_key(|(_, size, _)| u64::MAX - size);
+        let digests = threads::each_with(&wanted, Api::open, |api, (place, size, _)| {
+            let api = api.as_ref().map_err(Clone::clone)?;
+            if *size < IN_PIECES { hex_digest(api, &read(place)?) } else { file_digest(api, place) }
+        })?;
+        for ((place, size, written), digest) in wanted.into_iter().zip(digests) {
+            self.once.files.insert(place, (size, written, digest?));
+            self.files_read += 1;
+        }
+        Ok(())
+    }
+
+    fn read_ahead_as(&self, place: &str, size: u64, written: u64) -> Option<&str> {
+        let (then_size, then_written, digest) = self.once.files.get(place)?;
+        (*then_size == size && *then_written == written).then_some(digest.as_str())
+    }
+
+    /// The digest of the file at this place, if this run has read it and it has the same size and time now.
+    pub fn read_in_run(&self, place: &str) -> Option<String> {
+        let (_, size, written) = stat(&self.api, place)?;
+        self.read_ahead_as(place, size, written).map(String::from)
     }
 
     /// The size and the time of the last write of the file. Those of the toolchain come from the list of their folder:

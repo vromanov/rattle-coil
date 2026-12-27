@@ -78,14 +78,19 @@ pub fn is_checked(file: &str, part: &str) -> bool {
 }
 
 /// The pack for a build of this shared part: the one that was written for it, read whole, with the digest that it had.
-pub fn checked(api: &Api, file: &str, part: &str) -> Result<Option<Pack>, String> {
+pub fn checked(api: &Api, file: &str, part: &str, read: Option<String>) -> Result<Option<Pack>, String> {
     let Some(kept) = kept(file).filter(|kept| kept.made_for.as_deref() == Some(part)) else {
         return Ok(None);
     };
     if !std::path::Path::new(file).is_file() {
         return Ok(None);
     }
-    if file_digest(api, file)? != kept.digest {
+    // `read` is its digest if the run has read it already.
+    let digest = match read {
+        Some(digest) => digest,
+        None => file_digest(api, file)?,
+    };
+    if digest != kept.digest {
         println!("coil: {file} isn't what was written: the build reads the files themselves. `coil prepare` writes it anew");
         return Ok(None);
     }

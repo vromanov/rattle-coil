@@ -49,6 +49,7 @@ mod sha;
 mod share;
 mod slots;
 mod store;
+mod threads;
 mod tidy;
 mod tool;
 mod trial;

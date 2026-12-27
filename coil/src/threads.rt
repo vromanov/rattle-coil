@@ -1,0 +1,43 @@
+//! Work of one kind on several threads, for work that shares nothing: each thread takes the next item, and what they
+//! give comes back in the order of the items, so that nothing that is said or kept depends on which ended first.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The number of threads, for a test: `COIL_THREADS`. Without it, one for each processor, and 8 at most, which leaves
+/// processors to the programs that the run starts beside.
+fn count() -> usize {
+    let asked = std::env::var("COIL_THREADS").ok().and_then(|number| number.parse::<usize>().ok());
+    asked.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |all| all.get().min(8))).max(1)
+}
+
+/// What `work` gives of each item, in the order of the items. A thread that ends in a panic is an error of the run.
+pub fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Result<Vec<R>, String> {
+    each_with(items, || (), |(), item| work(item))
+}
+
+/// `each`, where each thread has something of its own that `own` makes, such as a cache of what it has read.
+pub fn each_with<T: Sync, R: Send, S>(items: &[T], own: impl Fn() -> S + Sync, work: impl Fn(&mut S, &T) -> R + Sync)
+    -> Result<Vec<R>, String> {
+    let next = AtomicUsize::new(0);
+    let one_thread = || {
+        let mut state = own();
+        let mut done = Vec::new();
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(at) else {
+                return done;
+            };
+            done.push((at, work(&mut state, item)));
+        }
+    };
+    let mut done = std::thread::scope(|scope| {
+        let others: Vec<_> = (1..count().min(items.len())).map(|_| scope.spawn(&one_thread)).collect();
+        let mut done = one_thread();
+        for other in others {
+            done.extend(other.join().map_err(|_| String::from("a thread of coil ended in a panic"))?);
+        }
+        Ok::<_, String>(done)
+    })?;
+    done.sort_by_key(|(at, _)| *at);
+    Ok(done.into_iter().map(|(_, given)| given).collect())
+}
