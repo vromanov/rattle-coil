@@ -1,0 +1,22 @@
+# Deliberate bugs. In each, `old` occurs exactly once in the file and is replaced by `new`. `coil bugs` wants each refused.
+
+[[bug]]
+name = "silent_success"
+meaning = "nothing is written and the program says that all is well"
+file = "src/main.rt"
+old = "match io::write_all(1, text.as_slice()) {"
+new = "match io::write_all(1, b\"\") {"
+
+[[bug]]
+name = "lazy_failure"
+meaning = "a failed write is reported as success"
+file = "src/main.rt"
+old = "Err(_) => 1,"
+new = "Err(_) => 0,"
+
+[[bug]]
+name = "other_text"
+meaning = "another text than the promised one"
+file = "src/main.rt"
+old = "b\"hello\\n\""
+new = "b\"hallo\\n\""

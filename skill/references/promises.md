@@ -14,7 +14,8 @@
 ## How to use this list
 
 `coil promises CRATE` shows which function lacks a promise. A gap is closed by a clause, or by a line that says why not:
-`/// Steps: ...` or `/// Memory: ...`. A clause is proved. A line is only read.
+`/// Ends: ...` or `/// Memory: ...`. `/// Ends:` is for what `#[total]` can't say, such as a `main` whose
+`io::write_all` may not end. A clause is proved. A line is only read.
 A `-` under `answer` means that the function gives no result and can change nothing, so it has no answer to say.
 
 `promises` shows the steps of each function in one of these ways. The last two are gaps.

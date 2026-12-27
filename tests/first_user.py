@@ -71,6 +71,17 @@ check("new: specs and .gitattributes", code == 0 and (crate / "specs/Lib.antt").
 code, said = run("trial", "lines")
 check("new: passes its trial", code == 0, said)
 
+# A new program: its proof holds, its bugs are refused, and the program for Windows has the proved code.
+code, said = run("new", "--program", "greet")
+check("new --program: the program and its proof", code == 0 and (project / "greet/proofs/Lib.antt").is_file(), said)
+code, said = run("build", "greet")
+check("new --program: proved", code == 0 and "the whole crate is proved" in said, said)
+code, said = run("bugs", "greet")
+check("new --program: its bugs are refused", code == 0, said)
+code, said = run("exe", "greet", "greet.exe", "--proved")
+printed = subprocess.run([project / "greet.exe"], capture_output=True).stdout if code == 0 else b""
+check("new --program: its .exe has the proved code and prints", printed == b"hello\n", f"{code} {printed!r} {said}")
+
 # CR LF is refused before anything is proved, with its cure.
 for name, path, command in [("a proof", crate / "proofs/Lib.antt", "trial"), ("bugs.toml", crate / "bugs.toml", "bugs"),
                             ("a proof of the crate below", project / "steps/proofs/Lib.antt", "trial")]:

@@ -29,6 +29,7 @@ verdict: the whole crate is proved
 | You want to | Command |
 |---|---|
 | start a library that already passes | `coil new FOLDER` |
+| start a program that already passes | `coil new --program FOLDER` |
 | see in seconds what isn't proved yet | `coil trial FOLDER` |
 | prove a library, with all that it uses | `coil build FOLDER` |
 | check that the promises refuse wrong code | `coil bugs FOLDER` |

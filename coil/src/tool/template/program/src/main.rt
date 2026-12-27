@@ -1,0 +1,33 @@
+#![targets("x86_64-linux")]
+#![never_panics]
+
+//! Replace this program. The promise of `main` is its whole output: what `specs/` calls `report`, and nothing else.
+//!
+//! Keep the first line also for a program for Windows: a proof is about the Linux build, whatever that line says.
+
+use std::io;
+
+/// Everything that the program prints.
+/// Memory: the report.
+#[total]
+fn report() -> Vec<u8>
+    ensures { result ≡ specs.report }
+{
+    let mut out = Vec::new();
+    out.extend_from_slice(b"hello\n");
+    out
+}
+
+/// Ends: not promised. The system may take the bytes one by one, for ever interrupted.
+/// Memory: the report.
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.Writing io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    let text = report();
+    match io::write_all(1, text.as_slice()) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}

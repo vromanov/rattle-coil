@@ -34,6 +34,16 @@ const STEPS: [(&str, &str); 5] = [
     ("/src/lib.rt", include_str!("template/steps/src/lib.rt")),
 ];
 
+/// A program that prints, with the proof of what it prints.
+const PROGRAM: [(&str, &str); 6] = [
+    ("/BUILD.bazel", include_str!("template/program/BUILD.bazel")),
+    ("/bugs.toml", include_str!("template/program/bugs.toml")),
+    ("/proofs/Invariants.antt", include_str!("template/program/proofs/Invariants.antt")),
+    ("/proofs/Lib.antt", include_str!("template/program/proofs/Lib.antt")),
+    ("/specs/Lib.antt", include_str!("template/program/specs/Lib.antt")),
+    ("/src/main.rt", include_str!("template/program/src/main.rt")),
+];
+
 /// The program that `coil extremes` runs, and the library `probe`, which measures for it. Neither has proofs, so each
 /// names itself in `WINDOWS.bazel` alone.
 const EXTREMES: [(&str, &str); 2] = [
@@ -88,6 +98,12 @@ pub fn new_extremes(folder: &str) {
     if !is_dir(&beside) {
         made(&beside, &PROBE);
     }
+}
+
+/// Makes a proved program. It depends on the standard library alone.
+pub fn new_program(folder: &str) {
+    new_name(folder);
+    made(folder, &PROGRAM);
 }
 
 /// Makes a crate from the template.

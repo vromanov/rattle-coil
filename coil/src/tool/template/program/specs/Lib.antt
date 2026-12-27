@@ -1,0 +1,18 @@
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, GivesUp, Transfers, WritesOn
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌, ◌≡◌, ◌⊎◌
+
+-- What the program prints, byte by byte: "hello" and a line end.
+abbrev pub report : List ℕ
+report = [ 104, 101, 108, 108, 111, 10 ]
+
+-- With status 0 the system calls are writes of the report to standard output (1) and nothing else.
+-- Status 1 means that the last write took nothing or failed.
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls =
+    ((status ≡ 0) × Transfers 0 1 calls [] report)
+    ⊎ ((status ≡ 1) × (error : ℕ) × GivesUp 1 report [] calls error)
+
+-- At every moment, also in a run that doesn't end: each call was a write of what was left of the report.
+abbrev pub Writing : List Exchange → Type 0
+Writing calls = (left : List ℕ) × WritesOn 1 report [] calls left

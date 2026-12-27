@@ -39,6 +39,7 @@ Before you write, and to find what is there already:
 | Command | Shows |
 |---|---|
 | `coil new CRATE` | makes a new crate that passes, with the library `steps` beside it |
+| `coil new --program FOLDER` | makes a proved program that prints: `main` promises its whole output, through `io::write_all` |
 | `coil new --extremes FOLDER` | makes the program that `coil extremes` runs, to fill in, with the library `probe` beside it |
 | `coil docs [NAME...]` | the authors' documents. Read `coil docs rattle 2` to `8` once before you write code, one part at a time, and `errors` for a message. `coil docs NAME parts` lists the parts of any document |
 | `coil look WORD...` | what a function promises, and lemmas with the word: in the authors' library, in the crates here and in those of `crates.paths` |
