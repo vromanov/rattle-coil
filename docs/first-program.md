@@ -29,7 +29,8 @@ It makes two crates, each in its folder: `lines`, an example to replace, with it
 `bugs.toml`, and `steps`, which counts the rounds of loops. Each gets a `.gitattributes` too: `coil` reads LF line
 ends only, and git on Windows often writes CR LF.
 
-A second, larger example stands in [examples/longest](../examples/longest).
+Two larger examples: [examples/luhn](../examples/luhn) is a proved library and a proved program,
+[examples/longest](../examples/longest) a program that reads a file, around a proved library.
 
 ## 2. The promise first
 

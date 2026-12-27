@@ -49,6 +49,8 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   Write a constant in the form of its source, `0x1e1a18` and not `1972760`, and compare the two lists with a script.
 - **Say where a rule stops.** `share` is exact below `2 ^ 96` and rounds above, and its clause says so.
 - **Put every notion with a name into `specs/Lib.antt`**, with one line of English above it. The promise must read as a sentence.
+- **A text in a spec is the list of its bytes**: `[ 114, 105, 103, 104, 116 ]`, with `-- "right"` above it.
+  `py -I -c "print(list(b'right'))"` prints the numbers. `"right"` is no list: it is a `String`, which names a system call.
 
 - **Choose the form that makes Rattle ask.** It checks an index, an overflow and an end, and says nothing about the stack.
   A loop with a fixed array of what waits turns the depth into an index, so forgetting it is an error.
@@ -59,6 +61,14 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
   For those only the proved bound helps. A model in Python is for the time before there is code: it can differ from the code.
 - **Promise what each event does, not only what stays valid.** "Only an active element is pressed" let Enter do nothing at all.
   One notion in `specs/` with a line for each event closed it: `Does Press old new pressed = (pressed ≡ old.focus) × (new ≡ old)`.
+
+## Run the real code on many inputs
+
+For a program, `coil exe` or `coil run` is enough. For a library, make a program without proofs beside it: a
+`WINDOWS.bazel` that names the library, and `src/main.rt` with `#![dialect(Rust)]`, which reads one input a line from
+standard input and prints one answer a line. A script makes the inputs, asks the program once, and compares each answer
+with a model written from the problem, not from the code. In Coil's repository, `examples/luhn` has both, `luhn_try`
+and `test_luhn.py`: 627,838 answers in 5 s.
 
 ## Your types in specs
 

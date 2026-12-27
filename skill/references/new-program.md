@@ -21,8 +21,9 @@ Its library has no proof by hand. Every time below was measured on one desktop c
 | a library, `lines` | all that decides: counting, sorting, layout, what a click does | yes |
 | a program, `lines_exe` | `main`: reads, calls the library, prints. As thin as it can be | no, it is in `#![dialect(Rust)]`, and is tested |
 
-`coil new lines` makes a library that passes, with an example to replace, and `steps` beside it. A whole program with
-a proved library, `examples/longest` in Coil's repository, shows a `struct` and an `enum` of the crate in `specs/`.
+`coil new lines` makes a library that passes, with an example to replace, and `steps` beside it. In Coil's repository,
+`examples/luhn` is a proved library with a proved program, and `examples/longest` shows a `struct` and an `enum` of the
+crate in `specs/`.
 One library has one task and at most about 1,000 lines: a build proves the whole of an edited library again.
 Look first whether the work is done already. `coil look WORD` searches Rattle's own library. More proved libraries are in
 [rattle-base](https://github.com/vromanov/rattle-base) (steps, words, buffer, tree, search, measure, patterns) and
@@ -140,6 +141,9 @@ A bug that passes is a gap in the promise, not in the proof.
 ## The verdict and the program
 
 `coil build lines` (14 s, 0.1 s if nothing changed) gives the verdict. Only then say "proved". `coil all .` does build and bugs of every library.
+
+To prove what a program prints, start from `coil new --program FOLDER`: a `rattle_binary` whose `main` promises its
+whole output, with its proof. `coil exe FOLDER FILE.exe --proved` then writes the program with the proved code.
 
 `main` in `lines_exe/src/main.rt`, with `lines_exe/WINDOWS.bazel` that names it and its libraries. A program without
 proofs stands in `WINDOWS.bazel`, so that `coil all` doesn't take its folder for a crate to prove. It takes the lines

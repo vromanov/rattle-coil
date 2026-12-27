@@ -6,7 +6,7 @@
 
 ## Checks
 
-- [ ] `coil all judge keep link plan same table` passes: each library is proved and each planted bug is refused
+- [ ] `coil all judge keep link plan same table examples/luhn` passes: each library is proved and each planted bug is refused
 - [ ] A new or changed promise has a planted bug in `bugs.toml` that it refuses
 - [ ] `CHANGELOG.md` has a line under `Unreleased`, if a user notices the change
 - [ ] A function that now asks for more (`requires`) or promises less (`ensures`) is named here as a breaking change

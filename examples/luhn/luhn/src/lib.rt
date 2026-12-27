@@ -1,0 +1,98 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The Luhn check digit, the last digit of a card number and of many other numbers. A number is a text of 1 to 19
+//! decimal digits. A text that still lacks its check digit has 1 to 18, so that the digit always fits. No function
+//! takes memory.
+//!
+//! What the promises speak of stands in `specs/Lib.antt`. `Steps` counts the rounds of a loop and exists only in the
+//! proof. It comes from the library `steps` beside this one.
+
+use steps::Steps;
+
+/// Why a text gets no answer.
+#[derive(Clone, Copy, Drop)]
+pub enum Why {
+    Empty,
+    TooLong,
+    /// The place of the first byte that is no digit, counted from 0.
+    NotDigit(usize),
+}
+
+/// The two Luhn sums of a text of digits.
+#[derive(Clone, Copy, Drop)]
+pub struct Sums {
+    /// The sum of a whole number: its last digit counts once.
+    pub full: u32,
+    /// The sum of a text that still lacks its check digit: its last digit counts double.
+    pub lacking: u32,
+}
+
+/// Both sums of a text of at most `limit` digits. A text that is too long is refused before its bytes are read.
+fn sums(text: &[u8], limit: usize) -> (Result<Sums, Why>, Steps)
+    requires { limit ≤ 19 }
+    ensures right { result.0 ≡ specs.summed limit text.now }
+    ensures fast { result.1 ≤ length text.now }
+    ensures bounded { result.1 ≤ limit }
+    ensures place { (i : ℕ) → result.0 ≡ Err (types.NotDigit i) → i < length text.now × i < limit }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    if text.len() == 0 {
+        return (Err(Why::Empty), steps);
+    }
+    if text.len() > limit {
+        return (Err(Why::TooLong), steps);
+    }
+    // The two sums of the digits read so far. Each new digit moves every earlier one a place further from the end,
+    // so the sums change places.
+    let mut full: u32 = 0;
+    let mut lacking: u32 = 0;
+    let mut place: usize = 0;
+    for &byte in text {
+        steps.one();
+        if byte < b'0' || byte > b'9' {
+            return (Err(Why::NotDigit(place)), steps);
+        }
+        let value = (byte - b'0') as u32;
+        let double = if value < 5 { 2 * value } else { 2 * value - 9 };
+        let next = lacking + value;
+        lacking = full + double;
+        full = next;
+        place += 1;
+    }
+    (Ok(Sums { full, lacking }), steps)
+}
+
+/// Whether the check digit of a number is right.
+pub fn judge(text: &[u8]) -> (Result<bool, Why>, Steps)
+    ensures right { result.0 ≡ specs.judged text.now }
+    ensures fast { result.1 ≤ length text.now }
+    ensures bounded { result.1 ≤ 19 }
+    ensures place { (i : ℕ) → result.0 ≡ Err (types.NotDigit i) → i < length text.now × i < 19 }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let (found, steps) = sums(text, 19);
+    let answer = match found {
+        Ok(both) => Ok(both.full % 10 == 0),
+        Err(why) => Err(why),
+    };
+    (answer, steps)
+}
+
+/// The check digit of a text that lacks one, as the byte to append.
+pub fn check_digit(text: &[u8]) -> (Result<u8, Why>, Steps)
+    ensures right { result.0 ≡ specs.digit_for text.now }
+    ensures appended_is_right { (digit : ℕ) → result.0 ≡ Ok digit → specs.judged (text.now ++ [ digit ]) ≡ Ok true }
+    ensures fast { result.1 ≤ length text.now }
+    ensures bounded { result.1 ≤ 18 }
+    ensures place { (i : ℕ) → result.0 ≡ Err (types.NotDigit i) → i < length text.now × i < 18 }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let (found, steps) = sums(text, 18);
+    let answer = match found {
+        Ok(both) => Ok(b'0' + ((10 - both.lacking % 10) % 10) as u8),
+        Err(why) => Err(why),
+    };
+    (answer, steps)
+}

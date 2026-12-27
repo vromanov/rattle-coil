@@ -1,0 +1,125 @@
+#![targets("x86_64-linux")]
+#![never_panics]
+
+//! Prints what the library `luhn` says of five fixed texts. The promise of `main` is the whole output: with status 0
+//! these bytes went to standard output, and the program did nothing else.
+//!
+//! The lines are built in memory first, by functions that each promise what they append. So the promise of `main`
+//! is short, and its proof doesn't know how a line is made.
+
+use luhn::{Why, check_digit, judge};
+use std::io;
+
+ghost { from Rattle.luhn.types use NotDigit };
+
+/// Appends a number below 100 in decimal.
+/// Memory: at most two bytes of the report.
+#[total]
+fn put_number(out: &mut Vec<u8>, number: usize)
+    requires { number < 100 }
+    ensures { out.new ≡ out.old ++ specs.number number }
+{
+    if number >= 10 {
+        out.push(b'0' + (number / 10) as u8);
+    }
+    out.push(b'0' + (number % 10) as u8);
+}
+
+/// Appends why a text got no answer. The place is printed counted from 1.
+/// Memory: the words.
+#[total]
+fn put_why(out: &mut Vec<u8>, why: Why)
+    requires { (i : ℕ) → why ≡ NotDigit i → i < 19 }
+    ensures { out.new ≡ out.old ++ specs.why_words why }
+{
+    match why {
+        Why::Empty => out.extend_from_slice(b"empty"),
+        Why::TooLong => out.extend_from_slice(b"too long"),
+        Why::NotDigit(place) => {
+            out.extend_from_slice(b"no digit at byte ");
+            put_number(out, place + 1);
+        }
+    }
+}
+
+/// Appends "right", "wrong" or why neither.
+/// Memory: the words.
+#[total]
+fn put_verdict(out: &mut Vec<u8>, verdict: Result<bool, Why>)
+    requires { (i : ℕ) → verdict ≡ Err (NotDigit i) → i < 19 }
+    ensures { out.new ≡ out.old ++ specs.verdict_words verdict }
+{
+    match verdict {
+        Ok(right) => {
+            if right {
+                out.extend_from_slice(b"right");
+            } else {
+                out.extend_from_slice(b"wrong");
+            }
+        }
+        Err(why) => put_why(out, why),
+    }
+}
+
+/// Appends the byte to append, or why there is none.
+/// Memory: the byte or the words.
+#[total]
+fn put_digit(out: &mut Vec<u8>, digit: Result<u8, Why>)
+    requires { (i : ℕ) → digit ≡ Err (NotDigit i) → i < 19 }
+    ensures { out.new ≡ out.old ++ specs.digit_words digit }
+{
+    match digit {
+        Ok(digit) => out.push(digit),
+        Err(why) => put_why(out, why),
+    }
+}
+
+/// Appends the line of one text.
+/// Steps: each function of the library is called once, and reads at most 19 bytes.
+/// Memory: the line.
+#[total]
+fn put_line(out: &mut Vec<u8>, text: &[u8])
+    ensures { out.new ≡ out.old ++ specs.line text.now }
+{
+    out.push(b'"');
+    out.extend_from_slice(text);
+    out.extend_from_slice(b"\": ");
+    let (verdict, steps) = judge(text);
+    steps.forget();
+    put_verdict(out, verdict);
+    out.extend_from_slice(b"; digit to append: ");
+    let (digit, steps) = check_digit(text);
+    steps.forget();
+    put_digit(out, digit);
+    out.push(b'\n');
+}
+
+/// Everything that the program prints.
+/// Steps: five lines.
+/// Memory: the report.
+#[total]
+fn report() -> Vec<u8>
+    ensures { result ≡ specs.report }
+{
+    let mut out = Vec::new();
+    put_line(&mut out, b"4539578763621486");
+    put_line(&mut out, b"79927398713");
+    put_line(&mut out, b"7992739871x");
+    put_line(&mut out, b"7992739871");
+    put_line(&mut out, b"");
+    out
+}
+
+/// Ends: not promised. The system may take the bytes one by one, for ever interrupted.
+/// Memory: the report.
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.Writing io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    let text = report();
+    match io::write_all(1, text.as_slice()) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}

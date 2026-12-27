@@ -117,6 +117,7 @@ Here `known.args` has the arguments, and `known.STEP.ensures.value` is what a ca
 | `omega (fact, fact)` | linear arithmetic, with facts from outside. A power with a literal exponent is a number |
 | `grind` | equalities, `some x ≡ some y`, products of variables |
 | `grind auto` | also unfolds the library's notions. Import `auto`. With facts: `grind (auto, fact, fact)` |
+| `grind (lemma x y)`, `grind (lemma)` | a lemma as a fact. With its arguments it is that one equation. Without, `grind` looks for them among the goal's terms: if it finds no proof, give them |
 | `absurd omega`, `absurd (grind only found)` | a case that cannot happen |
 | `subst P equation fact`, `ap f equation` | moving a fact along an equation |
 
@@ -146,6 +147,7 @@ Here `known.args` has the arguments, and `known.STEP.ensures.value` is what a ca
 | `elim f x [` | Parentheses: `elim (f x) [` |
 | `take (i + 1) (x ∷ xs)` doesn't compute | State the lemma with `suc i`. `with_suc x xs i = refl` passes, the same with `i + 1` doesn't |
 | `eqb (suc i) 0` doesn't compute | `ap (λ yes. cond yes ..) ((eqb-eq-false_iff i 0).1 proof)` |
+| "has `std.List.length` (found)" after `use length-append` | `look` lists it twice. The prelude's `length` takes the one of `native.List` |
 | "`bit_and` is not in scope", a numeral has no type | From `Prim.Native.Nat`. Add `{A = ℕ}` |
 | products do not cancel | State `a * c + b * c ≡ (a + b) * c` as a lemma, proved by `grind` |
 | "each part is inside of the page" stays open once a function places many parts | Place them in a function of their own that promises it for its whole list: `specs.EachInside page result.0`. In the gallery of the disk map six parts passed in one function, and a seventh did not |

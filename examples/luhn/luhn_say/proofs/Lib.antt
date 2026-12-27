@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.luhn_say.crate.needs use main-returns-goal
+from Rattle.luhn_say.specs use report
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.Lemmas.Io use writes_transfer
+from Rattle.std.specs.System.Io use Transfers
+from RattleGenerated.Prelude use [], ◌++◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append_assoc)
+
+-- What `io::write_all` did is in `known.write_all`: the bytes it took (`branch`) and how it took them (`io`).
+-- `writes_transfer` turns those writes into "these bytes, and no other call", which is what `Exits` says.
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends = rw (only_own ends) (elim known.match-write_all.branch [
+  | inl way ↦
+      let same = known.as_slice.ensures.value ∙ known.report-text.ensures.value in
+      let writes = rw way.in-Ok.is at known.write_all.ensures.io in
+      let start : Transfers 0 1 [] [] [] = record { nothing_else = refl; reads = refl; writes = refl } in
+      let (sent, whole, moved) = writes_transfer start writes in
+      let is : sent ≡ report = sym (append-nil sent) ∙ whole ∙ same in
+      record { plain = tt; io = inl (way.value-is, subst (Transfers 0 1 _ []) is moved) }
+  | inr way ↦
+      let same = known.as_slice.ensures.value ∙ known.report-text.ensures.value in
+      let gives = rw way.in-Err.is at known.write_all.ensures.io in
+      record { plain = tt; io = inr (way.value-is, _, rw same at gives) }
+])

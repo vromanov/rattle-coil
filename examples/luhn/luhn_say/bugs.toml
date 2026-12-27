@@ -1,0 +1,29 @@
+# Deliberate bugs. In each, `old` occurs exactly once in src/main.rt and is replaced by `new`.
+
+[[bug]]
+name = "silent_success"
+meaning = "nothing is written and the program says that all is well"
+file = "src/main.rt"
+old = "match io::write_all(1, text.as_slice()) {"
+new = "match io::write_all(1, b\"\") {"
+
+[[bug]]
+name = "lazy_failure"
+meaning = "a failed write is reported as success"
+file = "src/main.rt"
+old = "Err(_) => 1,"
+new = "Err(_) => 0,"
+
+[[bug]]
+name = "place_from_0"
+meaning = "the place of the bad byte is printed counted from 0"
+file = "src/main.rt"
+old = "put_number(out, place + 1);"
+new = "put_number(out, place);"
+
+[[bug]]
+name = "text_left_out"
+meaning = "a line without its text"
+file = "src/main.rt"
+old = "out.extend_from_slice(text);"
+new = ""

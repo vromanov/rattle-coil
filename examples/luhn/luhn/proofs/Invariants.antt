@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.luhn.crate.given use sums-given
+from Rattle.luhn.specs use digits_at_front, full_sum, is_odd, lacking_sum
+from RattleGenerated.Prelude use cond, length, ℕ, ◌*◌, ◌+◌, ◌≡◌, ◌≤◌
+
+-- What is done and what is left make the whole.
+abbrev pub sums {𝓁} : sums-given {𝓁, _}
+sums = record {
+  loop-byte = λ now.
+    (now.place + length now.byte-iterator ≡ length now.text.now)
+      × (length now.text.now ≤ now.limit)
+      × (now.limit ≤ 19)
+      × (now.steps ≡ now.place)
+      × (digits_at_front now.text.now ≡ now.place + digits_at_front now.byte-iterator)
+      × (full_sum now.text.now
+          ≡ cond (is_odd now.byte-iterator) now.lacking now.full + full_sum now.byte-iterator)
+      × (lacking_sum now.text.now
+          ≡ cond (is_odd now.byte-iterator) now.full now.lacking + lacking_sum now.byte-iterator)
+      × (now.full ≤ 9 * now.place)
+      × (now.lacking ≤ 9 * now.place);
+}

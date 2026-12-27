@@ -109,8 +109,9 @@ takes about 7 minutes and needs about 12 GB of free memory. `coil prepare` does 
 4 minutes, on a computer with 32 processors and the memory for it.
 
 [A first program](docs/first-program.md) goes on from here to a proved line counter and its `.exe`.
-[examples/longest](examples/longest) is a whole small program: a proved library, its planted bugs, the program around
-it, its test and its worst inputs.
+[examples/luhn](examples/luhn) is a proved library and a proved program that prints what it says, down to the `.exe`
+with the proved code. [examples/longest](examples/longest) is a program that reads a file: its proved library, its
+test and its worst inputs.
 
 ## How to use it
 
@@ -167,7 +168,7 @@ Not proved:
 
 ```
 coil exe coil out/coil.exe            # coil itself
-coil all judge keep link plan same table   # the proof and the planted bugs of its libraries
+coil all judge keep link plan same table examples/luhn   # the proof and the planted bugs of its libraries
 ```
 
 [The toolchain](docs/toolchain.md) says how to make a toolchain from the sources.

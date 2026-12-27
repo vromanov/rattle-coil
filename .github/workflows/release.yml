@@ -83,7 +83,7 @@ jobs:
           }
 
       - name: Prove Coil's libraries and try their planted bugs
-        run: out\release.exe all judge keep link plan same table --again
+        run: out\release.exe all judge keep link plan same table examples/luhn --again
 
       - name: Make the zip and its SHA-256
         run: |

@@ -1,0 +1,63 @@
+from Rattle.luhn.specs use digit_for, judged
+from Rattle.luhn.types use Empty, NotDigit, TooLong, Why
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, GivesUp, Transfers, WritesOn
+from RattleGenerated.Prelude use
+    Bool, Err, List, Ok, Result, [], cond, ltb, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌/◌, ◌∷◌, ◌≡◌, ◌⊎◌
+
+-- A text is the list of its bytes. Each list of numbers here has its words beside it.
+
+-- A number below 100 in decimal.
+abbrev pub number : ℕ → List ℕ
+number n = cond (ltb n 10) [ 48 + n ] [ 48 + n / 10, 48 + n % 10 ]
+
+-- Why a text got no answer. The place of a byte is printed counted from 1.
+abbrev pub why_words : Why → List ℕ
+-- "empty"
+why_words Empty = [ 101, 109, 112, 116, 121 ]
+-- "too long"
+why_words TooLong = [ 116, 111, 111, 32, 108, 111, 110, 103 ]
+-- "no digit at byte " and the number
+why_words (NotDigit place) = [ 110, 111, 32, 100, 105, 103, 105, 116, 32, 97, 116, 32, 98, 121, 116, 101, 32 ] ++ number (place + 1)
+
+abbrev pub verdict_words : Result Bool Why → List ℕ
+-- "right" or "wrong"
+verdict_words (Ok right) = cond right [ 114, 105, 103, 104, 116 ] [ 119, 114, 111, 110, 103 ]
+verdict_words (Err why) = why_words why
+
+-- The byte to append, or why there is none.
+abbrev pub digit_words : Result ℕ Why → List ℕ
+digit_words (Ok digit) = [ digit ]
+digit_words (Err why) = why_words why
+
+-- One line: the text in quotes, ": ", the verdict, "; digit to append: ", the digit or why there is none, a line end.
+abbrev pub line : List ℕ → List ℕ
+line text =
+    [ 34 ] ++ text ++ [ 34, 58, 32 ] ++ verdict_words (judged text)
+      ++ [ 59, 32, 100, 105, 103, 105, 116, 32, 116, 111, 32, 97, 112, 112, 101, 110, 100, 58, 32 ]
+      ++ digit_words (digit_for text) ++ [ 10 ]
+
+-- The five texts that the program asks about, and their lines.
+abbrev pub report : List ℕ
+report =
+    -- "4539578763621486"
+    line [ 52, 53, 51, 57, 53, 55, 56, 55, 54, 51, 54, 50, 49, 52, 56, 54 ]
+      -- "79927398713"
+      ++ line [ 55, 57, 57, 50, 55, 51, 57, 56, 55, 49, 51 ]
+      -- "7992739871x"
+      ++ line [ 55, 57, 57, 50, 55, 51, 57, 56, 55, 49, 120 ]
+      -- "7992739871"
+      ++ line [ 55, 57, 57, 50, 55, 51, 57, 56, 55, 49 ]
+      -- the empty text
+      ++ line []
+
+-- The program's system calls: with status 0 they are writes of the report to standard output and nothing else.
+-- Status 1 means that the last write took nothing or failed.
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls =
+    ((status ≡ 0) × Transfers 0 1 calls [] report)
+    ⊎ ((status ≡ 1) × (error : ℕ) × GivesUp 1 report [] calls error)
+
+-- At every moment, also in a run that doesn't end: each call was a write of what was left of the report.
+abbrev pub Writing : List Exchange → Type 0
+Writing calls = (left : List ℕ) × WritesOn 1 report [] calls left

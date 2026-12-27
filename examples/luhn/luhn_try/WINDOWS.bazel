@@ -1,0 +1,4 @@
+rattle_binary(
+    name = "luhn_try",
+    deps = ["//crates/luhn", "//crates/steps", "@rattle//library/std"],
+)

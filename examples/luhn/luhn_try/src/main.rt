@@ -1,0 +1,38 @@
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+//! Reads one text a line and prints two lines for each: whether it is a right number, and the digit to append.
+//! `test_luhn.py` compares them with a model. This program has no proof: `WINDOWS.bazel` names it and it is in the
+//! Rust dialect, so it runs the library's real code and checks each index while it runs.
+
+use std::io::{Read, Write};
+
+fn main() {
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input).unwrap();
+    let mut out = Vec::new();
+    for line in input.split_inclusive(|&byte| byte == b'\n') {
+        let text = line.strip_suffix(b"\n").unwrap_or(line);
+        let (verdict, steps) = luhn::judge(text);
+        steps.forget();
+        let (digit, steps) = luhn::check_digit(text);
+        steps.forget();
+        match verdict {
+            Ok(right) => writeln!(out, "{right}").unwrap(),
+            Err(why) => say(&mut out, why),
+        }
+        match digit {
+            Ok(digit) => writeln!(out, "{}", char::from(digit)).unwrap(),
+            Err(why) => say(&mut out, why),
+        }
+    }
+    std::io::stdout().write_all(&out).unwrap();
+}
+
+fn say(out: &mut Vec<u8>, why: luhn::Why) {
+    match why {
+        luhn::Why::Empty => writeln!(out, "empty").unwrap(),
+        luhn::Why::TooLong => writeln!(out, "long").unwrap(),
+        luhn::Why::NotDigit(place) => writeln!(out, "bad {place}").unwrap(),
+    }
+}

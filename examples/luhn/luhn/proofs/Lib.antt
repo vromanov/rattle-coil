@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.luhn.specs use
+    digit_for, digits_at_front, doubled, full_sum, is_digit, is_odd, judged, lacking_sum, summed,
+    to_append, verdict, weighed
+from RattleGenerated.Prelude use
+    Bool, List, Ok, [], cond, false, length, not, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌%◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use length-append
+from std.Path use refl
+
+-- How `check_digit` comes to promise `appended_is_right`: what one byte more at the end does to each notion of the
+-- specification. Each lemma goes down the list. `appended` puts them together.
+pub odd-append : (xs : List ℕ) (byte : ℕ) → is_odd (xs ++ [ byte ]) ≡ not (is_odd xs)
+odd-append [] _ = refl
+odd-append (x ∷ rest) byte = grind (is_odd, odd-append rest byte)
+
+pub full-append : (xs : List ℕ) (byte : ℕ) → full_sum (xs ++ [ byte ]) ≡ lacking_sum xs + (byte - 48)
+full-append [] byte = grind (full_sum, lacking_sum, weighed, is_odd)
+full-append (x ∷ rest) byte = grind (full_sum, lacking_sum, weighed, odd-append rest byte, full-append rest byte)
+
+pub front-append :
+    (xs : List ℕ) (byte : ℕ) → digits_at_front xs ≡ length xs → is_digit byte ≡ true
+    → digits_at_front (xs ++ [ byte ]) ≡ length xs + 1
+front-append [] byte _ digit = grind (digits_at_front, digit)
+front-append (x ∷ rest) byte all digit =
+    grind (digits_at_front, front-append rest byte (grind (digits_at_front, all)) digit)
+
+pub appended :
+    (text : List ℕ) (digit : ℕ) → digit_for text ≡ Ok digit → judged (text ++ [ digit ]) ≡ Ok true
+appended text digit given =
+    let all : digits_at_front text ≡ length text = grind (digit_for, to_append, summed, given) in
+    let short : length text ≤ 18 = grind (digit_for, to_append, summed, given) in
+    let value : digit ≡ 48 + (10 - lacking_sum text % 10) % 10 =
+        grind (digit_for, to_append, summed, given) in
+    let is : is_digit digit ≡ true = grind (is_digit, value) in
+    let front : digits_at_front (text ++ [ digit ]) ≡ length text + 1 = front-append text digit all is in
+    let long : length (text ++ [ digit ]) ≡ length text + 1 = length-append text [ digit ] in
+    let sum : full_sum (text ++ [ digit ]) ≡ lacking_sum text + (digit - 48) = full-append text digit in
+    grind (judged, verdict, summed, front, long, sum, short, value)
+
+pub ruleset default_tactic = (auto, appended)

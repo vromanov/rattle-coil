@@ -1,0 +1,61 @@
+from Rattle.luhn.types use Empty, NotDigit, Sums, TooLong, Why
+from RattleGenerated.Prelude use
+    Bool, Err, List, Ok, Result, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌%◌, ◌&&◌,
+    ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌
+
+-- A decimal digit is one of the bytes 48 to 57, '0' to '9'.
+abbrev pub is_digit : ℕ → Bool
+is_digit byte = leb 48 byte && leb byte 57
+
+-- How many digits stand at the front of a text. The first byte that is no digit stands behind them.
+abbrev pub digits_at_front : List ℕ → ℕ
+digits_at_front [] = 0
+digits_at_front (byte ∷ rest) = cond (is_digit byte) (1 + digits_at_front rest) 0
+
+-- Whether a list has an odd number of items.
+abbrev pub is_odd : List ℕ → Bool
+is_odd [] = false
+is_odd (_ ∷ rest) = not (is_odd rest)
+
+-- Luhn's doubling of a digit: twice the digit, and 9 less if that has two places.
+abbrev pub doubled : ℕ → ℕ
+doubled digit = cond (ltb digit 5) (2 * digit) (2 * digit - 9)
+
+-- What one byte adds to a sum.
+abbrev pub weighed : (twice : Bool) → (byte : ℕ) → ℕ
+weighed twice byte = cond twice (doubled (byte - 48)) (byte - 48)
+
+-- The Luhn sum of a whole number: the last digit counts once, the one before it double, and so on in turns.
+abbrev pub full_sum : List ℕ → ℕ
+full_sum [] = 0
+full_sum (byte ∷ rest) = weighed (is_odd rest) byte + full_sum rest
+
+-- The sum of a text that still lacks its check digit: the last digit counts double.
+abbrev pub lacking_sum : List ℕ → ℕ
+lacking_sum [] = 0
+lacking_sum (byte ∷ rest) = weighed (not (is_odd rest)) byte + lacking_sum rest
+
+-- Both sums, or why a text of at most `limit` bytes has none: empty, too long, or its first byte that is no digit.
+abbrev pub summed : (limit : ℕ) → List ℕ → Result Sums Why
+summed limit text =
+    cond (eqb (length text) 0) (Err Empty)
+      (cond (ltb limit (length text)) (Err TooLong)
+        (cond (eqb (digits_at_front text) (length text))
+          (Ok record { full = full_sum text; lacking = lacking_sum text; })
+          (Err (NotDigit (digits_at_front text)))))
+
+abbrev pub verdict : Result Sums Why → Result Bool Why
+verdict (Ok both) = Ok (eqb (Sums.full both % 10) 0)
+verdict (Err why) = Err why
+
+abbrev pub to_append : Result Sums Why → Result ℕ Why
+to_append (Ok both) = Ok (48 + (10 - Sums.lacking both % 10) % 10)
+to_append (Err why) = Err why
+
+-- A number is right if its full sum ends in 0. It has 1 to 19 digits.
+abbrev pub judged : List ℕ → Result Bool Why
+judged text = verdict (summed 19 text)
+
+-- The byte that makes a text of 1 to 18 digits a right number: what its sum lacks to the next ten.
+abbrev pub digit_for : List ℕ → Result ℕ Why
+digit_for text = to_append (summed 18 text)

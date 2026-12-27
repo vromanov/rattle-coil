@@ -3,7 +3,7 @@
     py -I tests/own.py
 
 A test that copies coil's sources takes the list from `crates`, so that a new library isn't forgotten. Run as a test,
-this asks that each list of the libraries that is written out in the repository names them all.
+this asks that each list of the libraries that is written out in the repository names them all, and the first example.
 """
 
 import pathlib
@@ -16,6 +16,8 @@ LISTED = (
     ".github/workflows/check.yml", ".github/workflows/release.yml", ".github/pull_request_template.md",
     "CONTRIBUTING.md", "README.md",
 )
+# The first proof that a stranger reads: it is proved with the libraries, so that it can't go stale.
+EXAMPLE = "examples/luhn"
 
 
 def crates() -> list[str]:
@@ -39,14 +41,15 @@ def main() -> None:
     for name in LISTED:
         # A line that names two of them is a list of them.
         lists = [
-            (number, set(re.findall(r"[a-z_]+", line)))
+            (number, set(re.findall(r"[a-z_]+", line)) | ({EXAMPLE} if EXAMPLE in line else set()))
             for number, line in enumerate((REPOSITORY / name).read_text(encoding="utf-8").splitlines(), 1)
             if re.search(r"\bjudge\b.*\bplan\b", line)
         ]
-        wrong = [f"line {number} lacks {sorted(libraries - words)}" for number, words in lists if libraries - words]
+        wanted = libraries | {EXAMPLE}
+        wrong = [f"line {number} lacks {sorted(wanted - words)}" for number, words in lists if wanted - words]
         holds = bool(lists) and not wrong
         failed += not holds
-        print(f"{'ok  ' if holds else 'FAIL'} {name} names each library"
+        print(f"{'ok  ' if holds else 'FAIL'} {name} names each library and the example"
               f"{'' if holds else ': ' + ('; '.join(wrong) or 'it has no list')}")
     sys.exit(1 if failed else 0)
 

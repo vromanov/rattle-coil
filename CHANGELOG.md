@@ -19,6 +19,8 @@ The first version that others can use.
 - `docs` names Coil's commands, and reads a long document by its headings.
 - A file with CR LF line ends is refused before anything is proved, with the cure.
 - `examples/longest`: a small program with a proved library.
+- `examples/luhn`: a proved library, a proved program that prints, and the `.exe` with the proved code.
+- `coil new --program` makes a proved program that prints, to replace.
 - `trial --cost`: the declarations whose check takes most steps, with an `antt.dll` that reports them.
 - Proofs that an earlier run of a library found are checked by the kernel again in place of a search.
 - `trial` and `bugs` say at which values a refuted goal fails.

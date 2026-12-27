@@ -111,7 +111,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
    Run `lazy` until it finds no hole: it asks of each contract whether it [forbids a lazy answer](references/practices.md#how-to-state-a-promise).
    Model the function and its bugs in a few lines of Python, and test them against the contract on all small inputs.
 6. Run the real code on all small inputs and compare its answers with a plain model. Count the steps in the model, since `Steps` exists only in proofs, and look at the worst. Then add that shape to the crate's
-   extremes and run `extremes`: a proof covers neither the stack, nor the time, nor how much memory `add` takes.
+   extremes and run `extremes`: a proof covers neither the stack, nor the time, nor how much memory `add` takes. Code with no memory and a proved bound needs none.
    Test `main` and everything else that has no promise in the usual way.
 7. Run `needless`: a hand proof that Rattle doesn't need hides what the promise forbids. Take out what it names, a lemma also from the `use` lines.
    Then `needless --lemmas`: take out of the rule set what it says can go, and run `build` again. A new lemma comes from `find`, for an open goal.

@@ -1,0 +1,55 @@
+# Deliberate bugs. In each, `old` occurs exactly once in src/lib.rt and is replaced by `new`.
+
+[[bug]]
+name = "lazy_answer"
+meaning = "every number is said to be right"
+old = "Ok(both) => Ok(both.full % 10 == 0),"
+new = "Ok(both) => Ok(true),"
+
+[[bug]]
+name = "doubling"
+meaning = "a doubled digit with two places loses 10, not 9"
+old = "2 * value - 9"
+new = "2 * value - 10"
+
+[[bug]]
+name = "parity"
+meaning = "the wrong digit of each pair is doubled"
+old = "let next = lacking + value;\n        lacking = full + double;"
+new = "let next = lacking + double;\n        lacking = full + value;"
+
+[[bug]]
+name = "digit_range"
+meaning = "':' passes as a digit"
+old = "byte > b'9'"
+new = "byte > b':'"
+
+[[bug]]
+name = "wrong_place"
+meaning = "the refusal names the byte behind the bad one"
+old = "Why::NotDigit(place)"
+new = "Why::NotDigit(place + 1)"
+
+[[bug]]
+name = "off_by_one_limit"
+meaning = "a number of the full length is called too long"
+old = "text.len() > limit"
+new = "text.len() >= limit"
+
+[[bug]]
+name = "no_wrap"
+meaning = "the check digit is ':' when the sum already ends in 0"
+old = "((10 - both.lacking % 10) % 10) as u8"
+new = "(10 - both.lacking % 10) as u8"
+
+[[bug]]
+name = "slow"
+meaning = "each byte counts as two steps"
+old = "        steps.one();\n"
+new = "        steps.one();\n        steps.one();\n"
+
+[[bug]]
+name = "copies"
+meaning = "the right answer, but by copying the text"
+old = "    let mut full: u32 = 0;"
+new = "    let _copy = text.to_vec();\n    let mut full: u32 = 0;"
