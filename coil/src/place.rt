@@ -141,7 +141,10 @@ fn take(api: &Api, toolchain: &str) -> Result<(), String> {
         let part = format!("{toolchain}/proved/{key}");
         for name in PARTS {
             let folder = format!("{part}/{name}");
-            if name != "kept" && Path::new(&folder).is_dir() {
+            // A zip holds files only, so a part without one isn't there: a release leaves out the whole pack, which
+            // `prepare` writes again.
+            std::fs::create_dir_all(&folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+            if name != "kept" {
                 sandbox::share(api, &folder, &log)?;
                 let _ = delete_file(api, &format!("{log}.0"));
             }

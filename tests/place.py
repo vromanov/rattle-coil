@@ -15,7 +15,11 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+# `-I` leaves the script's folders off the path.
+sys.dont_write_bytecode = True
+TESTS = pathlib.Path(__file__).resolve().parent
+sys.path[:0] = [str(TESTS), str(TESTS.parent / "release")]
+from archive import noted as zipped_files  # noqa: E402
 from reading import read_now  # noqa: E402
 
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
@@ -82,9 +86,10 @@ check("the list has the proofs too", any(f" proved/{key}/store/" in line for lin
 
 # As a release is unpacked: each file is new, and none has the rights that the prover needs.
 unpacked = scratch / "unpacked"
-# By the exact name, and files only: `ignore_patterns` doesn't look at the case here, and the library has a `Lock`.
-left = MADE_HERE - {"contents", "placed"}
-shutil.copytree(noted, unpacked, ignore=lambda at, names: [n for n in names if n in left and os.path.isfile(os.path.join(at, n))])
+# It has the files that the zip holds, and only the folders that those lie in.
+for name in zipped_files(noted):
+    (unpacked / name).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(noted / name, unpacked / name)
 code, said = run(unpacked, "build", str(scratch / "project/steps"))
 check("a build there takes the toolchain over, and says so", "new at its place" in said, said[-900:])
 check("and it passes: the prover reads the proofs", code == 0 and "verdict: the whole crate is proved" in said, said[-900:])
@@ -94,8 +99,11 @@ check("the next run doesn't look again", code == 0 and "new at its place" not in
 code, said = run(noted, "build", str(scratch / "project/steps"))
 check("an answer kept with a copy of the toolchain counts here", code == 0 and "Known since" in said, said[-600:])
 code, said = run(unpacked, "prepare")
-check("a prepare finds it prepared", code == 0 and "prepared already" in said, said[-600:])
+check("a prepare there ends well, and proves nothing", code == 0 and "the program of core." not in said, said[-900:])
 if (toolchain / "proved" / key / "pack/external.pack.kept").is_file():
+    check("and writes the pack that the zip leaves out", (unpacked / "proved" / key / "pack/external.pack").is_file(), said[-900:])
+    code, said = run(unpacked, "prepare")
+    check("then it is prepared", code == 0 and "prepared already" in said, said[-600:])
     code, said = run(unpacked, "trial", str(scratch / "project/steps"))
     stage = next((scratch / "home/states").glob("*/stage/steps/trial/external"), None)
     taken = stage is None or not any(files for _, _, files in os.walk(stage))
