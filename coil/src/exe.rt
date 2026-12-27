@@ -1,4 +1,4 @@
-//! `coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]`: the program of a crate, for Windows unless another
+//! `coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain] [--full]`: the program of a crate, for Windows unless another
 //! target is named, made by the port's compiler without its proofs, in
 //! the same container as a proving step. It reads what `BUILD.bazel` and `WINDOWS.bazel` of each crate say, copies the
 //! sources, the built standard library and the DLLs into a stage of its own, and runs the compiler there. Which words it
@@ -59,26 +59,44 @@ fn unmarked(text: &[u8]) -> Option<Vec<u8>> {
     is_marked.then_some(out)
 }
 
+/// Whether a line of the compiler is a note that tells a user of `coil exe` nothing: on how many threads its optimizer
+/// had room, or that a function which isn't the program's own got plainer code. `own` names the program's crates.
+fn is_compilers_own(line: &str, own: &[&str]) -> bool {
+    let Some(note) = line.strip_prefix("note: ") else {
+        return false;
+    };
+    if note.starts_with("the address space has room for O3's tables on only ") {
+        return true;
+    }
+    let Some((function, _)) = note.strip_prefix('`').and_then(|rest| rest.split_once('`')) else {
+        return false;
+    };
+    function.contains("::") && !own.iter().any(|name| function.contains(&format!("{name}::")))
+}
+
 /// What the words after FILE ask for.
 struct Asked<'a> {
     system: &'a str,
     is_plain: bool,
     /// The compiler's words are printed only if it made no program: for `coil run`, whose output is the program's.
     is_quiet: bool,
+    /// The compiler's notes about itself are printed too.
+    is_full: bool,
 }
 
 fn asked(words: &[String]) -> Result<Asked<'_>, String> {
-    let mut asked = Asked { system: SYSTEMS[0], is_plain: false, is_quiet: false };
+    let mut asked = Asked { system: SYSTEMS[0], is_plain: false, is_quiet: false, is_full: false };
     let mut words = words.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--plain" => asked.is_plain = true,
             "--quiet" => asked.is_quiet = true,
+            "--full" => asked.is_full = true,
             "--target" => match words.next() {
                 Some(system) if SYSTEMS.contains(&system.as_str()) => asked.system = system,
                 _ => return Err(format!("--target takes {}", SYSTEMS.join(" or "))),
             },
-            other => return Err(format!("after FILE stands --target SYSTEM or --plain, not {other}")),
+            other => return Err(format!("after FILE stands --target SYSTEM, --plain or --full, not {other}")),
         }
     }
     Ok(asked)
@@ -766,8 +784,16 @@ fn compile(
     }
     let (code, _) = sandbox.run(&program, &words, &stage, &format!("{stage}/tmp"), &log)?;
     let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
-    if !asked.is_quiet || code != 0 {
+    if code != 0 || asked.is_full {
         print!("{said}");
+    } else if !asked.is_quiet {
+        let own: Vec<&str> = crates.iter()
+            .filter(|one| matches!(one.place, Place::Project(_)))
+            .map(|one| one.name.as_str())
+            .collect();
+        for line in said.split_inclusive('\n').filter(|line| !is_compilers_own(line, &own)) {
+            print!("{line}");
+        }
     }
     match code {
         0 => Ok(Some(format!("{stage}/{output}"))),

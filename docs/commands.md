@@ -123,7 +123,7 @@ tests and examples. `coil lay` writes it, and `coil authors` adds it to a toolch
 
 | Command | What it does |
 |---|---|
-| `coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]` | compiles the program of a crate. It proves nothing |
+| `coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain] [--full]` | compiles the program of a crate. It proves nothing |
 | `coil run CRATE[:NAME] [WORD...]` | builds the program as `exe` does, and runs it with the words and 3 GB of memory |
 | `coil extremes CRATE[:NAME]` | runs a program's cases on 1,000 to 1,000,000 items with 1 MB of stack: crashes, and growth of time and memory |
 
@@ -158,6 +158,9 @@ prove anything, and `bugs` and `all` also a source or a `bugs.toml`. Git on Wind
 - A `rattle_binary` with `cc_deps` calls C code of its own instead of Windows: its **stand-in**. `coil` compiles it
   with GCC for Windows into a DLL beside the program. It finds `gcc.exe` by the variable `COIL_GCC`, the first line
   of `gcc.txt` in the home folder, or `PATH`.
+- The compiler notes where it wrote plainer code than it could. `exe` leaves out what is no word about your program: a
+  note on a function of the standard library or of the kit, and on how many threads its optimizer had room. `--full`
+  prints all of it.
 - `--plain` is for sources that Rust reads too: what stands behind the mark `//@rattle ` at the start of a line is
   read as Rattle.
 

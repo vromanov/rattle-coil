@@ -251,6 +251,7 @@ program has no proofs: `coil all` and `build` take a folder with a `BUILD.bazel`
 
 ```
 > coil exe lines_exe lines.exe
+note: this build checks no proof, so no theorem covers it
 lines.exe: built in 0.99 s
 > .\lines.exe three.txt missing.txt
 3 three.txt
