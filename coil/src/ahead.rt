@@ -596,6 +596,9 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
             project.opened.run.give_pack(false)?;
         }
         project.opened.run.ran += 1;
+        if !texts(&step.outputs).first().is_some_and(|first| first.starts_with("crates/")) {
+            project.opened.run.ran_shared += 1;
+        }
         project.state[at] = State::Running;
         let program = Program::Step { at, open, stage: call.stage, log: call.log, kept };
         proves(pool, running, slot, number, key, program);

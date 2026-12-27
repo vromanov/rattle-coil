@@ -142,6 +142,8 @@ pub struct Run {
     /// The digests of the compiler and of its library, which each step's text begins with.
     program: Vec<Vec<u8>>,
     pub ran: usize,
+    /// How many of those were steps of what all projects share, counted where `prepare` runs them.
+    pub ran_shared: usize,
     /// The trial runs even if its answer is kept, when its stage has no cache of AnTT: what is checked after it starts
     /// from that cache.
     pub needs_cache: bool,
@@ -1110,7 +1112,7 @@ fn open_locked(
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let state = state.clone();
-    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new(), stored: false, packs_steps: false, refuses_pack: false };
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, ran_shared: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new(), stored: false, packs_steps: false, refuses_pack: false };
     // With `anew`, a failure can leave the lock of the shared part held.
     if let Err(problem) = open_shared(&mut run, anew) {
         run.unlock_shared();

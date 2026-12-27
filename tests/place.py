@@ -101,6 +101,8 @@ code, said = run(noted, "build", str(scratch / "project/steps"))
 check("an answer kept with a copy of the toolchain counts here", code == 0 and "Known since" in said, said[-600:])
 code, said = run(unpacked, "prepare")
 check("a prepare there ends well, and proves nothing", code == 0 and "the program of core." not in said, said[-900:])
+if "prepared already" not in said:
+    check("and says that nothing was proved", "nothing was proved" in said, said[-900:])
 if (toolchain / "proved" / key / "pack/external.pack.kept").is_file():
     check("and writes the pack that the zip leaves out", (unpacked / "proved" / key / "pack/external.pack").is_file(), said[-900:])
     code, said = run(unpacked, "prepare")

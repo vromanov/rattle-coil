@@ -3,12 +3,11 @@
     py -I tests/unpacked.py COIL SCRATCH TOOLCHAIN
 
 COIL is a `coil.exe` of this repository. SCRATCH is an empty folder. TOOLCHAIN is a test toolchain of the stand-in's,
-of this test's own: the list that `prepare` notes is written into it. Its crate is that of `kept_bugs.py`, so that the
-stand-in knows each call. `place.py` asks the same of the real prover, and of a `prepare` there.
+of this test's own: it is prepared here, and both its programs are changed. Its crate is that of `kept_bugs.py`, so
+that the stand-in knows each call of its trial. `place.py` asks the same of the real prover.
 """
 
 import ast
-import hashlib
 import os
 import pathlib
 import shutil
@@ -34,9 +33,9 @@ def check(name: str, holds: bool, detail: str = "") -> None:
         failed.append(name)
 
 
-def trial(of: pathlib.Path) -> tuple[int, str]:
+def run(of: pathlib.Path, *words: str) -> tuple[int, str]:
     done = subprocess.run(
-        [str(coil), "trial", str(crate)], env=environment | {"COIL_TOOLCHAIN": str(of)}, capture_output=True,
+        [str(coil), *words], env=environment | {"COIL_TOOLCHAIN": str(of)}, capture_output=True,
         encoding="utf-8", errors="replace",
     )
     return done.returncode, done.stdout + done.stderr
@@ -51,34 +50,37 @@ for name, text in files.items():
     (crate / name).parent.mkdir(parents=True, exist_ok=True)
     (crate / name).write_text(text, encoding="utf-8", newline="\n")
 
-code, said = trial(toolchain)
-check("a trial makes the shared part", code == 0, said[-900:])
-(shared,) = [part for part in (toolchain / "proved").iterdir() if (part / "granted").is_file()]
-# A shared part with a pack, as a `prepare` leaves it. The zip leaves the pack out.
-(shared / "pack/external.pack").write_bytes(b"a pack")
+# Each of the two programs names the variable that gives a pack, so that `coil` takes this prover to read packs.
+for program in ("rattle.exe", "antt.dll"):
+    with (toolchain / "external/rattle+" / program).open("ab") as appended:
+        appended.write(b"RATTLE_PACK")
 
-# The list of what the toolchain holds, as `prepare` notes it.
-listed = [toolchain / name for name in ("toolchain.txt", "authors.pack")]
-for folder in (toolchain / "external", toolchain / "kit", *(shared / part for part in ("store", "checked", "kept", "pack"))):
-    listed += folder.rglob("*")
-listed = sorted(path for path in listed if path.is_file() and not (path.suffix == ".kept" and path.parent.name == "pack"))
-(toolchain / "contents").write_text(
-    "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()} {path.relative_to(toolchain).as_posix()}\n" for path in listed),
-    encoding="utf-8", newline="\n",
-)
-(toolchain / "placed").write_text("0", encoding="utf-8")
+code, said = run(toolchain, "prepare")
+check("a prepare proves what is shared", code == 0 and "proved for every project" in said, f"{code} {said[-900:]}")
+(shared,) = [part for part in (toolchain / "proved").iterdir() if (part / "granted").is_file()]
 
 unpacked = scratch / "unpacked"
 for name in noted(toolchain):
     (unpacked / name).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(toolchain / name, unpacked / name)
+# The stand-in's answers are no part of the toolchain, and it looks for them beside itself.
+shutil.copytree(toolchain / "replay", unpacked / "replay")
+# For all packages and all restricted ones, as `replay.py` gives it.
+for container in ("*S-1-15-2-1", "*S-1-15-2-2"):
+    words = ["icacls", str(unpacked / "replay"), "/grant", f"{container}:(OI)(CI)RX"]
+    subprocess.run(words, check=True, capture_output=True)
 part = unpacked / "proved" / shared.name
 check("the zip holds no pack", not (part / "pack").exists(), str(sorted(part.iterdir())))
 
-code, said = trial(unpacked)
+code, said = run(unpacked, "trial", str(crate))
 check("a run there takes it over, and passes", code == 0 and "new at its place" in said, f"{code} {said[-900:]}")
 missing = [name for name in ("store", "checked", "kept", "pack") if not (part / name).is_dir()]
 check("each part of the shared folder is there", not missing, f"missing: {missing}")
+code, said = run(unpacked, "prepare")
+check("a prepare there proves nothing, and says so", code == 0 and "nothing was proved" in said, f"{code} {said[-900:]}")
+check("and writes the pack", (part / "pack/external.pack").is_file(), str(sorted((part / "pack").iterdir())))
+code, said = run(unpacked, "prepare")
+check("then it is prepared", code == 0 and "prepared already" in said, f"{code} {said[-600:]}")
 
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)

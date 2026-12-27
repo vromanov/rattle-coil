@@ -242,6 +242,7 @@ pub fn prepare(full: bool) -> Result<bool, String> {
         Ok(true) => Some(pack_shared(&opened, &work)),
         _ => None,
     };
+    let ran_shared = opened.run.ran_shared;
     opened.close()?;
     store::remove(&api, &work)?;
     if let Some(packed) = packed {
@@ -251,7 +252,12 @@ pub fn prepare(full: bool) -> Result<bool, String> {
         // Before the marker: a toolchain that fails this is tried again, and isn't taken into use.
         crate::program::check_stack(&api)?;
         store::write(&marker, b"")?;
-        println!("proved for every project of this toolchain: {shared}");
+        // A toolchain that was unpacked has its proofs, and lacks what is made of them.
+        if ran_shared == 0 {
+            println!("nothing was proved: each proof was there, and was held against its record: {shared}");
+        } else {
+            println!("proved for every project of this toolchain: {shared}");
+        }
         match packed {
             Some(packed) => println!("packed: {} files, {:.0} MB", packed.files, packed.bytes as f64 / 1e6),
             None if pack::IS_USED => println!("no pack: this prover reads none"),
