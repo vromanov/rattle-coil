@@ -51,6 +51,7 @@ py -I tests/sweep.py out/coil.exe EMPTY TOOLCHAIN                # no run waits 
 py -I tests/blocked.py out/coil.exe EMPTY TOOLCHAIN SHARED       # a run that nobody reads holds up no other
 py -I tests/drive.py out/coil.exe EMPTY [EMPTY_ON_LARGE_CLUSTERS] # the note of a drive with large clusters
 py -I tests/beside.py out/coil.exe SCRATCH NEW TOOLCHAIN         # side by side, within the computer's limit
+py -I tests/pool.py out/coil.exe PROJECT NEW TOOLCHAIN           # no false verdict from the pool of `all`
 ```
 
 The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of

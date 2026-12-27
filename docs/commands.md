@@ -32,6 +32,8 @@ bugs: 2 of 2 as wanted, 0 of them known before
   of their builds, their healthy trials and their bugs. Each starts as soon as what it reads is there. A library whose
   steps all pass is judged there, in the words of `build`, and its bugs are answered in the words of `bugs`. A step
   that fails is left to `build`, which runs it alone and tells why. The answers come in the order of the libraries.
+- `all` reads each shared proof once, after it opens, and judges every library from that. A `build` reads them each
+  time it runs.
 - Each program that proves takes a place of the computer: one for each 2 processors and 4 GB of memory, at most 16, over
   every home. A run that finds no place waits, and says once for whom: the command and since when.
 - Beside others, `all` starts a program only if the computer keeps 8 GB of memory and 16 GB of commit free. What runs
