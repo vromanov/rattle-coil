@@ -700,8 +700,13 @@ fn open_shared(run: &mut Run, anew: bool) -> Result<(), String> {
             run.unlock_shared();
         }
     }
-    // When it was used last, for the limit.
-    store::write(&format!("{shared}/used"), b"")
+    // When it was used last, for the limit. Two runs can write it at once, and then the second finds its file renamed
+    // away: the stamp of the first stands.
+    let used = format!("{shared}/used");
+    match store::write(&used, b"") {
+        Err(problem) if !run.store.exists(&used) => Err(problem),
+        _ => Ok(()),
+    }
 }
 
 /// Opens the state for the library in this folder, for a trial of it, or with `is_build` for its build. The libraries
