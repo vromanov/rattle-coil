@@ -6,6 +6,7 @@ use crate::chosen;
 use crate::clock::Clock;
 use crate::pack;
 use crate::crates::Known;
+use crate::notes;
 use crate::project::{self, Places};
 use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
@@ -864,6 +865,11 @@ pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
     let closed = opened.close();
     let (passes, said) = done?;
     show(&said, full);
+    if passes {
+        for line in notes::of(folder).lines {
+            println!("{line}");
+        }
+    }
     println!("{RESTS_ON}");
     closed?;
     Ok(passes)

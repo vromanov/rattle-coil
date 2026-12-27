@@ -4,6 +4,7 @@
 //! Each is a run of `coil` of its own, so one that fails leaves no state held. Nothing here is promised.
 
 use crate::answers;
+use crate::notes;
 use crate::sandbox;
 use crate::store;
 use crate::win::{Api, program_path};
@@ -53,6 +54,8 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
     let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
     let mut unanswered = Vec::new();
+    // The libraries that have a `cfg` on the target: not all of them is proved for Windows.
+    let mut partly = Vec::new();
     for (folder, name) in &libraries {
         let has_bugs = Path::new(&format!("{folder}/bugs.toml")).is_file();
         for (number, action) in ["build", "bugs"].into_iter().enumerate() {
@@ -80,6 +83,14 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
             let known = if is_known { ", known" } else { "" };
             if code == 0 {
                 println!("{action} {name}: as wanted{known}");
+                for line in said.lines().filter(|line| line.starts_with(notes::NOTE)) {
+                    if !full {
+                        println!("{line}");
+                    }
+                    if line.contains(notes::PICKED) && !partly.contains(name) {
+                        partly.push(name.clone());
+                    }
+                }
                 tallies[number][0] += 1;
                 tallies[number][2] += usize::from(is_known);
             } else if said.lines().any(answers::proves_nothing) {
@@ -113,6 +124,9 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     }
     if !tried.is_empty() {
         println!("built and tried, no verdict, for their foreign code: {}", tried.join(" "));
+    }
+    if !partly.is_empty() {
+        println!("not all of them is proved for Windows, for a `cfg` on the target: {}", partly.join(" "));
     }
     for (name, said) in failed.iter().chain(&unanswered) {
         println!("\n== {name}\n{}", said.trim_end());

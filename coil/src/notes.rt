@@ -1,0 +1,210 @@
+//! Where a verdict can be read as more than it is. Every proof is about the Linux build. So a library that names Windows
+//! alone is proved about its Linux build, and what a `cfg` picks by the target in a `.rs` file is proved as Linux has it.
+//! Each place gets a line of its own beside the verdict. The sources are read word by word, and no macro is expanded.
+//! Nothing here is promised: `tests/target_note.py` tries it.
+
+use crate::rules;
+use crate::tool::crates::closure;
+use crate::tool::files::{full, is_dir, is_file, name_of, sorted};
+
+/// How each line begins. `all` passes these lines on.
+pub const NOTE: &str = "note: ";
+/// What a line says of a `cfg`.
+pub const PICKED: &str = "a `cfg` picks code by the target here, and what Windows gets isn't proved";
+/// The verdict of a build that would else say that the whole crate is proved, when it has such a `cfg`.
+pub const PARTLY: &str = "verdict: proved for Linux, but not what a `cfg` gives Windows";
+const ALONE: &str = "`targets` names x86_64-windows alone, but the verdict is about the Linux build";
+
+/// The names in a `cfg` that pick by the target.
+const TARGET_NAMES: [&str; 5] = ["target_os", "target_family", "target_env", "windows", "unix"];
+
+pub struct Notes {
+    pub lines: Vec<String>,
+    /// Whether a `cfg` picks code by the target.
+    pub is_partial: bool,
+}
+
+#[derive(PartialEq)]
+enum Word {
+    Name(String),
+    Text(String),
+    Mark(char),
+}
+
+/// The words of a source, each with its line. Comments and characters aren't words.
+fn words(source: &str) -> Vec<(Word, usize)> {
+    let letters: Vec<char> = source.chars().collect();
+    let at = |i: usize| letters.get(i).copied().unwrap_or('\0');
+    let is_part = |letter: char| letter.is_alphanumeric() || letter == '_';
+    let mut found = Vec::new();
+    let (mut i, mut line, mut counted) = (0, 1, 0);
+    while i < letters.len() {
+        while counted < i {
+            line += usize::from(letters[counted] == '\n');
+            counted += 1;
+        }
+        let letter = letters[i];
+        if letter == '/' && at(i + 1) == '/' {
+            while i < letters.len() && letters[i] != '\n' {
+                i += 1;
+            }
+        } else if letter == '/' && at(i + 1) == '*' {
+            let mut depth = 1;
+            i += 2;
+            while i < letters.len() && depth > 0 {
+                if letters[i] == '*' && at(i + 1) == '/' {
+                    depth -= 1;
+                    i += 2;
+                } else if letters[i] == '/' && at(i + 1) == '*' {
+                    depth += 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+        } else if letter == '"' {
+            let mut text = String::new();
+            i += 1;
+            while i < letters.len() && letters[i] != '"' {
+                i += usize::from(letters[i] == '\\');
+                text.push(at(i));
+                i += 1;
+            }
+            i += 1;
+            found.push((Word::Text(text), line));
+        } else if letter == '\'' {
+            // A character ends in a second quote. Else it is the name of a lifetime.
+            if at(i + 1) == '\\' {
+                i += 3;
+                while i < letters.len() && letters[i] != '\'' {
+                    i += 1;
+                }
+                i += 1;
+            } else if at(i + 2) == '\'' {
+                i += 3;
+            } else {
+                i += 1;
+            }
+        } else if is_part(letter) {
+            let mut name = String::new();
+            while i < letters.len() && is_part(letters[i]) {
+                name.push(letters[i]);
+                i += 1;
+            }
+            let mut hashes = 0;
+            while at(i + hashes) == '#' {
+                hashes += 1;
+            }
+            // A raw text ends at a quote with as many `#` as it began with, and takes no `\`.
+            if matches!(name.as_str(), "r" | "br" | "cr") && at(i + hashes) == '"' {
+                i += hashes + 1;
+                while i < letters.len() && !(letters[i] == '"' && (1..=hashes).all(|k| at(i + k) == '#')) {
+                    i += 1;
+                }
+                i += hashes + 1;
+            } else {
+                found.push((Word::Name(name), line));
+            }
+        } else {
+            if !letter.is_whitespace() {
+                found.push((Word::Mark(letter), line));
+            }
+            i += 1;
+        }
+    }
+    found
+}
+
+/// The lines where a `cfg`, `cfg!` or `cfg_attr` picks by the target.
+fn picks(words: &[(Word, usize)]) -> Vec<usize> {
+    let mut found = Vec::new();
+    for (start, (word, line)) in words.iter().enumerate() {
+        let Word::Name(name) = word else {
+            continue;
+        };
+        if name != "cfg" && name != "cfg_attr" {
+            continue;
+        }
+        let mut i = start + 1;
+        i += usize::from(words.get(i).is_some_and(|(word, _)| *word == Word::Mark('!')));
+        if words.get(i).is_none_or(|(word, _)| *word != Word::Mark('(')) {
+            continue;
+        }
+        let mut depth = 0;
+        for (word, _) in &words[i..] {
+            match word {
+                Word::Mark('(') => depth += 1,
+                Word::Mark(')') => depth -= 1,
+                // Behind the first `,` of a `cfg_attr` stands what it gives, not what picks.
+                Word::Mark(',') if depth == 1 && name == "cfg_attr" => break,
+                Word::Name(inside) if TARGET_NAMES.contains(&inside.as_str()) => {
+                    found.push(*line);
+                    break;
+                }
+                _ => {}
+            }
+            if depth == 0 {
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// The line of a `#![targets(..)]` that names Windows and nothing else.
+fn windows_alone(words: &[(Word, usize)]) -> Option<usize> {
+    let head = [Word::Mark('#'), Word::Mark('!'), Word::Mark('['), Word::Name(String::from("targets")), Word::Mark('(')];
+    let start = words.windows(head.len()).position(|some| some.iter().map(|(word, _)| word).eq(&head))?;
+    let named: Vec<&str> = words[start + head.len()..]
+        .iter()
+        .take_while(|(word, _)| *word != Word::Mark(')'))
+        .filter_map(|(word, _)| match word {
+            Word::Text(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    (named == ["x86_64-windows"]).then(|| words[start].1)
+}
+
+/// What to say beside a verdict of the crate in this folder, which rests on the crates below it too.
+pub fn of(folder: &str) -> Notes {
+    let mut notes = Notes { lines: Vec::new(), is_partial: false };
+    let folder = full(folder);
+    if !is_file(&format!("{folder}/BUILD.bazel")) {
+        return notes;
+    }
+    // A name such as `crates/NAME/src/lib.rt` is the same in each worktree, which a kept answer is shared by.
+    for (source, package) in closure(&folder, &format!("crates/{}", name_of(&folder))) {
+        let is_library = rules::rule(&format!("{source}/BUILD.bazel")).is_ok_and(|rule| !rule.program);
+        let root = format!("{source}/src");
+        if !is_dir(&root) {
+            continue;
+        }
+        for path in sorted(&root) {
+            let (is_rust, is_rattle) = (path.ends_with(".rs"), path.ends_with(".rt"));
+            if !is_rust && !is_rattle {
+                continue;
+            }
+            let Ok(text) = std::fs::read(&path) else {
+                continue;
+            };
+            let words = words(&String::from_utf8_lossy(&text));
+            let name = format!("{package}{}", &path[source.len()..]);
+            if is_library && (path == format!("{root}/lib.rt") || path == format!("{root}/lib.rs")) {
+                if let Some(line) = windows_alone(&words) {
+                    notes.lines.push(format!("{NOTE}{name}:{line}: {ALONE}"));
+                }
+            }
+            let found = if is_rust { picks(&words) } else { Vec::new() };
+            if let Some(line) = found.first() {
+                let more = match found.len() - 1 {
+                    0 => String::new(),
+                    count => format!(" ({count} more in this file)"),
+                };
+                notes.lines.push(format!("{NOTE}{name}:{line}: {PICKED}{more}"));
+                notes.is_partial = true;
+            }
+        }
+    }
+    notes
+}
