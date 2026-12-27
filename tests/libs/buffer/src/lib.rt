@@ -1,0 +1,124 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A list with a fixed allocation. The allocation holds its capacity in values from the start.
+//! The model is only the prefix that the caller can read, together with the capacity.
+
+use std::marker::Model;
+use steps::Steps;
+
+/// A fixed-capacity list. `capacity` is the number of allocated places, not the number of used ones.
+#[derive(Drop)]
+pub struct FrameList<T: Clone + Copy> {
+    items: Vec<T>,
+    len: usize,
+    capacity: usize,
+    ghost fits: { len ≤ length items },
+    ghost room: { length items ≡ capacity },
+}
+
+impl<T: Clone + Copy> Model for FrameList<T> {
+    ghost Value = { record { items : List T; capacity : ℕ } };
+    ghost FrameList = { λ items len capacity. record { items = specs.take len items; capacity = capacity } };
+}
+
+impl<T: Clone + Copy> FrameList<T> {
+    /// Allocates the whole buffer once. The first value only fills unused places.
+    /// Memory: `capacity` values.
+    pub fn new(value: T, capacity: usize) -> FrameList<T>
+        ensures { (result.items ≡ []) × (result.capacity ≡ capacity) }
+    {
+        FrameList { items: vec![value; capacity], len: 0, capacity }
+    }
+
+    /// The number of used places.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.items }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.len
+    }
+
+    /// The number of allocated places.
+    pub fn capacity(&self) -> usize
+        ensures { result ≡ self.now.capacity }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.capacity
+    }
+
+    /// The used places as a slice.
+    pub fn as_slice(&self) -> &[T]
+        ensures { result.now ≡ self.now.items }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        &self.items[..self.len]
+    }
+
+    /// Adds one value without allocating.
+    pub fn push(&mut self, value: T)
+        requires room { length self.old.items < self.old.capacity }
+        ensures { self.new.items ≡ self.old.items ++ [ value ] }
+        ensures capacity { self.new.capacity ≡ self.old.capacity }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        crate::push(self, value);
+    }
+
+    /// Makes the logical list empty. The allocation stays.
+    pub fn clear(&mut self)
+        ensures { self.new.items ≡ [] }
+        ensures capacity { self.new.capacity ≡ self.old.capacity }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        crate::clear(self);
+    }
+
+    /// Appends a slice without allocating.
+    pub fn extend_from_slice(&mut self, other: &[T]) -> Steps
+        requires room { length self.old.items + length other.now ≤ self.old.capacity }
+        ensures { self.new.items ≡ self.old.items ++ other.now }
+        ensures capacity { self.new.capacity ≡ self.old.capacity }
+        ensures fast { result ≡ length other.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        crate::extend(self, other)
+    }
+}
+
+/// Adds one value without allocating. The caller proves that there is room.
+pub fn push<T: Clone + Copy>(out: &mut FrameList<T>, value: T)
+    requires room { length out.old.items < out.old.capacity }
+    ensures added {
+        (out.new.items ≡ out.old.items ++ [ value ]) × (out.new.capacity ≡ out.old.capacity)
+    }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    out.items[out.len] = value;
+    out.len += 1;
+}
+
+/// Makes the logical list empty. The allocation stays.
+pub fn clear<T: Clone + Copy>(out: &mut FrameList<T>)
+    ensures empty { (out.new.items ≡ []) × (out.new.capacity ≡ out.old.capacity) }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    out.len = 0;
+}
+
+/// Appends a slice without allocating. The caller proves that there is room for all of it.
+pub fn extend<T: Clone + Copy>(out: &mut FrameList<T>, other: &[T]) -> Steps
+    requires room { length out.old.items + length other.now ≤ out.old.capacity }
+    ensures added {
+        (out.new.items ≡ out.old.items ++ other.now) × (out.new.capacity ≡ out.old.capacity)
+    }
+    ensures fast { result ≡ length other.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    for &value in other {
+        steps.one();
+        push(out, value);
+    }
+    steps
+}

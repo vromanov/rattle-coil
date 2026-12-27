@@ -1,0 +1,105 @@
+#![targets("x86_64-linux")]
+#![total]
+
+use buffer::FrameList;
+use steps::Steps;
+
+//! Numbers and sizes as text in UTF-16, added to the end of a list that the caller keeps.
+
+/// Adds a text of bytes, such as `b" files"`. Each byte is one unit, which is right for ASCII.
+/// Memory: a unit for each byte.
+pub fn push_ascii(out: &mut FrameList<u16>, text: &[u8]) -> Steps
+    requires room { length out.old.items + length text.now ≤ out.old.capacity }
+    ensures { out.new.items ≡ out.old.items ++ text.now }
+    ensures capacity { out.new.capacity ≡ out.old.capacity }
+    ensures fast { result ≡ length text.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    for &byte in text {
+        steps.one();
+        out.push(byte as u16);
+    }
+    steps
+}
+
+/// Adds a number in decimal digits.
+/// Memory: a unit for each digit.
+pub fn push_number(out: &mut FrameList<u16>, number: u64) -> Steps
+    requires room { length out.old.items + 20 ≤ out.old.capacity }
+    ensures { specs.AddsNumber number out.old.items out.new.items }
+    ensures capacity { out.new.capacity ≡ out.old.capacity }
+    ensures bounded { length out.new.items ≤ length out.old.items + 20 }
+    ensures short { (k : ℕ) → 1 ≤ k → number < 10 ^ k → length out.new.items ≤ length out.old.items + k }
+    ensures fast { result + 2 * length out.old.items ≡ 2 * length out.new.items }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut digits = [0u16; 20];
+    let mut at = 20;
+    let mut rest = number;
+    loop {
+        steps.one();
+        at -= 1;
+        digits[at] = 48 + (rest % 10) as u16;
+        rest = rest / 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    let copied = out.extend_from_slice(&digits[at..]);
+    steps.add(copied);
+    steps
+}
+
+/// A size in tenths of a unit: 0 is bytes, 1 KB, 2 MB, 3 GB and 4 TB.
+#[derive(Clone, Copy)]
+struct Measured {
+    tenths: u64,
+    unit: u32,
+}
+
+/// Rounds down to a tenth of the largest unit of which there is at least one.
+fn measured(bytes: u64) -> (Measured, Steps)
+    ensures { specs.Measures bytes result.0.tenths result.0.unit }
+    ensures fast { result.1 ≡ result.0.unit }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut tenths = bytes as u128 * 10;
+    let mut unit = 0;
+    while tenths >= 10240 && unit < 4 {
+        steps.one();
+        tenths = tenths / 1024;
+        unit += 1;
+    }
+    (Measured { tenths: tenths as u64, unit }, steps)
+}
+
+/// Adds a size as people read it, such as `512 B` or `12.4 GB`.
+/// Memory: at most 13 units.
+pub fn push_size(out: &mut FrameList<u16>, bytes: u64) -> Steps
+    requires room { length out.old.items + 26 ≤ out.old.capacity }
+    ensures { specs.AddsSize bytes out.old.items out.new.items }
+    ensures capacity { out.new.capacity ≡ out.old.capacity }
+    ensures bounded { length out.new.items ≤ length out.old.items + 26 }
+    ensures fast { result ≤ 23 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let (size, mut steps) = measured(bytes);
+    let numbered = push_number(out, size.tenths / 10);
+    steps.add(numbered);
+    if size.unit != 0 {
+        out.push(46);
+        out.push(48 + (size.tenths % 10) as u16);
+    }
+    let named = match size.unit {
+        0 => push_ascii(out, b" B"),
+        1 => push_ascii(out, b" KB"),
+        2 => push_ascii(out, b" MB"),
+        3 => push_ascii(out, b" GB"),
+        _ => push_ascii(out, b" TB"),
+    };
+    steps.add(named);
+    steps
+}

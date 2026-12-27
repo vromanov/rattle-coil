@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.buffer.crate.given use FrameList-is_parametric-goal, extend-given
+from Rattle.steps.contracts use Steps-read-Hidden
+from native.List use length, length-map
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+pub FrameList-is_parametric {𝓁} : FrameList-is_parametric-goal {𝓁}
+FrameList-is_parametric = grind length-map
+
+abbrev pub extend {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → extend-given {𝓁, _} generics
+extend generics = record {
+  loop-value = λ now.
+    (now.out.old.items ++ now.value-iterator ≡ now.args.out.old.items ++ now.args.other.now)
+    × (now.out.old.capacity ≡ now.args.out.old.capacity)
+    × (length now.out.old.items + length now.value-iterator ≤ now.out.old.capacity)
+    × (now.steps + length now.value-iterator ≡ length now.args.other.now);
+}

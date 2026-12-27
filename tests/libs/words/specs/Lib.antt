@@ -1,0 +1,44 @@
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The number that a person reads, when `front` is what the digits before were.
+abbrev pub reads_from : ℕ → List ℕ → ℕ
+reads_from front [] = front
+reads_from front (digit ∷ rest) = reads_from (front * 10 + (digit - 48)) rest
+
+abbrev pub AreDigits : List ℕ → Type 0
+AreDigits text = (i digit : ℕ) → get_elem? text i ≡ some digit → (48 ≤ digit) × (digit ≤ 57)
+
+-- No digit stands there for nothing: a number of several digits doesn't start with 0.
+abbrev pub IsShort : List ℕ → Type 0
+IsShort text = (length text ≡ 1) ⊎ ((digit : ℕ) → get_elem? text 0 ≡ some digit → digit ≢ 48)
+
+-- These are digits, at least one and none too many, and they read as the number.
+abbrev pub IsNumber : ℕ → List ℕ → Type 0
+IsNumber number text = (reads_from 0 text ≡ number) × AreDigits text × (1 ≤ length text) × IsShort text
+
+abbrev pub AddsNumber : ℕ → List ℕ → List ℕ → Type 0
+AddsNumber number old new = (text : List ℕ) × (new ≡ old ++ text) × IsNumber number text
+
+-- The tenths are rounded down. There is at least one of the unit, and fewer than 1024 of all units but the largest.
+abbrev pub Measures : (bytes tenths unit : ℕ) → Type 0
+Measures bytes tenths unit = (unit ≤ 4) × (tenths ≡ bytes * 10 / 1024 ^ unit) × (unit < 4 → tenths < 10240) × (0 < unit → 10 ≤ tenths)
+
+-- A space, and B, KB, MB, GB or TB.
+abbrev pub unit_name : ℕ → List ℕ
+unit_name zero = [ 32, 66 ]
+unit_name (suc zero) = [ 32, 75, 66 ]
+unit_name (suc (suc zero)) = [ 32, 77, 66 ]
+unit_name (suc (suc (suc zero))) = [ 32, 71, 66 ]
+unit_name (suc (suc (suc (suc _)))) = [ 32, 84, 66 ]
+
+-- The whole units, then a dot and the tenths unless it is bytes, and the name of the unit.
+abbrev pub AddsSize : ℕ → List ℕ → List ℕ → Type 0
+AddsSize bytes old new = (tenths unit : ℕ) × (whole : List ℕ) × Measures bytes tenths unit × IsNumber (tenths / 10) whole
+  × (new ≡ ((old ++ whole) ++ cond (eqb unit 0) [] [ 46, 48 + tenths % 10 ]) ++ unit_name unit)

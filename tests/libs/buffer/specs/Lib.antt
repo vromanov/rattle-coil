@@ -1,0 +1,7 @@
+from Prim.Native.Nat use ℕ
+from std.List use List
+pub from native.List use take
+
+-- The used prefix of a fixed buffer's model.
+abbrev pub frame_items : {A : Type 0} → (view : record { items : List A; capacity : ℕ }) → List A
+frame_items view = view.items

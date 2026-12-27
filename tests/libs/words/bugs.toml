@@ -1,0 +1,71 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "digit_lost"
+meaning = "the first digit of a number is missing"
+old = "        rest = rest / 10;\n        if rest == 0 {"
+new = "        rest = rest / 10;\n        if rest < 10 {"
+
+[[bug]]
+name = "leading_zero"
+meaning = "every number starts with a 0"
+old = "        if rest == 0 {\n            break;"
+new = "        if at == 0 {\n            break;"
+
+[[bug]]
+name = "digits_turned"
+meaning = "the digits of a number stand in the wrong order"
+old = "    let copied = out.extend_from_slice(&digits[at..]);"
+new = "    digits.reverse();\n    let copied = out.extend_from_slice(&digits[..20 - at]);"
+
+[[bug]]
+name = "wrong_letter"
+meaning = "a digit is the letter after it"
+old = "digits[at] = 48 + (rest % 10) as u16;"
+new = "digits[at] = 49 + (rest % 10) as u16;"
+
+[[bug]]
+name = "rounded_up"
+meaning = "a size is shown larger than it is"
+old = "tenths = tenths / 1024;"
+new = "tenths = (tenths + 1023) / 1024;"
+
+[[bug]]
+name = "thousand"
+meaning = "1000 KB are 1 MB, but 1024 B are 1 KB"
+old = "while tenths >= 10240 && unit < 4 {"
+new = "while tenths >= 10000 && unit < 4 {"
+
+[[bug]]
+name = "no_terabytes"
+meaning = "a large disk has 14000 GB"
+old = "unit < 4 {"
+new = "unit < 3 {"
+
+[[bug]]
+name = "megabytes_for_gigabytes"
+meaning = "a size in GB is called MB"
+old = "3 => push_ascii(out, b\" GB\"),"
+new = "3 => push_ascii(out, b\" MB\"),"
+
+[[bug]]
+name = "bytes_with_tenths"
+meaning = "512 bytes are shown as 512.0 B"
+old = "if size.unit != 0 {"
+new = "if size.unit != 9 {"
+
+[[bug]]
+name = "text_turned"
+meaning = "words are written backwards"
+old = """    for &byte in text {
+        steps.one();
+        out.push(byte as u16);"""
+new = """    for &byte in text.iter().rev() {
+        steps.one();
+        out.push(byte as u16);"""
+
+[[bug]]
+name = "size_measured_twice"
+meaning = "the size is right, but it is measured two times"
+old = "    steps.add(named);"
+new = "    steps.add(named);\n    let (_, again) = measured(bytes);\n    steps.add(again);"

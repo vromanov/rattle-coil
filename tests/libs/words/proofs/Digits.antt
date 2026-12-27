@@ -1,0 +1,64 @@
+-- One more digit in front of those that are written.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Nat use mul-le-mul_right, pow-le-pow_right
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, drop_at
+from Rattle.words.specs use AreDigits, IsShort, Measures, reads_from
+from native.List use drop, drop-set_of_lt, get_elem?, length, set
+from std.List use List, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub in_front : (digits : List ℕ) (before at digit : ℕ) → before + 1 ≡ at → at ≤ length digits
+  → drop before (set digits before digit) ≡ digit ∷ drop at digits
+in_front digits before at digit next fits =
+  drop_at (set digits before digit) before (at_set_same digits before digit (omega (next, fits)))
+    ∙ ap (λ rest. digit ∷ rest) (drop-set_of_lt (suc before) digits before digit omega
+      ∙ ap (λ n. drop n digits) (let same : suc before ≡ at = omega next in same))
+
+-- The number before the digit and the digit are the number with it.
+pub reads_on : (rest : ℕ) (tail : List ℕ) → reads_from (rest / 10) ((48 + rest % 10) ∷ tail) ≡ reads_from rest tail
+reads_on rest tail = ap (λ n. reads_from n tail) (let same : rest / 10 * 10 + (48 + rest % 10 - 48) ≡ rest = omega in same)
+
+pub one_digit_more : (digit : ℕ) (tail : List ℕ) → 48 ≤ digit → digit ≤ 57 → AreDigits tail → AreDigits (digit ∷ tail)
+one_digit_more digit _ least most _ zero one at_i =
+  let same : one ≡ digit = grind only at_i in (omega (same, least), omega (same, most))
+one_digit_more _ _ _ _ all (suc i) one at_i = all i one at_i
+
+ten_times : (n : ℕ) → 10 ^ (suc n) ≡ 10 * 10 ^ n
+ten_times n = grind
+
+-- A tenth of the number needs one place fewer.
+pub smaller : (rest before at : ℕ) → before + 1 ≡ at → rest < 10 ^ at → rest / 10 < 10 ^ before
+smaller rest before at next room =
+  let same : suc before ≡ at = omega next in
+  omega (room, ap (λ n. 10 ^ n) same, ten_times before)
+
+-- What is left after one more digit, at its new place, is still no more than the number.
+pub tenth_within : (rest steps number : ℕ) → rest * 10 ^ steps ≤ number → rest / 10 * 10 ^ (steps + 1) ≤ number
+tenth_within rest steps number within =
+  let same : rest / 10 * 10 ^ (steps + 1) ≡ (rest / 10 * 10) * 10 ^ steps = grind (ten_times steps) in
+  let whole : rest / 10 * 10 ≤ rest = omega in
+  omega (same, mul-le-mul_right (10 ^ steps) whole, within)
+
+-- A number below `10 ^ k` leaves nothing for the place `k`.
+pub fewer_digits : (rest steps number k : ℕ) → 0 < rest → rest * 10 ^ steps ≤ number → number < 10 ^ k → steps < k
+fewer_digits rest steps number k some_left within small =
+  let cases : (steps < k) ⊎ (k ≤ steps) = omega in elim cases [
+    | inl fine ↦ fine
+    | inr too_many ↦
+      let grows : 10 ^ k ≤ 10 ^ steps = pow-le-pow_right (let ten : 0 < 10 = omega in ten) too_many in
+      let one : 1 * 10 ^ steps ≤ rest * 10 ^ steps = mul-le-mul_right (10 ^ steps) (let some : 1 ≤ rest = omega some_left in some) in
+      absurd (omega (grows, one, within, small))
+  ]
+
+-- The whole units of any size have at most eight digits.
+pub eight_digits : (bytes tenths unit : ℕ) → bytes < 2 ^ 64 → Measures bytes tenths unit → tenths / 10 < 10 ^ 8
+eight_digits bytes tenths unit range measures =
+  let (few, is_tenths, below, _) = measures in
+  let cases : (unit < 4) ⊎ (unit ≡ 4) = omega few in elim cases [
+    | inl small ↦ omega (below small)
+    | inr largest ↦
+      let is_last : tenths ≡ bytes * 10 / 1024 ^ 4 = is_tenths ∙ ap (λ u. bytes * 10 / 1024 ^ u) largest in
+      omega (is_last, range)
+  ]

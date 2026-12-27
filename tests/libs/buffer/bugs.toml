@@ -1,0 +1,67 @@
+# Deliberate bugs. In each, `old` occurs exactly once in src/lib.rt and is replaced by `new`.
+
+[[bug]]
+name = "new_len"
+meaning = "a new buffer starts with one used place"
+old = "FrameList { items: vec![value; capacity], len: 0, capacity }"
+new = "FrameList { items: vec![value; capacity], len: 1, capacity }"
+
+[[bug]]
+name = "new_room"
+meaning = "the allocation is one place short"
+old = "FrameList { items: vec![value; capacity], len: 0, capacity }"
+new = "FrameList { items: vec![value; capacity - 1], len: 0, capacity }"
+
+[[bug]]
+name = "len_result"
+meaning = "len counts one place too many"
+old = "        self.len"
+new = "        self.len + 1"
+
+[[bug]]
+name = "push_index"
+meaning = "push writes past the logical end"
+old = "    out.items[out.len] = value;"
+new = "    out.items[out.len + 1] = value;"
+
+[[bug]]
+name = "push_step"
+meaning = "push advances the logical end by two"
+old = "    out.len += 1;"
+new = "    out.len += 2;"
+
+[[bug]]
+name = "new_empty"
+meaning = "the constructor allocates no places"
+old = "FrameList { items: vec![value; capacity], len: 0, capacity }"
+new = "FrameList { items: Vec::new(), len: 0, capacity }"
+
+[[bug]]
+name = "clear_one"
+meaning = "clear leaves one place used"
+old = "    out.len = 0;"
+new = "    out.len = 1;"
+
+[[bug]]
+name = "clear_same"
+meaning = "clear leaves the list unchanged"
+old = "    out.len = 0;"
+new = "    out.len = out.len;"
+
+[[bug]]
+name = "slice_all"
+meaning = "the slice includes unused places"
+old = "        &self.items[..self.len]"
+new = "        &self.items[..self.capacity]"
+
+[[bug]]
+name = "slice_whole"
+meaning = "the slice returns the whole allocation"
+old = "        &self.items[..self.len]"
+new = "        &self.items"
+
+[[bug]]
+name = "extend_two_passes"
+meaning = "the slice is written, taken back and written again"
+old = "crate::extend(self, other)"
+new = "let start = self.len;\n        let mut steps = crate::extend(self, other);\n        self.len = start;\n        let again = crate::extend(self, other);\n        steps.add(again);\n        steps"

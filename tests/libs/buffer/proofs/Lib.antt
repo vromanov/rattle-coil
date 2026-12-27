@@ -1,0 +1,61 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.buffer.crate.needs use
+  push-returns-clause-added-goal, extend-loop-value-preserved-goal, extend-returns-clause-added-goal
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.steps.contracts use Steps-read-Hidden
+from Rattle.core.specs.Lemmas.Unsafe.Elements use written_next
+from native.List use length, length-append, length-take_of_le, lengths, set, take
+from std.List use List, [], append_assoc, append-nil, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub push-returns-clause-added {𝓁} : push-returns-clause-added-goal {𝓁}
+push-returns-clause-added generics known =
+  let old = known.fields_of-out in
+  let old_items : known.args.out.old.items ≡ take old.len old.items =
+    ap (λ view. view.items) old.is in
+  let old_capacity : known.args.out.old.capacity ≡ old.capacity =
+    ap (λ view. view.capacity) old.is in
+  let count : length known.args.out.old.items ≡ old.len =
+    ap length old_items ∙ length-take_of_le old.len old.items known.invariant_of-out.fits in
+  let changed : known.borrow-deref_mut.new ≡ set old.items old.len known.args.value =
+    (sym known.deref_mut.ensures.after) ∙ known.end-value
+      ∙ ap (λ list. set list old.len known.args.value) known.deref_mut.ensures.before in
+  let new_items : known.args.out.new.items ≡ take (old.len + 1) known.borrow-deref_mut.new =
+    ap (λ view. view.items) known.end-out in
+  let new_capacity : known.args.out.new.capacity ≡ old.capacity =
+    ap (λ view. view.capacity) known.end-out in
+  (new_items
+    ∙ ap (λ list. take (old.len + 1) list) changed
+    ∙ written_next old.items old.len known.args.value
+      (omega (known.requires.room, known.invariant_of-out.room, old_capacity, count))
+    ∙ ap (λ list. list ++ [ known.args.value ]) (sym old_items),
+    new_capacity ∙ sym old_capacity)
+
+pub extend-loop-value-preserved {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → extend-loop-value-preserved-goal {𝓁}
+extend-loop-value-preserved generics known =
+  let value = known.in-Some.field-0.now in
+  let is_next : known.loop-value.value-iterator ≡ (value ∷ known.borrow-next.new) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  grind (default_tactic, known.push.ensures.added, known.loop-value.invariant,
+    is_next, append_assoc, length-append)
+
+pub extend-returns-clause-added {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → extend-returns-clause-added-goal {𝓁}
+extend-returns-clause-added generics known =
+  let was = known.loop-value.invariant in
+  let is_end : known.loop-value.value-iterator ≡ [] =
+    grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let end_items : known.args.out.new.items ≡ known.loop-value.out.items =
+    ap (λ view. view.items) known.end-out in
+  let end_capacity : known.args.out.new.capacity ≡ known.loop-value.out.capacity =
+    ap (λ view. view.capacity) known.end-out in
+  (end_items
+    ∙ sym (append-nil known.loop-value.out.items)
+    ∙ ap (λ list. known.loop-value.out.items ++ list) (sym is_end)
+    ∙ was.0,
+    end_capacity ∙ was.1)
