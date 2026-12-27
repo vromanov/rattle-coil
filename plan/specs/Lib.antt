@@ -1,6 +1,6 @@
 from Prim.Native.Nat use suc, zero, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use
-  Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
+  Bool, List, None, Option, Some, [], bit_and, cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
 from native.List use get_elem?, get_or
 from Rattle.plan.types use Kind, Library, Step, Tools
 
@@ -325,3 +325,11 @@ tried_one (Some l) libraries x below steps =
 -- Each library below the target has its contracts, and the target its trial.
 abbrev pub tried : List Library → ℕ → List (List ℕ) → List Step → Bool
 tried libraries x below steps = tried_one (get_elem? libraries x) libraries x below steps
+
+-- Every other one of the first sixteen processors if all of them are there, else those of the first eight that are, and
+-- else all.
+abbrev pub chosen : ℕ → ℕ
+chosen there = cond (eqb (bit_and there 65535) 65535) (some_of 21845) (some_of 255)
+  where
+    some_of : ℕ → ℕ
+    some_of wanted = cond (eqb (bit_and there wanted) 0) there (bit_and there wanted)

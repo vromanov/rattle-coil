@@ -1,0 +1,19 @@
+//! Which processors a program gets. A number stands for a set of them, one bit for each, as Windows counts them.
+
+/// Every other one of the first sixteen: two neighbours are one core, which runs two programs slower than two cores do.
+const APART: u64 = 0x5555;
+const SIXTEEN: u64 = 0xffff;
+const EIGHT: u64 = 0xff;
+
+/// The processors for one program, eight at most, of those that are `there`: Windows starts nothing that names another.
+/// All that are there, if none of the first eight is.
+pub fn chosen(there: u64) -> u64
+    ensures of_those { bit_and result there ≡ result }
+    ensures some { 0 < there → 0 < result }
+    ensures which { result ≡ specs.chosen there }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let wanted = if there & SIXTEEN == SIXTEEN { APART } else { EIGHT };
+    let got = there & wanted;
+    if got == 0 { there } else { got }
+}

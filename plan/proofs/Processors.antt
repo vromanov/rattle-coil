@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use bit_and, ℕ, ◌≡◌
+from native.Bits use bit_and_assoc, bit_and_comm, bit_and_self
+
+-- What two sets share lies in the first.
+pub shared_in_first : (a b : ℕ) → bit_and (bit_and a b) a ≡ bit_and a b
+shared_in_first a b = grind only (bit_and_comm (bit_and a b) a, bit_and_assoc a a b, bit_and_self a)

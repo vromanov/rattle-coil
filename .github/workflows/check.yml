@@ -110,6 +110,18 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'push') { $words += '--again' }
           coil all @words
 
+      # The other steps take a released Coil. This one takes the sources of this run, on a computer with 4 processors.
+      - name: Build coil from these sources, and let it work
+        if: ${{ !inputs.coil-version }}
+        working-directory: ${{ github.event.repository.name }}
+        env:
+          COIL_TOOLCHAIN: ${{ runner.temp }}\coil\toolchain
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          coil exe coil out/coil.exe
+          out\coil.exe exe coil out/again.exe
+          out\coil.exe trial judge
+
       - name: Keep the answers
         if: ${{ always() && steps.answers.outputs.cache-primary-key != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

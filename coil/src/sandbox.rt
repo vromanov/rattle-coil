@@ -11,7 +11,6 @@ use windows::{text, wide};
 
 /// The job's caps. `verdict` writes another program with less than 10 GB.
 const MEMORY_BYTES: u64 = 14 << 30;
-const PROCESSORS: u64 = 8;
 
 /// The container as the programs of one state run in it.
 pub struct Sandbox {
@@ -301,8 +300,17 @@ pub fn capped_job(api: &Api, memory: u64) -> Result<usize, String> {
     Ok(job)
 }
 
-/// A job that ends all in it when `coil` ends. With `memory`, all in it together have that much and the first eight
-/// processors, and with 0 it has no cap.
+/// The processors that `coil` may use, one bit for each, or 0 if Windows doesn't say.
+fn processors(api: &Api) -> u64 {
+    let mut masks: [u64; 2] = [0; 2];
+    let at = masks.as_mut_ptr() as usize;
+    // CURRENT_PROCESS
+    call(api.kernel.get("GetProcessAffinityMask"), &[usize::MAX, at, at + 8]);
+    masks[0]
+}
+
+/// A job that ends all in it when `coil` ends. With `memory`, all in it together have that much and the processors that
+/// `plan` chooses, eight at most, and with 0 it has no cap.
 fn new_job(api: &Api, memory: u64) -> Result<usize, String> {
     let job = call(api.kernel.get("CreateJobObjectW"), &[0, 0]);
     if job == 0 {
@@ -312,12 +320,12 @@ fn new_job(api: &Api, memory: u64) -> Result<usize, String> {
     let mut limits: [u64; 18] = [0; 18];
     limits[2] = 0x2000;
     if memory != 0 {
-        limits[2] = 0x10 | 0x200 | 0x2000;
-        // Where there are twice as many, every other one: two neighbours are one core, which runs two programs slower
-        // than two cores do.
-        // ALL_PROCESSOR_GROUPS
-        let all = call(api.kernel.get("GetActiveProcessorCount"), &[0xffff]) as u32 as u64;
-        limits[6] = if all >= 2 * PROCESSORS { 0x5555 } else { (1 << PROCESSORS) - 1 };
+        limits[2] = 0x200 | 0x2000;
+        limits[6] = plan::processors::chosen(processors(api));
+        // JOB_OBJECT_LIMIT_AFFINITY, which Windows takes only with a processor.
+        if limits[6] != 0 {
+            limits[2] |= 0x10;
+        }
         limits[15] = memory;
     }
     if call(api.kernel.get("SetInformationJobObject"), &[job, 9, limits.as_ptr() as usize, 144]) as u32 == 0 {

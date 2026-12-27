@@ -3,11 +3,13 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Lists
 pub mod Paths
+pub mod Processors
 pub mod Steps
 
 from Prim.Native.Nat use suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use cond, Bool, List, None, Some, [], false, inl, inr, true, length, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
 from native.List use drop, elements, get_elem?, get_or, length-replicate, replicate, set, take
+from native.Bits use bit_and_self
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -19,9 +21,11 @@ from Rattle.plan.specs use named
 from Rattle.plan.specs use
   has, all_below, in_range, all_true, unmarked, all_placed, all_open, all_in, ordered, linked, circle, same, listed,
   all_listed, fresh, made, sound, from_library, libraries_of, follows, deps, names, files_of, joined, join, empty, sources
+from Rattle.plan.crate.proofs.Processors use shared_in_first
 from Rattle.plan.crate.proofs.Lists use
   has_at, below_at, range_at, open_at, open_read, read_of, circle_from, linked_snoc, unmarked_set, marked_at, order_step,
   read_at, read_true
+from Rattle.plan.crate.needs use processors-chosen-returns-clause-of_those-goal
 from Rattle.plan.crate.needs use
   check-first_partial-loop-i-preserved-goal, check-tried-loop-i-preserved-goal, check-tried-returns-goal,
   order-in_range-loop-i-preserved-goal, order-all_below-loop-i-preserved-goal, order-first_open-loop-i-preserved-goal,
@@ -561,3 +565,8 @@ check-tried-returns known =
   let contracts : contracted libs below under known.args.steps.now ≡ true =
     grind (contracted, all, known.loop-i.invariant.3) in
   grind (tried, tried_one, found, at_target, contracts, known.has_trial.ensures.value yes lib found)
+
+pub processors-chosen-returns-clause-of_those {𝓁} : processors-chosen-returns-clause-of_those-goal {𝓁}
+processors-chosen-returns-clause-of_those known =
+  grind (shared_in_first known.args.there known.if-there-eq65535.wanted, bit_and_self known.args.there, known.got.is,
+    known.if-got-eq0.branch)

@@ -7,6 +7,7 @@
 pub mod check;
 pub mod make;
 pub mod order;
+pub mod processors;
 
 ghost { from Rattle.plan.types use Plan };
 

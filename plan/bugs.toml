@@ -126,3 +126,31 @@ meaning = "what is below a library need not have what its dependencies need"
 file = "src/check.rt"
 old = "if !among(&deps[i], &below[i]) || !deps_among(&below[i], deps, &below[i]) {"
 new = "if !among(&deps[i], &below[i]) {"
+
+[[bug]]
+name = "absent_processors"
+meaning = "a program gets the first eight processors, also those that the computer lacks"
+file = "src/processors.rt"
+old = "let got = there & wanted;"
+new = "let got = wanted;"
+
+[[bug]]
+name = "every_processor"
+meaning = "a program gets all processors that are there"
+file = "src/processors.rt"
+old = "if got == 0 { there } else { got }"
+new = "if got == 0 { there } else { there }"
+
+[[bug]]
+name = "no_processor"
+meaning = "a program gets none if none of the first eight is there"
+file = "src/processors.rt"
+old = "if got == 0 { there } else { got }"
+new = "got"
+
+[[bug]]
+name = "neighbours"
+meaning = "of sixteen processors, a program gets eight neighbours, which are four cores"
+file = "src/processors.rt"
+old = "{ APART } else { EIGHT }"
+new = "{ EIGHT } else { EIGHT }"
