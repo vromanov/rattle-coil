@@ -78,7 +78,7 @@ try:
     check("both prepares end well", all(process.returncode == 0 for process in prepares), "\n".join(said_by))
     check(
         "the second waits, and then does nothing",
-        "waiting for it" in said_by[1] and "prepared already" in said_by[1] and "proved for every" in said_by[0],
+        "waiting for another run" in said_by[1] and "prepared already" in said_by[1] and "proved for every" in said_by[0],
         "\n".join(said_by),
     )
     broken = [said for code, said, _ in trials if code != 0]

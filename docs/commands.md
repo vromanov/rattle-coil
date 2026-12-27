@@ -221,6 +221,10 @@ toolchain lies there, else `%LOCALAPPDATA%\coil`.
 | `COIL_LIMIT_GB` | what the states and the proved parts may take on the disk, in GB of 10⁹ bytes. Without it: 40. The state of the run stays, also above it |
 | `COIL_DAYS` | a state that no run used for so many days is deleted. Without it: 14 |
 | `COIL_TIMES` | set it, and each step prints its seconds |
+| `COIL_WAIT_SECONDS` | the longest that `coil` waits for a lock or a program. Without it: an hour, and 4 hours for a whole command that `all` runs |
+
+`coil` never waits in silence. It says what it waits for: at once for another run, after 10 s for a program. When the
+limit passes, it ends the program, says so and gives up. Your own program under `run` has no limit.
 
 One thing lies outside: Windows keeps the profile of `coil`'s sandbox, 4 KB, below `%LOCALAPPDATA%\Packages`.
 

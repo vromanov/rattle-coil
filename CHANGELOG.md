@@ -25,5 +25,6 @@ The first version that others can use.
   folder, with a map of the functions of `rattle.exe`.
 - Kept answers: the same question is answered at once, also after a change that can't alter the answer.
 - A proved toolchain can be copied to another computer: it is checked there file by file, and proves nothing again.
+- A run says what it waits for, also below `all`, and gives up after a limit that `COIL_WAIT_SECONDS` can change.
 - The Apache License 2.0.
 - The folder `licenses` of a release, made from the sources by `release/licenses.py`.

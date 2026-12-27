@@ -59,6 +59,8 @@ of those below, so a changed body there keeps their answer and a changed contrac
 A `build` without a verdict, for foreign code or `proved = False`, is kept when it ended as wanted. It stays a no: exit 1.
 `--again` checks anew.
 Run a long one in the background, not under `timeout`.
+A run never waits in silence: `coil: waiting for ...` on stderr names the other run, or the program and its log. After
+an hour it gives up and ends the program, which is no answer about the crate. `COIL_WAIT_SECONDS` sets another limit.
 
 ## What all code promises
 

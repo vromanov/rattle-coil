@@ -98,7 +98,7 @@ pub fn settle(api: &Api, toolchain: &str) -> Result<(), String> {
     if !is_noted(toolchain) || is_here(api, toolchain)? {
         return Ok(());
     }
-    let what = "another run takes this toolchain over at its new place: waiting for it";
+    let what = "another run that takes this toolchain over at its new place";
     let held = wait_lock(api, &format!("{toolchain}/placing"), what)?;
     let taken = if is_here(api, toolchain)? { Ok(()) } else { take(api, toolchain) };
     close(api, held);

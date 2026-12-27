@@ -152,7 +152,7 @@ fn pack_shared(opened: &Opened, work: &str) -> Result<Option<Packed>, String> {
 /// its end. It is free again when the handle is closed, or the run ends.
 pub fn toolchain_lock(api: &Api) -> Result<usize, String> {
     let file = format!("{}/lock", trial::toolchain_folder());
-    wait_lock(api, &file, "another run prepares this toolchain: waiting for it")
+    wait_lock(api, &file, "another run that prepares this toolchain")
 }
 
 /// Proves what all projects of this toolchain share, from nothing, so that no first check waits for it. A toolchain that

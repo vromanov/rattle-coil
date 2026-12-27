@@ -3,9 +3,10 @@
 //! which the toolchain is granted to read. Its two capabilities are `coil`'s own: one that what all projects share is
 //! granted to read, and one of the state, which alone may change the state's stages. Nothing here is promised.
 
-use crate::win::{Api, call, close, delete_file, failed, path_units};
+use crate::win::{Api, COMMAND_LIMIT, SAID_AFTER, STEP_LIMIT, WAITING, call, close, delete_file, failed, limit, path_units, span};
 use std::collections::BTreeSet;
 use std::fs;
+use std::time::Instant;
 use windows::{text, wide};
 
 /// The job's caps. `verdict` writes another program with less than 10 GB.
@@ -103,6 +104,67 @@ pub struct Running {
     log: usize,
     process: usize,
     thread: usize,
+    /// The program's file name and its log, to say what is waited for.
+    name: String,
+    said_in: String,
+}
+
+/// The log of a program of `coil` that runs, whose lines on what it waits for are passed on as they come.
+struct Passed {
+    log: String,
+    /// How many of its bytes were looked at.
+    seen: usize,
+}
+
+impl Passed {
+    fn pass(&mut self) {
+        let Ok(bytes) = fs::read(&self.log) else { return };
+        while let Some(length) = bytes.get(self.seen..).and_then(|rest| rest.iter().position(|&byte| byte == b'\n')) {
+            let line = String::from_utf8_lossy(&bytes[self.seen..self.seen + length]).into_owned();
+            if line.starts_with(WAITING) {
+                eprintln!("{}", line.trim_end());
+            }
+            self.seen += length + 1;
+        }
+    }
+}
+
+/// Waits until one of the programs ends, and says which. After 10 s it says what it waits for. After `longest`
+/// seconds it ends them all and gives up.
+fn awaited(api: &Api, running: &[&Running], longest: u64, mut passed: Option<&mut Passed>) -> Result<usize, String> {
+    let handles: Vec<usize> = running.iter().map(|one| one.process).collect();
+    let started = Instant::now();
+    let mut is_said = false;
+    loop {
+        // A look each second.
+        let at = call(api.kernel.get("WaitForMultipleObjects"), &[handles.len(), handles.as_ptr() as usize, 0, 1000]) as u32;
+        if let Some(passed) = passed.as_mut() {
+            passed.pass();
+        }
+        if (at as usize) < handles.len() {
+            return Ok(at as usize);
+        }
+        // WAIT_TIMEOUT
+        if at != 0x102 {
+            return Err(failed("WaitForMultipleObjects"));
+        }
+        let seconds = started.elapsed().as_secs();
+        let who = match running {
+            [one] => format!("{} to end, its output is in {}", one.name, one.said_in),
+            [first, ..] => format!("one of {} programs to end, the first's output is in {}", running.len(), first.said_in),
+            [] => String::from("no program"),
+        };
+        if seconds >= longest {
+            for one in running {
+                call(api.kernel.get("TerminateProcess"), &[one.process, 1]);
+            }
+            return Err(format!("gave up after {} of waiting for {who}. It was ended", span(longest)));
+        }
+        if !is_said && seconds >= SAID_AFTER {
+            eprintln!("{WAITING}{who}: {} so far, {} at most", span(seconds), span(longest));
+            is_said = true;
+        }
+    }
 }
 
 /// A job for a program that runs outside of a sandbox: with that much memory at most, on each processor that `coil` may
@@ -148,10 +210,11 @@ fn new_job(api: &Api, memory: u64) -> Result<usize, String> {
     Ok(job)
 }
 
-/// Waits for the program's end, and gives its exit code and the seconds that it was on a processor.
-fn end(api: &Api, running: Running) -> Result<(u32, f64), String> {
+/// Waits for the program's end, at most `longest` seconds, and gives its exit code and the seconds that it was on a
+/// processor.
+fn end(api: &Api, running: Running, longest: u64, passed: Option<&mut Passed>) -> Result<(u32, f64), String> {
     let kernel = &api.kernel;
-    call(kernel.get("WaitForSingleObject"), &[running.process, 0xffff_ffff]);
+    let waited = awaited(api, &[&running], longest, passed);
     let mut code: [u32; 1] = [0];
     // When it started and ended, then its time in the system and its own, each in tenths of a microsecond.
     let mut times: [u64; 4] = [0; 4];
@@ -162,6 +225,7 @@ fn end(api: &Api, running: Running) -> Result<(u32, f64), String> {
     } else {
         Ok((code[0], (times[2] + times[3]) as f64 / 1e7))
     };
+    let done = waited.and(done);
     close(api, running.thread);
     close(api, running.process);
     close(api, running.log);
@@ -259,11 +323,15 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
     // The program has it. Those that are started while it runs must not get it: the list above holds only what can be
     // inherited, and this handle must not be in a later one.
     call(api.kernel.get("SetHandleInformation"), &[log, 1, 0]);
-    let running = Running { job: own, log, process: process[0] as usize, thread: process[1] as usize };
+    let name = start.program.rsplit(['/', '\\']).next().unwrap_or(start.program);
+    let running = Running {
+        job: own, log, process: process[0] as usize, thread: process[1] as usize, name: String::from(name),
+        said_in: String::from(start.log),
+    };
     if call(kernel.get("AssignProcessToJobObject"), &[job, running.process]) as u32 == 0 {
         let problem = failed("AssignProcessToJobObject");
         call(kernel.get("TerminateProcess"), &[running.process, 1]);
-        let _ = end(api, running);
+        let _ = end(api, running, limit(STEP_LIMIT), None);
         return Err(problem);
     }
     call(kernel.get("ResumeThread"), &[running.thread]);
@@ -286,7 +354,7 @@ fn icacls(api: &Api, changes: &[(String, [String; 2])], log: &str) -> Result<(),
         }
     }
     for (folder, said, started) in running {
-        let problem = match end(api, started) {
+        let problem = match end(api, started, limit(STEP_LIMIT), None) {
             Ok((0, _)) => continue,
             Ok(_) => {
                 let said = fs::read_to_string(&said).unwrap_or_default();
@@ -374,29 +442,50 @@ pub fn run_beside(api: &Api, program: &str, words: &[String], folder: &str, log:
     run_with(api, &Start { program, words, folder, log, environment: None, job: 0, hidden: false })
 }
 
+/// The same for a command of `coil` itself: what it says it waits for is said at once, not only in its log.
+pub fn run_command(api: &Api, program: &str, words: &[String], folder: &str, log: &str) -> Result<u32, String> {
+    let started = begin(api, &Start { program, words, folder, log, environment: None, job: 0, hidden: false }, 0, &[])?;
+    let mut passed = Passed { log: String::from(log), seen: 0 };
+    Ok(end(api, started, limit(COMMAND_LIMIT), Some(&mut passed))?.0)
+}
+
 /// `run_with` with a limit of time: `None` if the program ran longer, and was ended. The job has to be the program's own.
 pub fn run_within(api: &Api, start: &Start, millis: u32) -> Result<Option<u32>, String> {
     let started = begin(api, start, 0, &[])?;
-    // 0x102 is WAIT_TIMEOUT.
-    let is_late = call(api.kernel.get("WaitForSingleObject"), &[started.process, millis as usize]) as u32 == 0x102;
+    // The user's own program: without a limit it runs for as long as it likes, and `coil` only says that it waits.
+    let mut waited = 0;
+    let is_late = loop {
+        let step = 1000.min(millis - waited);
+        // 0x102 is WAIT_TIMEOUT.
+        if call(api.kernel.get("WaitForSingleObject"), &[started.process, step as usize]) as u32 != 0x102 {
+            break false;
+        }
+        waited += step;
+        if waited >= millis {
+            break true;
+        }
+        if u64::from(waited) == SAID_AFTER * 1000 {
+            eprintln!("{WAITING}{} to end: its output is printed then", started.name);
+        }
+    };
     if is_late {
         call(api.kernel.get("TerminateJobObject"), &[start.job, 1]);
     }
-    let code = end(api, started)?.0;
+    let code = end(api, started, limit(STEP_LIMIT), None)?.0;
     Ok(if is_late { None } else { Some(code) })
 }
 
 /// `run_beside` with all that a start can say.
 pub fn run_with(api: &Api, start: &Start) -> Result<u32, String> {
     let started = begin(api, start, 0, &[])?;
-    Ok(end(api, started)?.0)
+    Ok(end(api, started, limit(STEP_LIMIT), None)?.0)
 }
 
 /// The same for a program that writes into its console: it gets one of its own, which isn't shown.
 pub fn run_apart(api: &Api, program: &str, words: &[String], folder: &str, log: &str) -> Result<u32, String> {
     let start = Start { program, words, folder, log, environment: None, job: 0, hidden: true };
     let started = begin(api, &start, 0, &[])?;
-    Ok(end(api, started)?.0)
+    Ok(end(api, started, limit(STEP_LIMIT), None)?.0)
 }
 
 /// Lets each container of `coil` read the folder and all that is made in it from now on, and nothing more.
@@ -529,15 +618,12 @@ impl Sandbox {
     }
 
     pub fn finish(&self, running: Running) -> Result<(u32, f64), String> {
-        end(&self.api, running)
+        end(&self.api, running, limit(STEP_LIMIT), None)
     }
 
     /// Waits until one of the programs ends, and says which. At most 64.
     pub fn wait_any(&self, running: &[&Running]) -> Result<usize, String> {
-        let handles: Vec<usize> = running.iter().map(|one| one.process).collect();
-        let at = call(self.api.kernel.get("WaitForMultipleObjects"), &[handles.len(), handles.as_ptr() as usize, 0, 0xffff_ffff]);
-        let at = at as u32 as usize;
-        if at < handles.len() { Ok(at) } else { Err(failed("WaitForMultipleObjects")) }
+        awaited(&self.api, running, limit(STEP_LIMIT), None)
     }
 
     /// How many copies of a library are checked at once: as many as there are times `each` bytes in the free memory, at

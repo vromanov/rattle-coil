@@ -136,7 +136,7 @@ impl Run {
     fn lock_shared(&mut self) -> Result<(), String> {
         if self.shared_lock.is_none() {
             let file = format!("{}/lock", self.store.shared);
-            let what = "another run proves what all projects share: waiting for it";
+            let what = "another run that proves what all projects share";
             self.shared_lock = Some(wait_lock(&self.store.api, &file, what)?);
         }
         Ok(())
@@ -709,7 +709,7 @@ pub fn shared_folders(toolchain: &str) -> String {
 fn shared_folder(run: &Run, shared: &str) -> Result<(), String> {
     let beside = parent(shared);
     std::fs::create_dir_all(beside).map_err(|error| format!("{beside} can't be made: {error}"))?;
-    let what = "another run makes the folder of what all projects share: waiting for it";
+    let what = "another run that makes the folder of what all projects share";
     let making = wait_lock(&run.store.api, &format!("{shared}.lock"), what)?;
     let made = run.store.folder(shared);
     close(&run.store.api, making);
@@ -774,7 +774,7 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
     };
     // Only the folder comes before its lock: all that is in a state is made and read by the run that holds it.
     std::fs::create_dir_all(&state).map_err(|error| format!("{state} can't be made: {error}"))?;
-    let what = "another run is at work with this project: waiting for it";
+    let what = "another run that is at work with this project";
     let held = wait_lock(&api, &format!("{state}/lock"), what)?;
     std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
     store::write(&format!("{state}/project"), project_folder.as_bytes())?;

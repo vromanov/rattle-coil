@@ -5,7 +5,7 @@
 use crate::answers::{self, Answer, Question, Reading};
 use crate::sandbox;
 use crate::store;
-use crate::win::{Api, RUN_AGAIN, program_path};
+use crate::win::{Api, RUN_AGAIN, WAITING, program_path};
 use crate::notes;
 use std::path::Path;
 
@@ -145,8 +145,11 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
             let log = format!("{logs}/{action}-{name}");
             let run = || -> Result<(u32, String), String> {
                 store::write(&log, b"")?;
-                let code = sandbox::run_beside(&api, &program, &told, folder, &log)?;
-                Ok((code, String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n")))
+                let code = sandbox::run_command(&api, &program, &told, folder, &log)?;
+                let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
+                // What it waited for was said as it came, and says nothing of the library.
+                let of_the_library = said.lines().filter(|line| !line.starts_with(WAITING));
+                Ok((code, of_the_library.map(|line| format!("{line}\n")).collect()))
             };
             let (code, said) = match kept {
                 // Only a build that gets no verdict is kept and is no yes.

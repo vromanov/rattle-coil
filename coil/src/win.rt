@@ -188,10 +188,34 @@ pub fn lock(api: &Api, file: &str) -> Result<usize, String> {
     }
 }
 
-/// Takes the lock as `lock` does, and waits for as long as another run holds it. `what` is said once if it has to.
+/// How a line begins that says what `coil` waits for. `all` passes such a line of its programs on at once.
+pub const WAITING: &str = "coil: waiting for ";
+
+/// After how many seconds a wait for a program says what it is for.
+pub const SAID_AFTER: u64 = 10;
+
+/// The longest that `coil` waits, in seconds: for a lock and for the program of one step, and for a whole command that
+/// it runs, which has many steps.
+pub const STEP_LIMIT: u64 = 60 * 60;
+pub const COMMAND_LIMIT: u64 = 4 * 60 * 60;
+
+/// That limit, or the seconds that `COIL_WAIT_SECONDS` names in its place.
+pub fn limit(seconds: u64) -> u64 {
+    std::env::var("COIL_WAIT_SECONDS").ok().and_then(|word| word.parse().ok()).unwrap_or(seconds)
+}
+
+/// How long that is, in the words of a message.
+pub fn span(seconds: u64) -> String {
+    if seconds < 120 { format!("{seconds} s") } else { format!("{} min", seconds / 60) }
+}
+
+/// Takes the lock as `lock` does, and waits while another run holds it. If it has to, it says once that it waits for
+/// `what`, and it gives up after `STEP_LIMIT`.
 pub fn wait_lock(api: &Api, file: &str, what: &str) -> Result<usize, String> {
     let units = path_units(file);
     let mut said = false;
+    let started = std::time::Instant::now();
+    let longest = limit(STEP_LIMIT);
     loop {
         let handle = call(api.kernel.get("CreateFileW"), &[units.as_ptr() as usize, 0x4000_0000, 0, 0, 4, 0x80, 0]);
         if handle != usize::MAX {
@@ -202,8 +226,12 @@ pub fn wait_lock(api: &Api, file: &str, what: &str) -> Result<usize, String> {
             return Err(failed(&format!("opening {file}")));
         }
         if !said {
-            eprintln!("coil: {what}");
+            eprintln!("{WAITING}{what}");
             said = true;
+        }
+        if started.elapsed().as_secs() >= longest {
+            let gone = span(longest);
+            return Err(format!("gave up after {gone} of waiting for {what}: {file} is still held. End the run that holds it"));
         }
         call(api.kernel.get("Sleep"), &[500]);
     }

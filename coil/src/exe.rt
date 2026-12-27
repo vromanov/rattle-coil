@@ -562,7 +562,7 @@ pub fn compiled(target: &str, file: &str, words: &[String]) -> Result<bool, Stri
 
     let state = format!("{}/exe/{}", trial::home(), &hex_digest(&api, project_folder.as_bytes())?[..16]);
     std::fs::create_dir_all(&state).map_err(|error| format!("{state} can't be made: {error}"))?;
-    let held = wait_lock(&api, &format!("{state}/lock"), "another run builds a program of this project: waiting for it")?;
+    let held = wait_lock(&api, &format!("{state}/lock"), "another run that builds a program of this project")?;
     let made = stand_in(&api, &state, system, &mut crates).and_then(|()| {
         compile(&state, &toolchain_folder, &toolchain.rattle, project, &crates, &output, &asked)
     }).and_then(|built| {

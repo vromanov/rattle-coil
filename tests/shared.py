@@ -50,7 +50,7 @@ time.sleep(1)
 second = start("two", "together")
 said = [run.communicate()[0] for run in (first, second)]
 check("two runs at once both pass", first.returncode == 0 and second.returncode == 0, said[0][-300:] + said[1][-300:])
-check("one of them waits, and says so", sum("waiting for it" in output for output in said) == 1, said[1][-600:])
+check("one of them waits, and says so", sum("waiting for another run" in output for output in said) == 1, said[1][-600:])
 check("the first proves what they share", len(steps_run(said[0])) > 5, str(steps_run(said[0])))
 check("and the other takes all of it", not steps_run(said[1]), str(steps_run(said[1])))
 everything = steps_run(said[0])

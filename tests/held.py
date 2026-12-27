@@ -100,7 +100,7 @@ check("and the run says so", "a file is held by another program" in said, said[-
 
 # A new state: `coil` reads the files itself first.
 code, said, took = held_for("trial", 5, "new", checked)
-told = "another program holds" in said
+told = "waiting for another program that holds" in said
 check("`coil` waits for a file that it reads itself, and says so", code == 0 and "passes its trial" in said and told, f"{code} {took:.0f} s {said[-900:]}")
 
 # Held for longer than it waits: no answer, and nothing about the library.

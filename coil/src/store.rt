@@ -7,7 +7,7 @@
 
 use crate::sandbox;
 use crate::sha::hex_digest;
-use crate::win::{BUSY, BUSY_TRIES, wait_busy, 
+use crate::win::{BUSY, BUSY_TRIES, WAITING, wait_busy, 
     Api, IS_FOLDER, IS_LINK, IS_READ_ONLY, case_sensitive, clear_attributes, copy_file, delete_file, delete_folder,
     full_path, hard_link, list, stat, taken,
 };
@@ -24,7 +24,7 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
             Err(error) if tries < BUSY_TRIES && error.to_string().contains(BUSY) => {
                 tries += 1;
                 if tries == 1 {
-                    eprintln!("coil: another program holds {path}: waiting for it");
+                    eprintln!("{WAITING}another program that holds {path}");
                 }
                 wait_busy(&Api::open()?, tries);
             }

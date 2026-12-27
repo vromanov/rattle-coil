@@ -4,9 +4,11 @@
 //! it, and with `COIL_TIMES` set it is also said on the error stream.
 
 use crate::win::{Api, call};
+use std::io::Write;
 use std::time::Instant;
 
-/// How much of the file is kept, in bytes.
+/// How much of what runs before this one said stays in the file, in bytes. A run's own lines all stay: the first ones,
+/// which a long wait is after, were lost while each line cut the file.
 const KEPT: usize = 100_000;
 
 pub struct Clock {
@@ -21,20 +23,25 @@ impl Clock {
         let mut now: [u16; 8] = [0; 8];
         call(api.kernel.get("GetLocalTime"), &[now.as_mut_ptr() as usize]);
         let [year, month, _, day, hour, minute, second, _] = now;
+        clock.trim();
         clock.keep(&format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} {what}"));
         clock
     }
 
-    fn keep(&self, line: &str) {
-        let mut lines = std::fs::read_to_string(&self.file).unwrap_or_default();
+    /// Cuts a long file to the newest half of what it may keep.
+    fn trim(&self) {
+        let lines = std::fs::read_to_string(&self.file).unwrap_or_default();
         if lines.len() > KEPT {
             let from = lines.char_indices().map(|(at, _)| at).find(|at| *at >= lines.len() - KEPT / 2).unwrap_or(0);
-            lines = String::from(&lines[from..]);
+            // A time that can't be written fails no run.
+            let _ = std::fs::write(&self.file, &lines[from..]);
         }
-        lines.push_str(line);
-        lines.push('\n');
-        // A time that can't be written fails no run.
-        let _ = std::fs::write(&self.file, lines);
+    }
+
+    fn keep(&self, line: &str) {
+        if let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(&self.file) {
+            let _ = file.write_all(format!("{line}\n").as_bytes());
+        }
     }
 
     pub fn say(&self, line: &str) {
