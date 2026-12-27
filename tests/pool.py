@@ -1,10 +1,10 @@
 """`all` judges builds in its pool, so what could make `build` say no must make `all` say no.
 
-    py -I tests/pool.py COIL PROJECT SCRATCH TOOLCHAIN
+    py -I tests/pool.py COIL PROJECT SCRATCH TOOLCHAIN [--without-shared]
 
 PROJECT has `steps`, `buffer` and `words`. SCRATCH doesn't exist yet. TOOLCHAIN is a proved one that the test may
 damage: it changes a shared proof of the standard library and puts it back. That proof runs once more, which takes
-minutes. Each expected verdict is that of `build` alone, in a home of its own.
+minutes, and `--without-shared` leaves that case out. Each expected verdict is that of `build` alone, in a home of its own.
 """
 
 import os
@@ -14,7 +14,8 @@ import subprocess
 import sys
 import time
 
-coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:5])
+without_shared = sys.argv[5:] == ["--without-shared"]
 base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
 crates = scratch / "project"
 failed = []
@@ -57,12 +58,12 @@ def one(pattern: str, root: pathlib.Path) -> pathlib.Path:
 
 
 def damage(file: pathlib.Path) -> tuple[bytes, bytes]:
-    """Changes one byte in the middle, in place: every second name of the file has the change."""
+    """Changes one byte in the middle, or adds one to an empty file, in place: every second name has the change."""
     healthy = file.read_bytes()
     at = len(healthy) // 2
     with file.open("r+b") as opened:
         opened.seek(at)
-        opened.write(bytes([healthy[at] ^ 1]))
+        opened.write(bytes([healthy[at] ^ 1]) if healthy else b"x")
     return healthy, file.read_bytes()
 
 
@@ -96,30 +97,32 @@ check("and the pool judged the builds", times("home").count(JUDGED) == len(LIBRA
 holds = alone("words")
 check("`build` alone proves words", holds)
 
-# A kept theorem of a library with one byte changed, its record unchanged.
-theorem = one("store/crates/words/words*.theorem", state("home"))
-_, changed = damage(theorem)
-before = times("home").count("words.theorem: proved beside") + times("home").count("words.tests: proved beside")
-code, said = run("home", "all", str(crates), "--again")
-after = times("home").count("words.theorem: proved beside") + times("home").count("words.tests: proved beside")
-check("a damaged theorem is proved anew or refused", code != 0 or (after > before and theorem.read_bytes() != changed),
-      f"{code}, proved {after - before} more times {said[-900:]}")
-agrees("damaged theorem", said, "words", holds)
+# A kept theorem of a library with one byte changed, its record unchanged: that of the library, and that of its tests.
+for proof, step in (("words.theorem", "words.theorem"), ("words.tests.theorem", "words.tests")):
+    theorem = state("home") / "store/crates/words" / proof
+    _, changed = damage(theorem)
+    before = times("home").count(f"{step}: proved beside")
+    code, said = run("home", "all", str(crates), "--again")
+    after = times("home").count(f"{step}: proved beside")
+    check(f"a damaged {proof} is proved anew or refused", code != 0 or (after > before and theorem.read_bytes() != changed),
+          f"{code}, proved {after - before} more times {said[-900:]}")
+    agrees(f"damaged {proof}", said, "words", holds)
 
 # The same for a shared proof of the standard library.
-shared = one("proved/*/store/external/*/library/std/std.theorem", toolchain)
-original, changed = damage(shared)
-try:
-    started = time.monotonic()
-    code, said = run("home", "all", str(crates), "--again")
-    check(f"a damaged shared proof is proved anew or refused ({time.monotonic() - started:.0f} s)",
-          code != 0 or shared.read_bytes() != changed, f"{code} {said[-900:]}")
-    agrees("damaged shared proof", said, "words", holds)
-    check("the shared proof is as it was", shared.read_bytes() == original, "its new proof differs")
-finally:
-    with shared.open("r+b") as opened:
-        opened.write(original)
-        opened.truncate()
+if not without_shared:
+    shared = one("proved/*/store/external/*/library/std/std.theorem", toolchain)
+    original, changed = damage(shared)
+    try:
+        started = time.monotonic()
+        code, said = run("home", "all", str(crates), "--again")
+        check(f"a damaged shared proof is proved anew or refused ({time.monotonic() - started:.0f} s)",
+              code != 0 or shared.read_bytes() != changed, f"{code} {said[-900:]}")
+        agrees("damaged shared proof", said, "words", holds)
+        check("the shared proof is as it was", shared.read_bytes() == original, "its new proof differs")
+    finally:
+        with shared.open("r+b") as opened:
+            opened.write(original)
+            opened.truncate()
 
 # What a trial doesn't check: a test of the library that is false.
 write(healthy + "\n#[cfg(test)]\nmod wrong {\n    #[test]\n    fn is_false() {\n        assert!(1 == 2);\n    }\n}\n")
