@@ -83,6 +83,19 @@ pub fn note(api: &Api, toolchain: &str) -> Result<(), String> {
     store::write(&format!("{toolchain}/{PLACED}"), placed_at(api, toolchain)?.as_bytes())
 }
 
+/// Notes anew one file that was written into a toolchain with a list, and no other: what else was changed stays refused.
+pub fn noted_anew(api: &Api, toolchain: &str, name: &str) -> Result<(), String> {
+    if !is_noted(toolchain) {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&store::read(&format!("{toolchain}/{CONTENTS}"))?).into_owned();
+    let mut noted: BTreeMap<String, String> = text.lines().filter_map(|line| line.split_once(' '))
+        .map(|(digest, name)| (String::from(name), String::from(digest))).collect();
+    noted.insert(String::from(name), digest(api, &format!("{toolchain}/{name}"))?);
+    let lines: String = noted.iter().map(|(name, digest)| format!("{digest} {name}\n")).collect();
+    store::write(&format!("{toolchain}/{CONTENTS}"), lines.as_bytes())
+}
+
 pub fn is_noted(toolchain: &str) -> bool {
     Path::new(&format!("{toolchain}/{CONTENTS}")).is_file()
 }

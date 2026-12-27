@@ -216,6 +216,8 @@ pub fn authors(port: &str, folder: &str) -> Result<bool, String> {
     }
     let pack = format!("{folder}/authors.pack");
     pack_authors(&port, &pack)?;
+    // Else a copy of the toolchain is refused: its list names the pack that was there.
+    crate::place::noted_anew(&Api::open()?, folder, "authors.pack")?;
     println!("written: {pack}");
     Ok(true)
 }

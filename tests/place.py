@@ -85,6 +85,13 @@ check("a prepare of a prepared toolchain notes its files", code == 0 and "prepar
 listed = (noted / "contents").read_text().splitlines() if (noted / "contents").is_file() else []
 check("the list has the proofs too", any(f" proved/{key}/store/" in line for line in listed), f"{len(listed)} lines")
 
+# `authors` writes the pack into a prepared toolchain, whose copies are still taken over.
+(scratch / "port/rattle/docs").mkdir(parents=True)
+(scratch / "port/rattle/docs/GUIDE.md").write_text("# A guide\n")
+(noted / "authors.pack").unlink(missing_ok=True)
+code, said = run(noted, "authors", str(scratch / "port"), str(noted))
+check("the authors' pack is written anew into it", code == 0, said[-600:])
+
 # As a release is unpacked: each file is new, and none has the rights that the prover needs.
 unpacked = scratch / "unpacked"
 # It has the files that the zip holds, and only the folders that those lie in.
