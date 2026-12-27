@@ -239,8 +239,13 @@ fn same_steps(steps: &[Step], planned: &[Step]) -> Vec<Option<usize>> {
     }).collect()
 }
 
+/// The name of a step, and of its log, which no other step of the pool may have while it runs: of the folder that the
+/// step writes into, as two rules can name their libraries alike.
 fn named(step: &Step, names: &[String]) -> String {
     let library = step.library.and_then(|number| names.get(number)).map_or("logic", |name| name.as_str());
+    let first = step.outputs.first().map(|output| trial::text(output)).unwrap_or_default();
+    let folder = first.rsplit_once('/').map(|(folder, _)| folder.rsplit_once('/').map_or(folder, |(_, last)| last));
+    let library = if step.library.is_some() { folder.unwrap_or(library) } else { library };
     format!("{library}.{}", crate::kind_name(&step.kind))
 }
 
