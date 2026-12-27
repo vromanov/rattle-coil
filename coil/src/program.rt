@@ -83,43 +83,83 @@ fn built_and_run(api: &Api, folder: &str, target: &str, words: &[String]) -> Res
     Ok(code == 0)
 }
 
-/// The bytes of the start of a program of the port that hold the size of its main thread's stack, which it takes with
-/// `VirtualAlloc` whatever the header of the file says. Each instruction stands there once, as the port builds it, and the
-/// second field is it with a stack of 2 MiB: 1 MiB for the arguments at the top, as the port has it, and 1 MiB of stack.
-const STACK_INSTRUCTIONS: [(&[u8], &[u8]); 3] = [
-    // mov edx, STACK_BYTES; mov r8d, 0x3000; mov r9d, 4: the size of the `VirtualAlloc`, 64 MiB.
-    (&[0xBA, 0, 0, 0, 4, 0x41, 0xB8, 0, 0x30, 0, 0, 0x41, 0xB9, 4, 0, 0, 0],
-        &[0xBA, 0, 0, 0x20, 0, 0x41, 0xB8, 0, 0x30, 0, 0, 0x41, 0xB9, 4, 0, 0, 0]),
-    // lea r13, [rax + STACK_BYTES - 1 MiB]: where the arguments begin.
-    (&[0x4C, 0x8D, 0xA8, 0, 0, 0xF0, 3], &[0x4C, 0x8D, 0xA8, 0, 0, 0x10, 0]),
-    // lea rax, [r12 + STACK_BYTES - 17408]: where the arguments end.
-    (&[0x49, 0x8D, 0x84, 0x24, 0, 0xBC, 0xFF, 3], &[0x49, 0x8D, 0x84, 0x24, 0, 0xBC, 0x1F, 0]),
-];
+/// The size of the main thread's stack that `coil exe` writes into the header of a program, and that its start takes:
+/// 1 MiB of it holds the arguments, and the rest is the stack.
+const BUILT_STACK_BYTES: u64 = 64 << 20;
+/// What `extremes` writes there in its own copy: 1 MiB for the arguments and 1 MiB of stack.
+const TRIED_STACK_BYTES: u64 = 2 << 20;
+/// Where `SizeOfStackReserve` lies, counted from the signature of a PE32+ header.
+const STACK_RESERVE_IN_HEADER: usize = 0x60;
+/// The stack of the built program, in MiB.
+const BUILT_STACK_MIB: u64 = (BUILT_STACK_BYTES >> 20) - 1;
 
-/// The stack of the built program, in MiB, that `STACK_INSTRUCTIONS` say: 64 MiB less the top one.
-const BUILT_STACK_MIB: u32 = 63;
+/// Where the header of a program says how large its stack is, and what it says.
+fn stack_reserve(program: &[u8]) -> Option<(usize, u64)> {
+    let header = u32::from_le_bytes(program.get(0x3c..0x40)?.try_into().ok()?) as usize;
+    if program.get(header..header + 4)? != b"PE\0\0" {
+        return None;
+    }
+    let at = header + STACK_RESERVE_IN_HEADER;
+    Some((at, u64::from_le_bytes(program.get(at..at + 8)?.try_into().ok()?)))
+}
 
-/// Gives the program at this path, which is this run's own copy, a stack of 1 MiB. If one of the instructions is missing or
-/// stands there twice, the port's start isn't the one that is known: then nothing is changed, and it is an error.
+/// Gives the program at this path, which is this run's own copy, a stack of 1 MiB. A program whose header doesn't say
+/// the size that a start takes is left as it is, and that is an error.
 fn limit_stack(path: &str) -> Result<(), String> {
     let mut program = store::read(path)?;
-    let mut places = Vec::new();
-    for (built, _) in STACK_INSTRUCTIONS {
-        let found: Vec<usize> = program.windows(built.len()).enumerate().filter(|(_, bytes)| *bytes == built)
-            .map(|(at, _)| at).collect();
-        let &[at] = found.as_slice() else {
-            return Err(format!(
-                "the stack of this program can't be limited to 1 MB: an instruction of the port's start stands in it {} \
-                times, not once. Nothing was tried",
-                found.len()
-            ));
-        };
-        places.push(at);
-    }
-    for (at, (_, limited)) in places.into_iter().zip(STACK_INSTRUCTIONS) {
-        program[at..at + limited.len()].copy_from_slice(limited);
+    match stack_reserve(&program) {
+        Some((at, BUILT_STACK_BYTES)) => program[at..at + 8].copy_from_slice(&TRIED_STACK_BYTES.to_le_bytes()),
+        _ => return Err(String::from(
+            "the stack of this program can't be limited to 1 MB: the programs of this toolchain don't take their stack \
+            from their header. Nothing was tried. A newer toolchain has a start that does",
+        )),
     }
     store::write(path, &program)
+}
+
+/// A program that goes as many levels deep as its argument says, each with a frame of 256 bytes.
+const DEEP_RULE: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_binary\")\n\n\
+    rattle_binary(\n    name = \"deep\",\n    proved = False,\n    o3 = True,\n    deps = [\"@rattle//library/std\"],\n)\n";
+const DEEP_MAIN: &str = "#![dialect(Rust)]\n#![targets(\"x86_64-linux\")]\n\nuse std::hint::black_box;\n\n\
+    fn down(levels: u64) -> u64 {\n    let frame = black_box([levels; 32]);\n\
+    \x20   if levels == 0 { 0 } else { down(levels - 1).wrapping_add(frame[31]) }\n}\n\n\
+    fn main() -> u8 {\n    let levels: u64 = std::env::args().nth(1).and_then(|word| word.parse().ok()).unwrap_or(0);\n\
+    \x20   black_box(down(black_box(levels)));\n    0\n}\n";
+
+/// Whether the programs of this toolchain take the size of their stack from their header, as `extremes` needs: 100,000
+/// levels end well with the stack as built and not with 1 MB, on which 100 levels do. A toolchain whose programs say
+/// another size in their header is older than that, and only hears that `extremes` can't run with it.
+pub fn check_stack(api: &Api) -> Result<(), String> {
+    let folder = format!("{}/run/{}", trial::home(), std::process::id());
+    store::write(&format!("{folder}/deep/BUILD.bazel"), DEEP_RULE.as_bytes())?;
+    store::write(&format!("{folder}/deep/src/main.rt"), DEEP_MAIN.as_bytes())?;
+    let tried = stack_of(api, &folder);
+    let _ = store::remove(api, &folder);
+    tried
+}
+
+fn stack_of(api: &Api, folder: &str) -> Result<(), String> {
+    let Some(program) = built(folder, &format!("{folder}/deep"))? else {
+        return Err(String::from("the program that tries the stack of this toolchain's programs doesn't compile"));
+    };
+    if stack_reserve(&store::read(&program)?).map(|(_, bytes)| bytes) != Some(BUILT_STACK_BYTES) {
+        println!("note: `coil extremes` can't run with this toolchain: its programs don't take their stack from their header");
+        return Ok(());
+    }
+    let (deep, shallow) = ([String::from("100000")], [String::from("100")]);
+    let as_built = ran(api, folder, &program, &deep, CASE_MILLIS)?.0;
+    limit_stack(&program)?;
+    let limited = ran(api, folder, &program, &deep, CASE_MILLIS)?.0;
+    let small = ran(api, folder, &program, &shallow, CASE_MILLIS)?.0;
+    if as_built == Some(0) && limited != Some(0) && small == Some(0) {
+        return Ok(());
+    }
+    let ended = |code: Option<u32>| code.map_or_else(|| String::from("no end in time"), status_of);
+    Err(format!(
+        "the programs of this toolchain don't take their stack from their header as `extremes` needs: 100,000 levels \
+        ended with {} as built and {} with 1 MB, and 100 levels with {} with 1 MB. The toolchain isn't taken into use",
+        ended(as_built), ended(limited), ended(small)
+    ))
 }
 
 /// How the time or the memory of a case may grow.

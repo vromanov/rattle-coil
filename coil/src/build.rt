@@ -250,6 +250,8 @@ pub fn prepare(full: bool) -> Result<bool, String> {
         let packed = packed?;
         store::seal(&api, &toolchain)?;
         place::note(&api, &toolchain)?;
+        // Before the marker: a toolchain that fails this is tried again, and isn't taken into use.
+        crate::program::check_stack(&api)?;
         store::write(&marker, b"")?;
         println!("proved for every project of this toolchain: {shared}");
         match packed {

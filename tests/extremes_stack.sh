@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests that `extremes` runs a program with 1 MB of stack, while the file that `coil exe` makes keeps the port's stack.
-# Run it after a change of coil/src/program.rt or of the port: sh tests/extremes_stack.sh COIL FOLDER. COIL is the coil.exe
+# `coil prepare` tries the first two cases itself for each new toolchain. Run this after a change of
+# coil/src/program.rt or of the port: sh tests/extremes_stack.sh COIL FOLDER. COIL is the coil.exe
 # to test, FOLDER is made for the test and removed. It needs a toolchain that `coil prepare` has proved.
 # Without the limit of the stack, the first case passes: 100,000 levels fit in the 63 MB that a program has as built.
 set -u

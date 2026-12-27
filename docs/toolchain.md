@@ -51,7 +51,8 @@ and `lay` prints it. A folder can be named as a last word instead: it must not e
 | the call table | the port's model of x86. Each file's hash is checked |
 | `kit/windows` | `rattle/library/windows/src` |
 
-Then run `coil prepare FOLDER`. It proves the standard library, in about 9 minutes and 14 GB of memory, and takes the
+Then run `coil prepare FOLDER`. It proves the standard library, in about 9 minutes and 14 GB of memory, tries that
+`extremes` can give its programs 1 MB of stack, and takes the
 toolchain into use: see [commands.md](commands.md#the-toolchain). A folder that you named yourself is taken by
 `COIL_TOOLCHAIN` only.
 
