@@ -4,7 +4,8 @@ without it, and otherwise the report says why it stays.
     py -I tests/prune.py COIL SCRATCH TOOLCHAIN
 
 COIL is a `coil.exe` of this repository. SCRATCH is an empty folder: a crate is made under it for each of the three
-answers. `spare` has a rule set with one lemma that nothing needs, so it goes. `tests/together` has a goal that needs a
+answers. `spare` has a rule set with one lemma that nothing needs, so it goes, and another rule set above it, which
+stays as it is. `tests/together` has a goal that needs a
 lemma which no finished proof names, so that one stays. With a spare lemma beside it, one goes and one stays.
 """
 
@@ -47,6 +48,9 @@ from Rattle.core.specs.Lemmas.Auto use auto
 
 pub same : (n : ℕ) → n ≡ n
 same n = refl
+
+-- Not the ruleset default_tactic (that is the next one).
+pub ruleset other = (auto, same)
 
 pub ruleset default_tactic = (auto, same)
 """,
@@ -99,6 +103,7 @@ check("a lemma that nothing needs can go",
 check("one trial says so", "lemmas: 1 trial of the rule set" in said)
 check("the trial that passed is without it", "without those lemmas passes its trial" in said)
 check("the written rule set has lost it", "pub ruleset default_tactic = (auto)\n" in written)
+check("the other rule set keeps it", "pub ruleset other = (auto, same)\n" in written)
 check("a lemma that can go is a finding", code == 1)
 
 code, said, written = pruned(joined("keep"))

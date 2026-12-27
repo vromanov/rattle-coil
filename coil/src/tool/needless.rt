@@ -214,14 +214,20 @@ fn without(of: &Crate, gone: &[bool]) -> Vec<String> {
     texts
 }
 
+/// Where the entries of the default rule set stand in a text, between its parentheses. A file can have other rule sets,
+/// and a comment can speak of this one.
+fn entries_span(text: &str) -> Option<(usize, usize)> {
+    let set = text.match_indices("ruleset default_tactic ").map(|(at, _)| at)
+        .find(|&at| !text[..at].rsplit('\n').next().unwrap_or("").contains("--"))?;
+    let start = set + text[set..].find('(')? + 1;
+    let end = start + text[start..].find(')')?;
+    Some((start, end))
+}
+
 /// The entries of the rule set that the crate has, beside `auto`.
 pub fn entries_of(items: &[Item]) -> Vec<String> {
-    let found = items.iter().find(|item| item.name == "ruleset" || item.text.contains("ruleset default_tactic"));
-    let Some(item) = items.iter().find(|item| item.text.contains("ruleset default_tactic =")).or(found) else {
-        return Vec::new();
-    };
-    let inside = item.text.split_once('(').and_then(|(_, rest)| rest.rsplit_once(')')).map_or("", |(inside, _)| inside);
-    inside.split(',').map(|entry| entry.trim()).filter(|entry| !entry.is_empty() && *entry != "auto")
+    let inside = items.iter().find_map(|item| entries_span(&item.text).map(|(start, end)| &item.text[start..end]));
+    inside.unwrap_or("").split(',').map(|entry| entry.trim()).filter(|entry| !entry.is_empty() && *entry != "auto")
         .map(String::from).collect()
 }
 
@@ -576,13 +582,7 @@ fn real_name(of: &Crate, entry: &str) -> String {
 
 /// The text with these entries left out of its rule set. A text without the rule set stays as it is.
 fn without_entries(text: &str, entries: &[String], gone: &[usize]) -> String {
-    let Some(set) = text.find("ruleset default_tactic ") else {
-        return String::from(text);
-    };
-    let Some(start) = text[set..].find('(').map(|at| set + at + 1) else {
-        return String::from(text);
-    };
-    let Some(end) = text[start..].find(')').map(|at| start + at) else {
+    let Some((start, end)) = entries_span(text) else {
         return String::from(text);
     };
     let kept: Vec<&str> = text[start..end].lines().flat_map(|line| code_of(line).split(',')).map(|one| one.trim())
@@ -794,8 +794,8 @@ fn finish(of: &Crate, edges: &[(usize, usize)], plain: &Heard, group: &str, note
         if item.sort == Sort::Lemma && !needed[at] {
             unused += 1;
             // A crate of another repository can take a public lemma of this file, and nothing here shows it.
-            let kind = if item.is_public && of.sources[item.file].path == "specs/Lemmas.antt" { "P" } else { "U" };
-            text.push_str(&format!("{kind} {}\t{}\n", item.name, sized(item)));
+            let is_shared = item.is_public && of.sources[item.file].path == "specs/Lemmas.antt";
+            text.push_str(&if is_shared { format!("P {}\t{}\n", item.name, sized(item)) } else { format!("U {}\n", sized(item)) });
         }
     }
     // A rule set says nothing about a crate that doesn't pass as it is.
@@ -904,21 +904,17 @@ pub fn judge(folder: &str, output_file: &str, words: &[&str], answer: &mut Answe
     let mut beside = None;
     let mut is_clean = false;
     let mut unused = 0;
-    let mut said_unused = false;
     let mut unseen = Vec::new();
     for line in report.lines().skip(1) {
         if let Some(shown) = line.strip_prefix("T ") {
             answer.say(shown);
-        } else if let Some((name, shown)) = line.strip_prefix("U ").and_then(|rest| rest.split_once('\t')) {
-            let beside = beside.get_or_insert_with(|| crates_beside(folder));
-            if used_beside(folder, name, beside).is_empty() {
-                if !said_unused {
-                    answer.say("lemmas that nothing uses, here or in a crate beside this one");
-                    said_unused = true;
-                }
-                unused += 1;
-                answer.say(&format!("  {shown}"));
+        } else if let Some(shown) = line.strip_prefix("U ") {
+            // No crate can import the proofs of another, so no crate beside needs a look.
+            if unused == 0 {
+                answer.say("lemmas that nothing uses");
             }
+            unused += 1;
+            answer.say(&format!("  {shown}"));
         } else if let Some((name, shown)) = line.strip_prefix("P ").and_then(|rest| rest.split_once('\t')) {
             let beside = beside.get_or_insert_with(|| crates_beside(folder));
             if used_beside(folder, name, beside).is_empty() {
