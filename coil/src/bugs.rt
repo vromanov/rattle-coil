@@ -7,7 +7,7 @@
 use crate::variants::{self, Printed, Variant};
 use crate::answers::{Answer, Question};
 use crate::share::{Change, File, Sharing};
-use crate::store;
+use crate::store::{self, Store};
 use crate::trial::{self, RESTS_ON, Run, chosen_lines, cut, show, text, texts};
 use judge::answers::{self, Found};
 use judge::group;
@@ -215,13 +215,13 @@ pub fn unfit(folder: &str, asked: &[String]) -> Result<Option<String>, String> {
 }
 
 /// The source, specification and proof files of the library, as the copy of the project in the store has them.
-fn files_of(run: &Run, name: &str, inputs: &[String]) -> Result<Vec<File>, String> {
+fn files_of(store: &Store, name: &str, inputs: &[String]) -> Result<Vec<File>, String> {
     let folder = format!("crates/{name}/");
     inputs.iter()
         .filter_map(|input| input.strip_prefix(&folder).map(|path| (input, path)))
         .filter(|(_, path)| path.ends_with(".rt") || path.ends_with(".antt"))
         .map(|(input, path)| {
-            Ok(File { path: String::from(path), text: store::read(&format!("{}/{input}", run.store.store))? })
+            Ok(File { path: String::from(path), text: store::read(&format!("{}/{input}", store.store))? })
         })
         .collect()
 }
@@ -247,73 +247,164 @@ fn together(files: &[File], bugs: &[Bug], group: &[usize]) -> (Vec<File>, Vec<us
     (changed, members, left)
 }
 
-/// Runs the trials of the bugs, and gives what each said, in their order. Bugs of different functions share a run,
-/// unless `alone` is asked for. A shared run that says nothing is split, and a bug that it doesn't refuse runs alone.
-fn said_of(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: &[File], alone: bool)
-    -> Result<Vec<Printed>, String> {
-    let changes: Vec<Change> = bugs.iter()
-        .map(|bug| Change { file: &bug.file, old: bug.old.as_bytes(), new: bug.new.as_bytes() })
-        .collect();
-    let sharing = Sharing::of(name, files, &changes);
-    let numbers = if alone { (0..bugs.len()).collect() } else { group::rounds(&sharing.owners) };
-    // The bugs of each run, the runs in the order of their first bug.
-    let mut shared: Vec<usize> = Vec::new();
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    for (bug, &number) in numbers.iter().enumerate() {
-        match shared.iter().position(|&known| known == number) {
-            Some(at) => groups[at].push(bug),
-            None => {
-                shared.push(number);
-                groups.push(vec![bug]);
+/// The runs that the bugs still need, round by round. Bugs of different functions share a run, unless `alone` is asked
+/// for. A shared run that says nothing is split, and a bug that it doesn't refuse runs alone.
+struct Rounds {
+    files: Vec<File>,
+    sharing: Sharing,
+    /// The bugs of each run of the next round.
+    groups: Vec<Vec<usize>>,
+    /// Of each run of this round: the files with its bugs in them, and the bugs.
+    asked: Vec<(Vec<File>, Vec<usize>)>,
+    said: Vec<Option<Printed>>,
+}
+
+impl Rounds {
+    fn of(name: &str, files: Vec<File>, bugs: &[Bug], alone: bool) -> Rounds {
+        let changes: Vec<Change> = bugs.iter()
+            .map(|bug| Change { file: &bug.file, old: bug.old.as_bytes(), new: bug.new.as_bytes() })
+            .collect();
+        let sharing = Sharing::of(name, &files, &changes);
+        let numbers = if alone { (0..bugs.len()).collect() } else { group::rounds(&sharing.owners) };
+        // The bugs of each run, the runs in the order of their first bug.
+        let mut shared: Vec<usize> = Vec::new();
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for (bug, &number) in numbers.iter().enumerate() {
+            match shared.iter().position(|&known| known == number) {
+                Some(at) => groups[at].push(bug),
+                None => {
+                    shared.push(number);
+                    groups.push(vec![bug]);
+                }
             }
         }
+        Rounds { files, sharing, groups, asked: Vec::new(), said: bugs.iter().map(|_| None).collect() }
     }
-    let what = if groups.len() == bugs.len() { "bugs" } else { "runs" };
-    let mut said: Vec<Option<Printed>> = bugs.iter().map(|_| None).collect();
-    while !groups.is_empty() {
-        let mut next = Vec::new();
+
+    /// Whether some of the next round's runs has more than one bug.
+    fn is_shared(&self) -> bool {
+        self.groups.iter().any(|group| group.len() > 1)
+    }
+
+    /// The copies of the next round. None is left once each bug has its answer.
+    fn copies(&mut self, bugs: &[Bug]) -> Vec<Variant> {
         let mut copies = Vec::new();
-        let mut asked = Vec::new();
-        for group in groups {
-            let (changed, members, left) = together(files, bugs, &group);
-            next.extend(left.into_iter().map(|bug| vec![bug]));
-            if members.is_empty() {
-                continue;
+        while copies.is_empty() && !self.groups.is_empty() {
+            let mut next = Vec::new();
+            for group in std::mem::take(&mut self.groups) {
+                let (changed, members, left) = together(&self.files, bugs, &group);
+                next.extend(left.into_iter().map(|bug| vec![bug]));
+                if members.is_empty() {
+                    continue;
+                }
+                let label = members.iter().map(|&bug| bugs[bug].name.as_str()).collect::<Vec<_>>().join(" ");
+                let changed_files = changed.iter().filter(|file| members.iter().any(|&bug| bugs[bug].file == file.path))
+                    .map(|file| (file.path.clone(), file.text.clone()))
+                    .collect();
+                copies.push(Variant { label, files: changed_files, words: Vec::new() });
+                self.asked.push((changed, members));
             }
-            let label = members.iter().map(|&bug| bugs[bug].name.as_str()).collect::<Vec<_>>().join(" ");
-            let changed_files = changed.iter().filter(|file| members.iter().any(|&bug| bugs[bug].file == file.path))
-                .map(|file| (file.path.clone(), file.text.clone()))
-                .collect();
-            copies.push(Variant { label, files: changed_files, words: Vec::new() });
-            asked.push((changed, members));
+            self.groups = next;
         }
-        let printed = variants::tried(run, name, step, &copies, what)?;
-        for ((changed, members), printed) in asked.into_iter().zip(printed) {
+        copies
+    }
+
+    /// Takes what each copy of this round printed, in their order.
+    fn take(&mut self, bugs: &[Bug], printed: Vec<Printed>) {
+        for ((changed, members), printed) in std::mem::take(&mut self.asked).into_iter().zip(printed) {
             if let [bug] = members[..] {
-                said[bug] = Some(printed);
+                self.said[bug] = Some(printed);
                 continue;
             }
             let files_of_bugs: Vec<&str> = members.iter().map(|&bug| bugs[bug].file.as_str()).collect();
             let answers = match printed.no_answer {
                 Some(_) => None,
-                None => sharing.said(&printed.said, &changed, &members, &files_of_bugs),
+                None => self.sharing.said(&printed.said, &changed, &members, &files_of_bugs),
             };
             let Some(answers) = answers else {
                 let (one, other) = members.split_at(members.len() / 2);
-                next.push(one.to_vec());
-                next.push(other.to_vec());
+                self.groups.push(one.to_vec());
+                self.groups.push(other.to_vec());
                 continue;
             };
             for (bug, answer) in members.into_iter().zip(answers) {
                 match answer {
-                    Some(text) => said[bug] = Some(Printed { said: text, no_answer: None, millis: printed.millis }),
-                    None => next.push(vec![bug]),
+                    Some(text) => self.said[bug] = Some(Printed { said: text, no_answer: None, millis: printed.millis }),
+                    None => self.groups.push(vec![bug]),
                 }
             }
         }
-        groups = next;
     }
-    said.into_iter().map(|one| one.ok_or_else(|| String::from("a bug got no run"))).collect()
+
+    /// What each bug's run said, in the order of the bugs.
+    fn said(self) -> Result<Vec<Printed>, String> {
+        self.said.into_iter().map(|one| one.ok_or_else(|| String::from("a bug got no run"))).collect()
+    }
+}
+
+/// Runs the trials of the bugs, and gives what each said, in their order.
+fn said_of(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], files: Vec<File>, alone: bool)
+    -> Result<Vec<Printed>, String> {
+    let mut rounds = Rounds::of(name, files, bugs, alone);
+    let what = if rounds.is_shared() { "runs" } else { "bugs" };
+    loop {
+        let copies = rounds.copies(bugs);
+        if copies.is_empty() {
+            return rounds.said();
+        }
+        let printed = variants::tried(run, name, step, &copies, what)?;
+        rounds.take(bugs, printed);
+    }
+}
+
+/// The bugs of one library that a pool runs beside those of others, judged and kept as `bugs` does it. A library about
+/// which `bugs` has something to tell is left to it.
+pub struct Judging {
+    bugs: Vec<Bug>,
+    rounds: Rounds,
+    question: Option<Question>,
+    full: bool,
+}
+
+impl Judging {
+    /// `folder` is the library's, `trial` the step of its trial, whose inputs `store` holds.
+    pub fn open(folder: &str, name: &str, trial: &Step, store: &mut Store, full: bool) -> Result<Option<Judging>, String> {
+        let bugs = listed(folder)?;
+        let inputs = texts(&trial.inputs);
+        if unread(name, &bugs, &inputs).is_some() {
+            return Ok(None);
+        }
+        let flag = if full { " --full" } else { "" };
+        let question = Question::of_step(folder, format!("bugs{flag} "), trial, store).ok();
+        let files = files_of(store, name, &inputs)?;
+        let rounds = Rounds::of(name, files, &bugs, false);
+        Ok(Some(Judging { bugs, rounds, question, full }))
+    }
+
+    /// The copies of the next round, none once each bug has its answer.
+    pub fn copies(&mut self) -> Vec<Variant> {
+        self.rounds.copies(&self.bugs)
+    }
+
+    pub fn take(&mut self, printed: Vec<Printed>) {
+        self.rounds.take(&self.bugs, printed);
+    }
+
+    /// The answer of `bugs`, if each bug is refused: it is kept if the files are still those. Otherwise nothing.
+    pub fn answer(self, store: &str) -> Result<Option<String>, String> {
+        let said = self.rounds.said()?;
+        if said.iter().any(|printed| printed.no_answer.is_some()) {
+            return Ok(None);
+        }
+        let mut answer = Answer::quiet();
+        if !judged(&self.bugs, &said, self.bugs.len(), self.full, &mut answer) {
+            return Ok(None);
+        }
+        if let Some(question) = self.question.filter(|question| question.is_unchanged(store)) {
+            question.keep(&answer)?;
+        }
+        Ok(Some(answer.text))
+    }
 }
 
 /// The bugs of the library in this folder, or those that are named.
@@ -352,7 +443,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
             return Ok(true);
         }
     }
-    let files = files_of(&opened.run, &opened.name, &inputs)?;
+    let files = files_of(&opened.run.store, &opened.name, &inputs)?;
     // The state is closed whatever came out: a run without an answer leaves what it forgot.
     let (passes, printed) = match trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names) {
         Ok(done) => done,
@@ -365,7 +456,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
         show(&printed, full);
         return Err(String::from("the unbroken crate doesn't pass, so the bugs say nothing"));
     }
-    let said = match said_of(&mut opened.run, &opened.name, &opened.planned.steps[at], &bugs, &files, alone) {
+    let said = match said_of(&mut opened.run, &opened.name, &opened.planned.steps[at], &bugs, files, alone) {
         Ok(said) => said,
         Err(problem) => {
             opened.close()?;

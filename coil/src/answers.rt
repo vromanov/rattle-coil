@@ -7,9 +7,9 @@
 use crate::crates::Known;
 use crate::project::{self, Places};
 use crate::sha::hex_digest;
-use crate::store;
+use crate::store::{self, Store};
 use crate::trial::{Opened, text, texts};
-use plan::Kind;
+use plan::{Kind, Step};
 use std::collections::BTreeMap;
 use crate::win::{Api, IS_FOLDER, list, local_time, program_path, stat};
 
@@ -21,16 +21,24 @@ const A_DAY: u64 = 864_000_000_000;
 /// What a command says that is its answer, as it is printed.
 pub struct Answer {
     pub text: String,
+    /// The lines are only held: the run that asked prints them.
+    is_quiet: bool,
 }
 
 impl Answer {
     pub fn new() -> Answer {
-        Answer { text: String::new() }
+        Answer { text: String::new(), is_quiet: false }
     }
 
-    /// Prints the line and holds it.
+    pub fn quiet() -> Answer {
+        Answer { text: String::new(), is_quiet: true }
+    }
+
+    /// Holds the line, and prints it unless the answer is quiet.
     pub fn say(&mut self, line: &str) {
-        println!("{line}");
+        if !self.is_quiet {
+            println!("{line}");
+        }
         self.text.push_str(line);
         self.text.push('\n');
     }
@@ -124,12 +132,17 @@ impl Question {
     /// the inputs of the trial's step, as the plan names them, so a change below that leaves what the trial reads keeps
     /// the answer. The steps below the trial have run: `trial::steps_below`.
     pub fn of_trial(folder: &str, words: String, opened: &mut Opened) -> Result<Question, String> {
-        let api = Api::open()?;
-        let (project, name) = crate::trial::library_folder(&api, folder)?;
         let trial = opened.planned.steps.iter().find(|step| matches!(step.kind, Kind::Trial));
         let Some(trial) = trial else {
             return Err(String::from("the plan has no step of a trial"));
         };
+        Question::of_step(folder, words, trial, &mut opened.run.store)
+    }
+
+    /// `of_trial` with the trial's step, for a run whose plan is another one.
+    pub fn of_step(folder: &str, words: String, trial: &Step, store: &mut Store) -> Result<Question, String> {
+        let api = Api::open()?;
+        let (project, name) = crate::trial::library_folder(&api, folder)?;
         let mut question = Question { api, words, project, name, is_build: false, is_compiled: false, key: String::new(), own: None };
         let toolchain = crate::trial::toolchain_folder();
         let mut all = question.head(&toolchain, &mut Reading::new())?;
@@ -138,7 +151,7 @@ impl Question {
         }
         for input in &trial.inputs {
             let input = text(input);
-            all.push_str(&format!("{input} {}\n", opened.run.store.digest(&input)?));
+            all.push_str(&format!("{input} {}\n", store.digest(&input)?));
         }
         if question.words.starts_with("bugs") {
             let listed = format!("{}/{}/bugs.toml", question.project, question.name);

@@ -541,6 +541,19 @@ impl Run {
 
     /// The trial's step. A trial that passes writes nothing but its cache, and what it printed is what is kept.
     fn check(&mut self, step: &Step, name: &str) -> Result<(u32, String), String> {
+        let open = match self.unchecked(step, name)? {
+            Checked::Kept(said) => return Ok((0, said)),
+            Checked::Open(open) => open,
+        };
+        self.give_pack(true)?;
+        let started = self.start(step, name, Some(&open.cache));
+        self.give_pack(false)?;
+        let (code, said) = started?;
+        self.checked(open, name, code, said)
+    }
+
+    /// The trial's answer if it is kept, or the trial that has to run, its stage marked as one that a step is at.
+    pub fn unchecked(&mut self, step: &Step, name: &str) -> Result<Checked, String> {
         let outputs = texts(&step.outputs);
         let [theorem, cache] = outputs.as_slice() else {
             return Err(String::from("a trial's step has no output and cache"));
@@ -561,7 +574,7 @@ impl Run {
         if is_answered && self.store.exists(&kept) && self.store.exists(&said_before)
             && !keep::has_to_run(&store::read(&kept)?, &now)
         {
-            return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
+            return Ok(Checked::Kept(String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
         }
         self.store.remove(&kept)?;
         let earlier = self.earlier(cache, &now)?;
@@ -570,7 +583,7 @@ impl Run {
         if is_answered && is_whole && self.store.exists(&its_record) && !keep::has_to_run(&store::read(&its_record)?, &now) {
             self.store.name_again(&format!("{earlier}/0"), &said_before)?;
             store::write(&kept, &now)?;
-            return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
+            return Ok(Checked::Kept(String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
         }
         // The cache is a folder, which the step changes. It stays in the stage: a copy of it each way would cost more
         // than the step's proofs. A mark says that a step is at it, so that one that didn't end leaves no cache.
@@ -580,10 +593,13 @@ impl Run {
             self.store.remove(&format!("{}/{cache}", self.store.stage))?;
         }
         store::write(&mark, b"")?;
-        self.give_pack(true)?;
-        let started = self.start(step, name, Some(cache));
-        self.give_pack(false)?;
-        let (code, mut said) = started?;
+        let (theorem, cache) = (theorem.clone(), cache.clone());
+        Ok(Checked::Open(Unchecked { theorem, cache, mark, kept, said_before, earlier, now }))
+    }
+
+    /// Takes over what the trial's program printed. Its stage is the one that `store` names.
+    pub fn checked(&mut self, open: Unchecked, name: &str, code: u32, mut said: String) -> Result<(u32, String), String> {
+        let Unchecked { theorem, mark, kept, said_before, earlier, now, .. } = open;
         self.store.remove(&mark)?;
         let has_theorem = self.store.exists(&format!("{}/{theorem}", self.store.stage));
         conclude(&mut said, code, has_theorem, name);
@@ -595,6 +611,24 @@ impl Run {
         }
         Ok((code, said))
     }
+}
+
+/// A trial's step: answered by what is kept, or to run.
+pub enum Checked {
+    Kept(String),
+    Open(Unchecked),
+}
+
+/// A trial that has to run: what its record is made of, and where it goes.
+pub struct Unchecked {
+    theorem: String,
+    /// The folder of AnTT's cache, as the step names it below its stage.
+    pub cache: String,
+    mark: String,
+    kept: String,
+    said_before: String,
+    earlier: String,
+    now: Vec<u8>,
 }
 
 /// What a message says that is about the run and not about the library: its files, or the programs themselves.
@@ -927,6 +961,28 @@ fn open_named(
 }
 
 impl Opened {
+    /// The plan of the trial of another library of the project, and the names of the libraries that it numbers.
+    pub fn trial_of(&self, project_folder: &str, name: &str) -> Result<(plan::Plan, Vec<String>), String> {
+        let toolchain_folder = toolchain_folder();
+        let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+        let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
+        let roots = [format!("crates/{name}")];
+        let libraries = project::libraries(&self.api, &roots, "", &toolchain, &mut places, false)?;
+        let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
+        let planned = plan::trial(&libraries, &self.tools, 0).map_err(|error| crate::refusal(&error, &names))?;
+        Ok((planned, names))
+    }
+
+    /// Takes the pack of the shared part, which the programs of a trial are given.
+    pub fn load_pack(&mut self) {
+        if pack::IS_USED {
+            if let Some(found) = pack::load(&self.api, &format!("{}/{}", self.run.store.shared, pack::FILE)) {
+                self.run.store.packed = found.names;
+                self.run.pack = Some((found.file, found.digest));
+            }
+        }
+    }
+
     /// Has the states kept within their limits, after a build that ran a step, which may have made the state grow by
     /// gigabytes, and otherwise if that was a day ago. A sweeper does it after the run, which waits for none of it,
     /// and says what sweepers deleted since a run last did.

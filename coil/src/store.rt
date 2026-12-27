@@ -279,6 +279,11 @@ impl Store {
         write(&self.cache, lines.as_bytes())
     }
 
+    /// Takes the stages of this library of the project from now: a run that proves several has each in its turn.
+    pub fn for_library(&mut self, state: &str, library: &str) {
+        self.stages = format!("{state}/stage/{library}");
+    }
+
     /// A trial's stage keeps its cache, and a copy's holds one, so each library has its own. A step of a build keeps
     /// nothing in its stage, so the libraries share those, and the logic is linked once, not for each library anew.
     /// The compiler's steps take no logic: in the prover's stage each would delete it, and the next link it again.
