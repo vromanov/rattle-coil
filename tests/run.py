@@ -36,6 +36,7 @@ WORDS: dict[str, list[str]] = {
     "digests": ["{coil}", "{work}", "{toolchain}"],
     "unpacked": ["{coil}", "{work}", "{toolchain}"],
     "long_path": ["{coil}", "{work}"],
+    "help": ["{coil}"],
     "exe_notes": ["{coil}", "{work}", "{toolchain}"],
     "little_memory": ["{coil}", "{work}", "{toolchain}"],
 }
