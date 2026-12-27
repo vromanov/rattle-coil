@@ -115,6 +115,15 @@ pub struct Call {
     pub log: String,
 }
 
+/// What says whether a trial has its answer: see `Run::trial_record`.
+struct TrialRecord {
+    kept: String,
+    said_before: String,
+    theorem: String,
+    cache: String,
+    now: Vec<u8>,
+}
+
 /// A step that has to run: what its record is made of, and where it goes.
 pub struct Unmade {
     inputs: Vec<Read>,
@@ -580,6 +589,11 @@ impl Run {
         Some(Read { name: b"pack:external".to_vec(), digest: digest.clone().into_bytes() })
     }
 
+    /// Whether a step that writes files has those of this text. It starts no program and changes nothing.
+    pub fn is_made(&mut self, step: &Step, name: &str) -> Result<bool, String> {
+        Ok(self.open_step(step, name)?.is_none())
+    }
+
     /// The step that has to run, or nothing if its outputs are there, or those of an earlier run of the same inputs. Of
     /// what all projects share only `make` asks this: it holds the lock.
     pub fn unmade(&mut self, step: &Step, name: &str) -> Result<Option<Unmade>, String> {
@@ -655,8 +669,8 @@ impl Run {
         self.checked(open, name, code, said)
     }
 
-    /// The trial's answer if it is kept, or the trial that has to run, its stage marked as one that a step is at.
-    pub fn unchecked(&mut self, step: &Step, name: &str) -> Result<Checked, String> {
+    /// Where a trial's answer is kept, where what it printed is, its two outputs, and the record of a call of this text.
+    fn trial_record(&mut self, step: &Step, name: &str) -> Result<TrialRecord, String> {
         let outputs = texts(&step.outputs);
         let [theorem, cache] = outputs.as_slice() else {
             return Err(String::from("a trial's step has no output and cache"));
@@ -668,6 +682,12 @@ impl Run {
         // What is kept is the program's log as it was, which each run reads anew.
         inputs.push(Read { name: b"log:".to_vec(), digest: Vec::new() });
         let now = self.call_record(&step.words, &inputs);
+        Ok(TrialRecord { kept, said_before, theorem: theorem.clone(), cache: cache.clone(), now })
+    }
+
+    /// What a trial said, if the answer of its last run is that of this text. It starts no program.
+    pub fn answered(&mut self, step: &Step, name: &str) -> Result<Option<String>, String> {
+        let TrialRecord { kept, said_before, cache, now, .. } = self.trial_record(step, name)?;
         let is_answered = !self.needs_cache || {
             self.open_stage(crate::kind_name(&step.kind))?;
             self.store.exists(&format!("{}/{cache}", self.store.stage))
@@ -675,10 +695,23 @@ impl Run {
         if !self.is_again && is_answered && self.store.exists(&kept) && self.store.exists(&said_before)
             && !keep::has_to_run(&store::read(&kept)?, &now)
         {
-            return Ok(Checked::Kept(self.read_again(&said_before, name)?));
+            return Ok(Some(self.read_again(&said_before, name)?));
         }
+        Ok(None)
+    }
+
+    /// The trial's answer if it is kept, or the trial that has to run, its stage marked as one that a step is at.
+    pub fn unchecked(&mut self, step: &Step, name: &str) -> Result<Checked, String> {
+        if let Some(said) = self.answered(step, name)? {
+            return Ok(Checked::Kept(said));
+        }
+        let TrialRecord { kept, said_before, theorem, cache, now } = self.trial_record(step, name)?;
+        let is_answered = !self.needs_cache || {
+            self.open_stage(crate::kind_name(&step.kind))?;
+            self.store.exists(&format!("{}/{cache}", self.store.stage))
+        };
         self.store.remove(&kept)?;
-        let earlier = self.earlier(cache, &now)?;
+        let earlier = self.earlier(&cache, &now)?;
         let its_record = format!("{earlier}/text");
         let is_whole = self.store.exists(&format!("{earlier}/0"));
         if !self.is_again && is_answered && is_whole && self.store.exists(&its_record)
@@ -696,7 +729,6 @@ impl Run {
             self.store.remove(&format!("{}/{cache}", self.store.stage))?;
         }
         store::write(&mark, b"")?;
-        let (theorem, cache) = (theorem.clone(), cache.clone());
         Ok(Checked::Open(Unchecked { theorem, cache, mark, kept, said_before, earlier, now }))
     }
 

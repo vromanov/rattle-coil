@@ -205,6 +205,8 @@ struct Pool {
     needs: Needs,
     /// How often a program had to wait for memory.
     short: usize,
+    /// The least that was free at such a wait, and what was asked then, what stays free counted in.
+    tight: Option<(Memory, Memory)>,
     /// What the programs took, to say it at the end.
     busy: f64,
     most: usize,
@@ -364,7 +366,7 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
     }
     let mut pool = Pool {
         slots: Slots::new(api), places: 0, steps_job: 0, copies_job: 0, proving: Vec::new(), is_full: false, busy: 0.0,
-        most: 0, steps: 0, trials: 0, copies: 0, needs: Needs::read(format!("{}/all/memory", trial::home())), short: 0,
+        most: 0, steps: 0, trials: 0, copies: 0, needs: Needs::read(format!("{}/all/memory", trial::home())), short: 0, tight: None,
         started: Instant::now(), once,
     };
     let done = side_by_side(&api, &mut pool, &mut projects, full, again, answers);
@@ -441,7 +443,11 @@ fn fits(api: &Api, pool: &mut Pool, need: Memory) -> Result<bool, String> {
         committed += one.need.committed.saturating_sub(now.committed);
     }
     let free = slots::free_memory(api)?;
-    Ok(resident <= free.resident && committed <= free.committed)
+    let has_room = resident <= free.resident && committed <= free.committed;
+    if !has_room && pool.tight.as_ref().is_none_or(|(least, _)| free.committed < least.committed) {
+        pool.tight = Some((free, Memory { resident, committed }));
+    }
+    Ok(has_room)
 }
 
 /// A place for one more program, if the computer has one and, beside others, the memory that its kind took before.
@@ -511,16 +517,16 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
         let kind = crate::kind_name(&step.kind);
         let name = named(step, &project.opened.names);
         let key = format!("{kind} {}", step.library.and_then(|number| project.opened.names.get(number)).map_or("logic", |name| name.as_str()));
+        // A step whose outputs are of this text takes no place: a run with nothing to prove waits for nobody.
+        let Some(open) = project.opened.run.unmade(step, &name)? else {
+            project.state[at] = State::Made;
+            continue;
+        };
         let Some(slot) = place(api, pool, &key)? else {
             return Ok(());
         };
         free_seat(project, pool, kind);
         let step = &project.opened.planned.steps[at];
-        let Some(open) = project.opened.run.unmade(step, &name)? else {
-            project.state[at] = State::Made;
-            pool.slots.free(slot);
-            continue;
-        };
         let call = project.opened.run.staged(step, &name, None)?;
         // A library's theorem step takes the proofs that an earlier one found, as `build`'s does.
         let kept = match texts(&step.outputs).first() {
@@ -642,6 +648,13 @@ fn start_trials(
         if project.bugged[at].below.iter().any(|&step| project.state[step] != State::Made) {
             continue;
         }
+        if let Some(said) = kept_trial(project, at, again)? {
+            project.bugged[at].phase = Phase::Done;
+            if said.contains("passes its trial") {
+                judge(project, at, full, again, answers)?;
+            }
+            continue;
+        }
         let key = format!("trial {}", project.bugged[at].name);
         let Some(slot) = place(api, pool, &key)? else {
             return Ok(());
@@ -706,6 +719,26 @@ fn start_trials(
         pool.trials += 1;
     }
     Ok(())
+}
+
+/// What a library's trial said, if that is kept and nothing below it has to run: such a trial takes no place.
+fn kept_trial(project: &mut Project, at: usize, again: bool) -> Result<Option<String>, String> {
+    // After another logic a trial has files to delete first, and runs.
+    if project.logic_changed {
+        return Ok(None);
+    }
+    let library = &project.bugged[at];
+    for step in library.plan.steps.iter().take(library.trial) {
+        if !matches!(step.kind, Kind::Hashes) && !project.opened.run.is_made(step, &named(step, &library.names))? {
+            return Ok(None);
+        }
+    }
+    project.opened.load_pack();
+    let run = &mut project.opened.run;
+    run.store.for_library(&run.state, &library.name);
+    run.needs_cache = true;
+    run.is_again = again;
+    run.answered(&library.plan.steps[library.trial], &library.name)
 }
 
 /// Starts copies while there is a place, those of the library that has the most left first: it ends last.
@@ -928,9 +961,14 @@ fn side_by_side(
         let run = &mut project.opened.run;
         let peak = |job: usize| run.sandbox.as_ref().filter(|_| job != 0).map_or(0.0, |sandbox| sandbox.peak(job) as f64 / 1e9);
         let (steps_peak, copies_peak) = (peak(pool.steps_job), peak(pool.copies_job));
+        let gigabytes = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+        let tight = pool.tight.as_ref().map_or_else(String::new, |(free, asked)| format!(
+            " (at the tightest {:.1} GB were free and {:.1} GB of commit, where {:.1} and {:.1} had to be)",
+            gigabytes(free.resident), gigabytes(free.committed), gigabytes(asked.resident), gigabytes(asked.committed)
+        ));
         run.clock.say(&format!(
             "  side by side: {} steps, {} trials and {} copies in {took:.0} s, {} at once at most, {:.1} processors \
-             busy on average, {steps_peak:.1} GB and for the copies {copies_peak:.1} GB at most, {} waits for memory",
+             busy on average, {steps_peak:.1} GB and for the copies {copies_peak:.1} GB at most, {} waits for memory{tight}",
             pool.steps, pool.trials, pool.copies, pool.most, pool.busy / took.max(1.0), pool.short
         ));
     }

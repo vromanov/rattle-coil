@@ -7,6 +7,7 @@ TOOLCHAIN is a proved one that the test may damage: it changes a shared proof of
 minutes, and `--without-shared` leaves that case out. Each expected verdict is that of `build` alone, in a home of its own.
 """
 
+import ctypes
 import os
 import pathlib
 import shutil
@@ -97,6 +98,26 @@ check("all is as wanted", code == 0, f"{code} {said[-900:]}")
 check("and the pool judged the builds", times("home").count(JUDGED) == len(LIBRARIES), times("home")[-900:])
 holds = alone("words")
 check("`build` alone proves words", holds)
+
+# With nothing to prove `all` takes no place: it ends while others hold them all. Its answers are dropped first, as a
+# new build of `coil` reads none, so the pool looks at every step and every trial.
+shutil.rmtree(scratch / "home/answers")
+kernel = ctypes.WinDLL("kernel32")
+places = f"pool-held-{os.getpid()}"
+held = [kernel.CreateMutexW(None, True, f"Global\\coil.place.{places}.{number}") for number in range(16)]
+try:
+    done = subprocess.run(
+        [str(coil), "all", str(crates)], env=environment("home") | {"COIL_PLACES": places}, capture_output=True,
+        encoding="utf-8", errors="replace", timeout=120,
+    )
+    said = done.stdout + done.stderr
+    check("with nothing to prove, `all` waits for no place",
+          done.returncode == 0 and "waiting for a place" not in said, f"{done.returncode} {said[-900:]}")
+except subprocess.TimeoutExpired:
+    check("with nothing to prove, `all` waits for no place", False, "still waiting after 120 s")
+for one_held in held:
+    kernel.ReleaseMutex(one_held)
+    kernel.CloseHandle(one_held)
 
 # A kept theorem of a library with one byte changed, its record unchanged: that of the library, and that of its tests.
 for proof, step in (("words.theorem", "words.theorem"), ("words.tests.theorem", "words.tests")):
