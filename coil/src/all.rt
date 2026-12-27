@@ -119,26 +119,69 @@ impl Usual {
     }
 }
 
-/// Proves the steps of the libraries whose build isn't known, those of one project together and several at once. The
-/// builds then find them made. A problem here stops nothing: each build goes on its own.
-fn prove_ahead(reading: &mut Reading, libraries: &[(String, String)], words: &[&str], left: &[String], again: bool) {
-    let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
+/// What the pool said of the bugs of a library, and the question that its answer is kept under, asked before it ran.
+struct Ahead {
+    question: Option<Question>,
+    said: String,
+}
+
+/// Proves side by side all that isn't known: the steps of the builds, which the builds then find made, and the bugs,
+/// whose answers it gives by folder. `left` are the libraries whose build is stopped, `unfit` those whose `bugs.toml`
+/// has a fault. A problem here stops nothing: each command goes on its own.
+fn prove_ahead(
+    reading: &mut Reading, libraries: &[(String, String)], left: &[String], unfit: &[String], full: bool, again: bool,
+) -> BTreeMap<String, Ahead> {
+    let flag: &[&str] = if full { &["--full"] } else { &[] };
+    let build_words = [&["build"], flag].concat();
+    let bugs_words = [&["bugs"], flag].concat();
+    let mut wanted: Vec<crate::ahead::Wanted> = Vec::new();
+    let mut questions = BTreeMap::new();
     for (folder, name) in libraries {
-        let is_known = !again && question(reading, folder, name, words).and_then(|question| question.recall()).is_some();
-        if left.contains(name) || is_known || !crate::build::has_verdict(folder) {
+        if left.contains(name) || !crate::build::has_verdict(folder) {
+            continue;
+        }
+        let asked = question(reading, folder, name, &build_words);
+        let is_built = !again && asked.and_then(|question| question.recall()).is_some();
+        let mut has_bugs = !unfit.contains(name) && Path::new(&format!("{folder}/bugs.toml")).is_file();
+        if has_bugs {
+            let asked = question(reading, folder, name, &bugs_words);
+            has_bugs = again || asked.as_ref().and_then(|question| question.recall()).is_none();
+            if has_bugs {
+                questions.insert(folder.clone(), asked);
+            }
+        }
+        if is_built && !has_bugs {
             continue;
         }
         let project = folder.rsplit_once('/').map_or(".", |(project, _)| project);
-        match projects.iter_mut().find(|(known, _)| *known == project) {
-            Some((_, names)) => names.push(name.clone()),
-            None => projects.push((project, vec![name.clone()])),
+        let at = match wanted.iter().position(|one| one.project == project) {
+            Some(at) => at,
+            None => {
+                wanted.push(crate::ahead::Wanted { project: String::from(project), builds: Vec::new(), bugs: Vec::new() });
+                wanted.len() - 1
+            }
+        };
+        if !is_built {
+            wanted[at].builds.push(name.clone());
+        }
+        if has_bugs {
+            wanted[at].bugs.push((name.clone(), folder.clone()));
         }
     }
-    for (project, names) in projects.into_iter().filter(|(_, names)| names.len() > 1) {
-        if let Err(problem) = crate::ahead::prove(project, &names) {
-            println!("coil: proving side by side stopped, so each build proves on its own: {problem}");
+    // Each run holds the states of its projects together, so all take them in one order.
+    wanted.sort_by(|one, other| one.project.cmp(&other.project));
+    let mut answers = BTreeMap::new();
+    if !wanted.is_empty() {
+        if let Err(problem) = crate::ahead::prove(&wanted, full, again, &mut answers) {
+            println!("coil: proving side by side stopped, so each command proves on its own: {problem}");
         }
     }
+    let mut ahead = BTreeMap::new();
+    for (folder, said) in answers {
+        let question = questions.remove(&folder).flatten();
+        ahead.insert(folder, Ahead { question, said });
+    }
+    ahead
 }
 
 /// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted. What the files
@@ -165,7 +208,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     }
     let build_words: &[&str] = if full { &["build", "--full"] } else { &["build"] };
     let stopped = stopped(&mut reading, &libraries, build_words, again);
-    prove_ahead(&mut reading, &libraries, build_words, &stopped, again);
+    let mut ahead = prove_ahead(&mut reading, &libraries, &stopped, &unfit, full, again);
     for (folder, name) in &libraries {
         if unfit.contains(name) && !stopped.contains(name) {
             tallies[1][1] += 1;
@@ -210,6 +253,13 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
                 let of_the_library = said.lines().filter(|line| !line.starts_with(WAITING) && !line.starts_with(DELETED));
                 Ok((code, of_the_library.map(|line| format!("{line}\n")).collect()))
             };
+            // What the pool answered stands if the files are still those of then. It is kept as that of a run.
+            let proved = if number == 1 { ahead.remove(folder) } else { None };
+            let proved = proved.filter(|one| one.question.as_ref().is_some_and(|question| question.is_unchanged("")));
+            if let Some(Ahead { question: Some(question), said }) = &proved {
+                keep(question, said)?;
+            }
+            let kept = kept.or(proved.map(|one| one.said));
             let (code, said) = match kept {
                 // Only a build that gets no verdict is kept and is no yes.
                 Some(said) => {

@@ -1,18 +1,37 @@
 //! Not part of the key of kept answers: nothing here may decide a verdict.
 //!
-//! Proves the steps of all libraries of a project together, several at once, before `all` builds each one: a build then
-//! finds them made and judges them as always. So nothing here says a word about a library. A step that fails here is
-//! left for the build, which runs it alone and tells what it says. Each program that runs has a stage of its own, so it
-//! sees its step's inputs only, and takes a place of the computer's limit. Nothing here is promised.
+//! One pool for all of `all`: the steps of the builds of all libraries, their healthy trials and the copies with their
+//! bugs, several at once, each as soon as what it reads is there. A build then finds its steps made and judges them as
+//! always, so nothing here says a word about a build. What fails here is left to the command that runs alone and tells
+//! it. The bugs of a library whose healthy trial passes and whose bugs are all refused are answered and kept as `bugs`
+//! does it. Each program that runs has a stage of its own, so it sees its step's inputs only, and takes a place of the
+//! computer's limit. Nothing here is promised.
 
+use crate::bugs::Judging;
+use crate::sandbox::Running;
 use crate::slots::{self, Slots};
-use crate::trial::{self, Call, Opened, Unmade, is_shared, said_in, texts};
+use crate::trial::{self, Call, Checked, Opened, Unchecked, Unmade, is_shared, said_in, texts};
+use crate::variants::{Batch, Variant};
+use crate::win::{Api, BUSY, BUSY_TRIES, close, is_error_console, wait_busy};
 use plan::{Kind, Step};
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
-/// What all programs of this run may hold together, for each place, and at least.
+/// What all programs of a job may hold together, for each place, and at least.
 const MEMORY_EACH: u64 = 6 << 30;
 const MEMORY_AT_LEAST: u64 = 16 << 30;
+/// No further program starts beside others while less memory than this is free.
+const FREE_AT_LEAST: u64 = 4 << 30;
+
+/// What the run doesn't know of the libraries of one project.
+pub struct Wanted {
+    /// The folder that has `crates`'s libraries.
+    pub project: String,
+    /// The libraries whose build isn't known, by name.
+    pub builds: Vec<String>,
+    /// Those whose bugs aren't, by name and folder.
+    pub bugs: Vec<(String, String)>,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -23,6 +42,80 @@ enum State {
     Left,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    /// For the steps that write what its trial reads.
+    Waiting,
+    /// Its healthy trial runs.
+    Trying,
+    /// Its copies run.
+    Copying,
+    Done,
+}
+
+/// A library whose bugs the pool runs.
+struct Bugged {
+    name: String,
+    folder: String,
+    /// The plan of its trial, the names of the libraries that it numbers, and the trial's step in it.
+    plan: plan::Plan,
+    names: Vec<String>,
+    trial: usize,
+    /// The steps of the builds that write what the trial reads.
+    below: Vec<usize>,
+    phase: Phase,
+    judging: Option<Judging>,
+    copies: Vec<Variant>,
+    batch: Option<Batch>,
+    /// How many of its copies run.
+    running: usize,
+}
+
+struct Project {
+    opened: Opened,
+    state: Vec<State>,
+    /// The steps that have to be made: of the builds, and below the trials.
+    is_wanted: Vec<bool>,
+    needed: Vec<Vec<usize>>,
+    /// The digests of the logic are new, so what a trial wrote before goes.
+    logic_changed: bool,
+    bugged: Vec<Bugged>,
+    /// The numbers of the copies that run: each names a stage and a log.
+    workers: BTreeSet<usize>,
+}
+
+/// A program that runs, and what to do when it ends.
+enum Program {
+    Step { at: usize, open: Unmade, stage: String, log: String },
+    Trial { library: usize, open: Unchecked, call: Call, tries: u32 },
+    Copy { library: usize, variant: usize, worker: usize, since: Instant },
+}
+
+struct Proving {
+    running: Running,
+    slot: usize,
+    project: usize,
+    program: Program,
+}
+
+/// What all projects share while they are proved.
+struct Pool {
+    slots: Slots,
+    places: usize,
+    /// The job of the steps and trials, and that of the copies, which run below the normal priority. 0 before the first.
+    steps_job: usize,
+    copies_job: usize,
+    proving: Vec<Proving>,
+    /// A program waits for a place or for memory.
+    is_full: bool,
+    /// What the programs took, to say it at the end.
+    busy: f64,
+    most: usize,
+    steps: usize,
+    trials: usize,
+    copies: usize,
+}
+
 /// Whether a step that reads `input` reads what one that writes `output` wrote.
 fn reads(input: &str, output: &str) -> bool {
     let input = input.trim_end_matches('/');
@@ -30,148 +123,536 @@ fn reads(input: &str, output: &str) -> bool {
         || input.strip_prefix(output).is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// For each step the steps that write what it reads.
-fn needed(steps: &[Step]) -> Vec<Vec<usize>> {
-    let outputs: Vec<Vec<String>> = steps.iter().map(|step| texts(&step.outputs)).collect();
-    steps.iter().enumerate().map(|(at, step)| {
-        let inputs = texts(&step.inputs);
-        (0..at).filter(|&before| {
-            outputs[before].iter().any(|output| inputs.iter().any(|input| reads(input, output)))
-        }).collect()
+/// The steps that write what `step` reads, of the first `upto`.
+fn writers(steps: &[Step], outputs: &[Vec<String>], step: &Step, upto: usize) -> Vec<usize> {
+    let inputs = texts(&step.inputs);
+    (0..upto.min(steps.len())).filter(|&before| {
+        outputs[before].iter().any(|output| inputs.iter().any(|input| reads(input, output)))
     }).collect()
 }
 
-/// Proves what the builds of these libraries of one project need.
-pub fn prove(project: &str, names: &[String]) -> Result<(), String> {
-    let mut opened = trial::open_all(project, names, "all")?;
-    let done = side_by_side(&mut opened);
-    opened.close()?;
-    done
+fn outputs_of(steps: &[Step]) -> Vec<Vec<String>> {
+    steps.iter().map(|step| texts(&step.outputs)).collect()
 }
 
-/// A step whose program runs.
-struct Proving {
-    at: usize,
-    running: crate::sandbox::Running,
-    open: Unmade,
-    call: Call,
-    slot: usize,
+fn named(step: &Step, names: &[String]) -> String {
+    let library = step.library.and_then(|number| names.get(number)).map_or("logic", |name| name.as_str());
+    format!("{library}.{}", crate::kind_name(&step.kind))
 }
 
-fn side_by_side(opened: &mut Opened) -> Result<(), String> {
-    let Opened { run, tools, planned, names, api, .. } = opened;
-    let steps = &planned.steps;
-    let name_of = |step: &Step| {
-        let library = step.library.and_then(|number| names.get(number)).map_or("logic", |name| name.as_str());
-        format!("{library}.{}", crate::kind_name(&step.kind))
+/// Opens the state of a project and plans all that the pool proves there.
+fn open_project(wanted: &Wanted) -> Result<Project, String> {
+    let mut names = wanted.builds.clone();
+    for (name, _) in &wanted.bugs {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    let opened = trial::open_all(&wanted.project, &names, "all")?;
+    let count = opened.planned.steps.len();
+    let mut project = Project {
+        opened, state: vec![State::Waiting; count], is_wanted: vec![false; count], needed: Vec::new(),
+        logic_changed: false, bugged: Vec::new(), workers: BTreeSet::new(),
     };
-    let first_output = |step: &Step| step.outputs.first().map(|output| crate::trial::text(output)).unwrap_or_default();
-    let mut state = vec![State::Waiting; steps.len()];
-    // The logic's digests and what all projects share come first, one at a time, as each run does them.
-    for (at, step) in steps.iter().enumerate() {
+    match planned(&mut project, wanted) {
+        Ok(()) => Ok(project),
+        Err(problem) => {
+            // The state is held until it is closed.
+            project.opened.close()?;
+            Err(problem)
+        }
+    }
+}
+
+fn planned(project: &mut Project, wanted: &Wanted) -> Result<(), String> {
+    let steps = &project.opened.planned.steps;
+    let outputs = outputs_of(steps);
+    project.needed = steps.iter().enumerate().map(|(at, step)| writers(steps, &outputs, step, at)).collect();
+    let mut bugged = Vec::new();
+    for (name, folder) in &wanted.bugs {
+        let (plan, names) = project.opened.trial_of(&wanted.project, name)?;
+        let Some(trial) = plan.steps.iter().position(|step| matches!(step.kind, Kind::Trial)) else {
+            return Err(String::from("the plan has no step of a trial"));
+        };
+        let below = writers(steps, &outputs, &plan.steps[trial], steps.len());
+        for &at in &below {
+            project.is_wanted[at] = true;
+        }
+        bugged.push(Bugged {
+            name: name.clone(), folder: folder.clone(), plan, names, trial, below, phase: Phase::Waiting, judging: None,
+            copies: Vec::new(), batch: None, running: 0,
+        });
+    }
+    // The steps of the libraries whose build isn't known, and of those below them that nobody named. A library that is
+    // here for its bugs alone has its build's answer, and its own tests need no proof.
+    if !wanted.builds.is_empty() {
+        for (at, step) in steps.iter().enumerate() {
+            let name = step.library.and_then(|number| project.opened.names.get(number));
+            let for_bugs_alone = name.is_some_and(|name| {
+                !wanted.builds.contains(name) && wanted.bugs.iter().any(|(bugs, _)| bugs == name)
+            });
+            if !for_bugs_alone {
+                project.is_wanted[at] = true;
+            }
+        }
+    }
+    // A step comes after all that it reads from, so one pass from the end takes all below.
+    for at in (0..steps.len()).rev() {
+        if project.is_wanted[at] {
+            for &before in &project.needed[at] {
+                project.is_wanted[before] = true;
+            }
+        }
+    }
+    project.bugged = bugged;
+    Ok(())
+}
+
+/// Proves what the run doesn't know. `answers` gets, by folder, what `bugs` says of each library whose bugs it answered.
+pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut BTreeMap<String, String>) -> Result<(), String> {
+    let api = Api::open()?;
+    let mut projects: Vec<Project> = Vec::new();
+    for one in wanted {
+        match open_project(one) {
+            Ok(project) => projects.push(project),
+            Err(problem) => println!("coil: {} isn't proved side by side: {problem}", one.project),
+        }
+    }
+    let mut pool = Pool {
+        slots: Slots::new(api), places: 0, steps_job: 0, copies_job: 0, proving: Vec::new(), is_full: false, busy: 0.0,
+        most: 0, steps: 0, trials: 0, copies: 0,
+    };
+    let done = side_by_side(&api, &mut pool, &mut projects, full, again, answers);
+    // What still runs after a failure ends with its job.
+    for job in [pool.steps_job, pool.copies_job] {
+        if job != 0 {
+            close(&api, job);
+        }
+    }
+    let dropped = drop_copies(&mut projects);
+    for project in projects {
+        project.opened.close()?;
+    }
+    done.and(dropped)
+}
+
+fn drop_copies(projects: &mut [Project]) -> Result<(), String> {
+    for project in projects {
+        let run = &mut project.opened.run;
+        for library in &project.bugged {
+            run.store.for_library(&run.state, &library.name);
+            run.store.drop_copies()?;
+        }
+    }
+    Ok(())
+}
+
+/// The logic's digests and what all projects share come first, one at a time, as each run does them. A failure there
+/// leaves the whole project to its builds.
+fn start_shared(project: &mut Project) -> Result<(), String> {
+    let Opened { run, tools, planned, names, .. } = &mut project.opened;
+    for (at, step) in planned.steps.iter().enumerate() {
         match step.kind {
             Kind::Hashes => {
                 let outputs = texts(&step.outputs);
                 let Some(to) = outputs.first() else {
                     return Err(String::from("the step of the logic's digests has no output"));
                 };
-                run.write_hashes(tools, to)?;
+                project.logic_changed |= run.write_hashes(tools, to)?;
             }
-            _ if is_shared(&first_output(step)) => {
-                if run.make(step, &name_of(step))?.is_err() {
+            _ if step.outputs.first().is_some_and(|output| is_shared(&trial::text(output))) => {
+                if run.make(step, &named(step, names))?.is_err() {
+                    project.state.fill(State::Left);
+                    for library in &mut project.bugged {
+                        library.phase = Phase::Done;
+                    }
                     return Ok(());
                 }
             }
             _ => continue,
         }
-        state[at] = State::Made;
+        project.state[at] = State::Made;
     }
+    Ok(())
+}
 
-    let needed = needed(steps);
-    let mut slots = Slots::new(*api);
-    let places = slots::places(api)?;
-    let mut job = 0;
-    let mut proving: Vec<Proving> = Vec::new();
-    // What the programs took, to say it at the end: their seconds on a processor and how many ran at once at most.
-    let (mut busy_in_all, mut most, mut proved) = (0.0, 0, 0);
-    let started = Instant::now();
-    loop {
-        let mut is_full = false;
-        // The plan's order: a step comes after all that it reads from, so one pass carries a made one on.
-        for at in 0..steps.len() {
-            if state[at] != State::Waiting {
+/// A place for one more program, if the computer has one and, beside others, the memory.
+fn place(api: &Api, pool: &mut Pool) -> Result<Option<usize>, String> {
+    if pool.is_full {
+        return Ok(None);
+    }
+    let slot = if pool.proving.is_empty() || slots::free_memory(api)? >= FREE_AT_LEAST { pool.slots.take()? } else { None };
+    pool.is_full = slot.is_none();
+    Ok(slot)
+}
+
+/// Sets the seat of the first stage of this kind that no running program has: one that was linked before has the logic.
+fn free_seat(project: &mut Project, pool: &Pool, kind: &str) {
+    let store = &mut project.opened.run.store;
+    store.seat = 0;
+    while pool.proving.iter().any(|one| match &one.program {
+        Program::Step { stage, .. } => *stage == store.stage_of(kind),
+        _ => false,
+    }) {
+        store.seat += 1;
+    }
+}
+
+/// Starts a program that is staged, in the job of its sort.
+fn begin(pool: &mut Pool, project: &Project, call: &Call, is_copy: bool) -> Result<Running, String> {
+    let Some(sandbox) = &project.opened.run.sandbox else {
+        return Err(String::from("there is no sandbox"));
+    };
+    let memory = (MEMORY_EACH * pool.places as u64).max(MEMORY_AT_LEAST);
+    if pool.steps_job == 0 {
+        pool.steps_job = sandbox.steps_job(memory)?;
+        pool.copies_job = sandbox.shared_job(memory)?;
+    }
+    let job = if is_copy { pool.copies_job } else { pool.steps_job };
+    sandbox.begin(&call.program, &call.words, &call.stage, &call.scratch, &call.log, job)
+}
+
+fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize) -> Result<(), String> {
+    // The plan's order: a step comes after all that it reads from, so one pass carries a made one on.
+    for at in 0..project.state.len() {
+        if project.state[at] != State::Waiting || !project.is_wanted[at] {
+            continue;
+        }
+        if project.needed[at].iter().any(|&before| project.state[before] == State::Left) {
+            project.state[at] = State::Left;
+            continue;
+        }
+        if project.needed[at].iter().any(|&before| project.state[before] != State::Made) {
+            continue;
+        }
+        let Some(slot) = place(api, pool)? else {
+            return Ok(());
+        };
+        free_seat(project, pool, crate::kind_name(&project.opened.planned.steps[at].kind));
+        let step = &project.opened.planned.steps[at];
+        let name = named(step, &project.opened.names);
+        let Some(open) = project.opened.run.unmade(step, &name)? else {
+            project.state[at] = State::Made;
+            pool.slots.free(slot);
+            continue;
+        };
+        let call = project.opened.run.staged(step, &name, None)?;
+        let running = begin(pool, project, &call, false)?;
+        project.opened.run.ran += 1;
+        project.state[at] = State::Running;
+        let program = Program::Step { at, open, stage: call.stage, log: call.log };
+        pool.proving.push(Proving { running, slot, project: number, program });
+        pool.most = pool.most.max(pool.proving.len());
+        pool.steps += 1;
+    }
+    Ok(())
+}
+
+/// Once its healthy trial has passed: the bugs' known answer, or their first copies.
+fn judge(project: &mut Project, number: usize, full: bool, again: bool, answers: &mut BTreeMap<String, String>)
+    -> Result<(), String> {
+    let run = &mut project.opened.run;
+    let library = &mut project.bugged[number];
+    library.phase = Phase::Done;
+    run.store.for_library(&run.state, &library.name);
+    let step = &library.plan.steps[library.trial];
+    let Some(judging) = Judging::open(&library.folder, &library.name, step, &mut run.store, full)? else {
+        return Ok(());
+    };
+    if !again {
+        if let Some(known) = judging.known() {
+            answers.insert(library.folder.clone(), known);
+            return Ok(());
+        }
+    }
+    library.judging = Some(judging);
+    next_round(project, number, answers)
+}
+
+/// The next copies of a library's bugs, or its answer once each bug has one.
+fn next_round(project: &mut Project, number: usize, answers: &mut BTreeMap<String, String>) -> Result<(), String> {
+    let run = &mut project.opened.run;
+    let library = &mut project.bugged[number];
+    library.phase = Phase::Done;
+    let Some(mut judging) = library.judging.take() else {
+        return Ok(());
+    };
+    library.copies = judging.copies();
+    if library.copies.is_empty() {
+        if let Some(said) = judging.answer(&run.store.store)? {
+            answers.insert(library.folder.clone(), said);
+        }
+        return Ok(());
+    }
+    run.store.for_library(&run.state, &library.name);
+    library.batch = Some(Batch::open(run, &library.plan.steps[library.trial], library.copies.len())?);
+    library.judging = Some(judging);
+    library.phase = Phase::Copying;
+    Ok(())
+}
+
+/// Starts the healthy trials of the libraries whose steps below are made.
+fn start_trials(
+    api: &Api, pool: &mut Pool, project: &mut Project, number: usize, full: bool, again: bool,
+    answers: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    for at in 0..project.bugged.len() {
+        if project.bugged[at].phase != Phase::Waiting {
+            continue;
+        }
+        if project.bugged[at].below.iter().any(|&step| project.state[step] == State::Left) {
+            project.bugged[at].phase = Phase::Done;
+            continue;
+        }
+        if project.bugged[at].below.iter().any(|&step| project.state[step] != State::Made) {
+            continue;
+        }
+        let Some(slot) = place(api, pool)? else {
+            return Ok(());
+        };
+        // Its plan can have a step that the builds' plan does another way: that one runs here, alone.
+        let mut is_there = true;
+        for below in 0..project.bugged[at].trial {
+            let kind = crate::kind_name(&project.bugged[at].plan.steps[below].kind);
+            if matches!(project.bugged[at].plan.steps[below].kind, Kind::Hashes) {
                 continue;
             }
-            if needed[at].iter().any(|&before| state[before] == State::Left) {
-                state[at] = State::Left;
-                continue;
-            }
-            if needed[at].iter().any(|&before| state[before] != State::Made) {
-                continue;
-            }
-            let Some(slot) = slots.take()? else {
-                is_full = true;
+            free_seat(project, pool, kind);
+            let library = &project.bugged[at];
+            let step = &library.plan.steps[below];
+            if project.opened.run.make(step, &named(step, &library.names))?.is_err() {
+                is_there = false;
                 break;
-            };
-            let step = &steps[at];
-            let name = name_of(step);
-            // The first stage that no running program has: one that was linked before has the logic.
-            run.store.seat = 0;
-            while proving.iter().any(|one| one.call.stage == run.store.stage_of(crate::kind_name(&step.kind))) {
-                run.store.seat += 1;
             }
-            let Some(open) = run.unmade(step, &name)? else {
-                state[at] = State::Made;
-                slots.free(slot);
+        }
+        if !is_there {
+            project.bugged[at].phase = Phase::Done;
+            pool.slots.free(slot);
+            continue;
+        }
+        let run = &mut project.opened.run;
+        let library = &mut project.bugged[at];
+        run.store.for_library(&run.state, &library.name);
+        let step = &library.plan.steps[library.trial];
+        run.needs_cache = true;
+        if project.logic_changed {
+            // A step with an axiom refuses its own file of a module that the logic has now.
+            run.open_stage(crate::kind_name(&step.kind))?;
+            for output in texts(&step.outputs) {
+                run.store.remove(&format!("{}/{output}", run.store.stage))?;
+            }
+        }
+        project.opened.load_pack();
+        let run = &mut project.opened.run;
+        let open = match run.unchecked(step, &library.name)? {
+            Checked::Kept(said) => {
+                pool.slots.free(slot);
+                library.phase = Phase::Done;
+                if said.contains("passes its trial") {
+                    judge(project, at, full, again, answers)?;
+                }
                 continue;
-            };
-            let call = run.staged(step, &name, None)?;
+            }
+            Checked::Open(open) => open,
+        };
+        run.give_pack(true)?;
+        let call = run.staged(step, &library.name, Some(&open.cache))?;
+        library.phase = Phase::Trying;
+        let running = begin(pool, project, &call, false)?;
+        project.opened.run.give_pack(false)?;
+        project.opened.run.ran += 1;
+        pool.proving.push(Proving { running, slot, project: number, program: Program::Trial { library: at, open, call, tries: 0 } });
+        pool.most = pool.most.max(pool.proving.len());
+        pool.trials += 1;
+    }
+    Ok(())
+}
+
+/// Starts copies while there is a place, those of the library that has the most left first: it ends last.
+fn start_copies(api: &Api, pool: &mut Pool, projects: &mut [Project]) -> Result<(), String> {
+    loop {
+        let mut chosen: Option<(usize, usize, usize)> = None;
+        for (number, project) in projects.iter().enumerate() {
+            for (at, library) in project.bugged.iter().enumerate() {
+                let Some(batch) = library.batch.as_ref().filter(|batch| batch.has_waiting()) else {
+                    continue;
+                };
+                let left = library.copies.len() - batch.done() - library.running;
+                if chosen.is_none_or(|(most, _, _)| left > most) {
+                    chosen = Some((left, number, at));
+                }
+            }
+        }
+        let Some((_, number, at)) = chosen else {
+            return Ok(());
+        };
+        let Some(slot) = place(api, pool)? else {
+            return Ok(());
+        };
+        let project = &mut projects[number];
+        let mut worker = 0;
+        while project.workers.contains(&worker) {
+            worker += 1;
+        }
+        let memory = (MEMORY_EACH * pool.places as u64).max(MEMORY_AT_LEAST);
+        let run = &mut project.opened.run;
+        let library = &mut project.bugged[at];
+        run.store.for_library(&run.state, &library.name);
+        if pool.steps_job == 0 {
             let Some(sandbox) = &run.sandbox else {
                 return Err(String::from("there is no sandbox"));
             };
-            if job == 0 {
-                job = sandbox.steps_job((MEMORY_EACH * places as u64).max(MEMORY_AT_LEAST))?;
-            }
-            let running = sandbox.begin(&call.program, &call.words, &call.stage, &call.scratch, &call.log, job)?;
-            run.ran += 1;
-            state[at] = State::Running;
-            proving.push(Proving { at, running, open, call, slot });
-            most = most.max(proving.len());
-            proved += 1;
+            pool.steps_job = sandbox.steps_job(memory)?;
+            pool.copies_job = sandbox.shared_job(memory)?;
         }
-        if proving.is_empty() {
-            if !is_full {
-                let took = started.elapsed().as_secs_f64();
-                let gigabytes = run.sandbox.as_ref().filter(|_| job != 0).map_or(0.0, |sandbox| sandbox.peak(job) as f64 / 1e9);
-                run.clock.say(&format!(
-                    "  side by side: {proved} steps in {took:.0} s, {most} at once at most, {:.1} processors busy on \
-                    average, {gigabytes:.1} GB at most", busy_in_all / took.max(1.0)
-                ));
+        let Some(batch) = &mut library.batch else {
+            return Err(String::from("a library without copies was to start one"));
+        };
+        let step = &library.plan.steps[library.trial];
+        let trying = batch.start(run, &library.name, step, &library.copies, worker, pool.copies_job)?;
+        let (running, (variant, worker, since)) = trying.parts();
+        library.running += 1;
+        project.workers.insert(worker);
+        let program = Program::Copy { library: at, variant, worker, since };
+        pool.proving.push(Proving { running, slot, project: number, program });
+        pool.most = pool.most.max(pool.proving.len());
+        pool.copies += 1;
+    }
+}
+
+/// Takes over what a program that ended wrote and printed.
+fn ended(
+    pool: &mut Pool, projects: &mut [Project], one: Proving, full: bool, again: bool,
+    answers: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    let Proving { running, slot, project: number, program } = one;
+    let project = &mut projects[number];
+    let Some(sandbox) = &project.opened.run.sandbox else {
+        return Err(String::from("there is no sandbox"));
+    };
+    let (code, busy) = sandbox.finish(running)?;
+    pool.busy += busy;
+    match program {
+        Program::Step { at, open, stage, log } => {
+            let step = &project.opened.planned.steps[at];
+            let name = named(step, &project.opened.names);
+            let said = said_in(&log)?;
+            let run = &mut project.opened.run;
+            run.clock.say(&format!("  {name}: proved beside {} others, {busy:.2} s on a processor", pool.proving.len()));
+            // Its outputs lie in the stage that it ran in.
+            run.store.stage = stage;
+            project.state[at] = match run.made(step, &name, open, code, said)? {
+                Ok(()) => State::Made,
+                Err(_) => State::Left,
+            };
+        }
+        Program::Trial { library: at, open, call, tries } => {
+            let said = said_in(&call.log)?;
+            let run = &mut project.opened.run;
+            let library = &mut project.bugged[at];
+            run.clock.say(&format!("  the program of {}: {busy:.2} s on a processor", library.name));
+            run.store.for_library(&run.state, &library.name);
+            // A file that another program holds for a moment says nothing: the program starts again.
+            if code != 0 && tries < BUSY_TRIES && said.contains(BUSY) {
+                wait_busy(&run.store.api, tries + 1);
+                run.store.remove(&format!("{}/{}", call.stage, open.cache))?;
+                run.give_pack(true)?;
+                let running = begin(pool, project, &call, false)?;
+                project.opened.run.give_pack(false)?;
+                let program = Program::Trial { library: at, open, call, tries: tries + 1 };
+                pool.proving.push(Proving { running, slot, project: number, program });
                 return Ok(());
             }
-            // Others hold all places: the first that is free starts the next step.
-            let slot = slots.wait()?;
-            slots.free(slot);
+            run.store.stage = call.stage;
+            let (code, said) = run.checked(open, &library.name, code, said)?;
+            library.phase = Phase::Done;
+            if trial::no_answer(&said, code).is_some() {
+                // The cache may be what is wrong.
+                for output in texts(&library.plan.steps[library.trial].outputs).iter().filter(|output| output.ends_with(".cache")) {
+                    run.store.remove(&format!("{}/{output}", run.store.stage))?;
+                }
+            } else if code == 0 && said.contains("passes its trial") {
+                judge(project, at, full, again, answers)?;
+            }
+        }
+        Program::Copy { library: at, variant, worker, since } => {
+            project.workers.remove(&worker);
+            let run = &mut project.opened.run;
+            let library = &mut project.bugged[at];
+            run.store.for_library(&run.state, &library.name);
+            library.running -= 1;
+            let Some(batch) = &mut library.batch else {
+                return Err(String::from("a copy ended that no library has"));
+            };
+            batch.take(run, &library.name, &library.copies, (variant, worker, since), code, busy)?;
+            if batch.is_done() {
+                if let (Some(batch), Some(judging)) = (library.batch.take(), library.judging.as_mut()) {
+                    judging.take(batch.close(run)?);
+                }
+                next_round(project, at, answers)?;
+            }
+        }
+    }
+    pool.slots.free(slot);
+    Ok(())
+}
+
+fn side_by_side(
+    api: &Api, pool: &mut Pool, projects: &mut [Project], full: bool, again: bool,
+    answers: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    let started = Instant::now();
+    pool.places = slots::places(api)?;
+    for project in projects.iter_mut() {
+        start_shared(project)?;
+    }
+    // How far it is, written over and over, is for a person who waits.
+    let is_watched = is_error_console(api);
+    loop {
+        pool.is_full = false;
+        for (number, project) in projects.iter_mut().enumerate() {
+            start_steps(api, pool, project, number)?;
+        }
+        for (number, project) in projects.iter_mut().enumerate() {
+            start_trials(api, pool, project, number, full, again, answers)?;
+        }
+        start_copies(api, pool, projects)?;
+        if pool.proving.is_empty() {
+            if !pool.is_full {
+                break;
+            }
+            // Others hold all places: the first that is free starts the next program.
+            let slot = pool.slots.wait()?;
+            pool.slots.free(slot);
             continue;
         }
-        let Some(sandbox) = &run.sandbox else {
+        if is_watched {
+            eprint!(
+                "\rcoil: side by side: {} steps, {} trials and {} runs of bugs started, {} run now   ", pool.steps,
+                pool.trials, pool.copies, pool.proving.len()
+            );
+        }
+        let Some(sandbox) = &projects[pool.proving[0].project].opened.run.sandbox else {
             return Err(String::from("there is no sandbox"));
         };
-        let waited: Vec<&crate::sandbox::Running> = proving.iter().map(|one| &one.running).collect();
-        let ended = sandbox.wait_any(&waited)?;
-        let one = proving.remove(ended);
-        let (code, busy) = sandbox.finish(one.running)?;
-        busy_in_all += busy;
-        let step = &steps[one.at];
-        let name = name_of(step);
-        let said = said_in(&one.call.log)?;
-        run.clock.say(&format!("  {name}: proved beside {} others, {busy:.2} s on a processor", proving.len()));
-        // Its outputs lie in the stage that it ran in.
-        run.store.stage = one.call.stage;
-        state[one.at] = match run.made(step, &name, one.open, code, said)? {
-            Ok(()) => State::Made,
-            Err(_) => State::Left,
-        };
-        slots.free(one.slot);
+        let waited: Vec<&Running> = pool.proving.iter().map(|one| &one.running).collect();
+        let at = sandbox.wait_any(&waited)?;
+        let one = pool.proving.remove(at);
+        ended(pool, projects, one, full, again, answers)?;
     }
+    if is_watched && pool.most > 0 {
+        eprintln!();
+    }
+    let took = started.elapsed().as_secs_f64();
+    if let Some(project) = projects.first_mut() {
+        let run = &mut project.opened.run;
+        let peak = |job: usize| run.sandbox.as_ref().filter(|_| job != 0).map_or(0.0, |sandbox| sandbox.peak(job) as f64 / 1e9);
+        let (steps_peak, copies_peak) = (peak(pool.steps_job), peak(pool.copies_job));
+        run.clock.say(&format!(
+            "  side by side: {} steps, {} trials and {} copies in {took:.0} s, {} at once at most, {:.1} processors \
+             busy on average, {steps_peak:.1} GB and for the copies {copies_peak:.1} GB at most",
+            pool.steps, pool.trials, pool.copies, pool.most, pool.busy / took.max(1.0)
+        ));
+    }
+    Ok(())
 }

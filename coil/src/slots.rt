@@ -9,10 +9,10 @@ use crate::win::{Api, STEP_LIMIT, WAITING, call, close, failed, limit, local_tim
 use windows::wide;
 
 /// No more places than this, however large the computer is: the waits of one run take at most 64 programs.
-const MOST: usize = 12;
+const MOST: usize = 16;
 /// The memory that a place stands for, and the processors.
-const BYTES_EACH: u64 = 8 << 30;
-const PROCESSORS_EACH: usize = 4;
+const BYTES_EACH: u64 = 4 << 30;
+const PROCESSORS_EACH: usize = 2;
 
 const PIPES: &str = "\\\\.\\pipe\\";
 const HELD: &str = "coil.slot.";
@@ -23,17 +23,26 @@ pub struct Slots {
     held: Vec<(usize, usize, usize)>,
 }
 
-/// The number of places of this computer: one for each four processors and each 8 GB of its memory, at least one.
-pub fn places(api: &Api) -> Result<usize, String> {
+/// The physical memory of the computer, all of it and what is free, in bytes.
+fn memory_status(api: &Api) -> Result<(u64, u64), String> {
     // MEMORYSTATUSEX: its size and the load, then the physical memory, all and free.
     let mut status: [u64; 8] = [64, 0, 0, 0, 0, 0, 0, 0];
     if call(api.kernel.get("GlobalMemoryStatusEx"), &[status.as_mut_ptr() as usize]) as u32 == 0 {
         return Err(failed("GlobalMemoryStatusEx"));
     }
+    Ok((status[1], status[2]))
+}
+
+pub fn free_memory(api: &Api) -> Result<u64, String> {
+    Ok(memory_status(api)?.1)
+}
+
+/// The number of places of this computer: one for each two processors and each 4 GB of its memory, at least one.
+pub fn places(api: &Api) -> Result<usize, String> {
     // ALL_PROCESSOR_GROUPS
     let processors = call(api.kernel.get("GetActiveProcessorCount"), &[0xffff]) as u32 as usize;
     // What a computer calls 64 GB is a little less.
-    let memory = ((status[1] + (BYTES_EACH / 2)) / BYTES_EACH) as usize;
+    let memory = ((memory_status(api)?.0 + (BYTES_EACH / 2)) / BYTES_EACH) as usize;
     Ok((processors / PROCESSORS_EACH).min(memory).clamp(1, MOST))
 }
 
