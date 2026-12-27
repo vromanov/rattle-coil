@@ -68,26 +68,38 @@ check("none of them counts as refused", "0 of 2 bugs are refused" in said, said[
 code, said = run("bugs", *two)
 check("run again, both are refused", code == 0 and "2 of 2 bugs are refused" in said, f"{code} {said[-600:]}")
 
-# A prover that is ended while it works, by its process.
+def ended(*words_of_bugs: str) -> tuple[str, str, int]:
+    """Runs `bugs`, ends the first prover that the run starts, by its process, and gives which, what was said and the
+    status."""
+    running = subprocess.Popen(
+        [str(coil), "bugs", str(words), *words_of_bugs], env=environment, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+    )
+    find = f"Get-CimInstance Win32_Process -Filter \"ParentProcessId={running.pid} and Name='rattle.exe'\" | Select-Object -First 1 -ExpandProperty ProcessId"
+    victim = ""
+    while not victim and running.poll() is None:
+        victim = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.strip()
+    if victim:
+        subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {victim} -Force"], check=True)
+    said = running.communicate()[0]
+    return victim, said, running.returncode
+
+
+# A prover that is ended while it works on one bug.
 four = ["digit_lost", "leading_zero", "digits_turned", "wrong_letter"]
-running = subprocess.Popen(
-    [str(coil), "bugs", str(words), *four], env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-    encoding="utf-8", errors="replace",
-)
-find = f"Get-CimInstance Win32_Process -Filter \"ParentProcessId={running.pid} and Name='rattle.exe'\" | Select-Object -First 1 -ExpandProperty ProcessId"
-victim = ""
-while not victim and running.poll() is None:
-    victim = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.strip()
-if victim:
-    subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {victim} -Force"], check=True)
-said = running.communicate()[0]
+victim, said, status = ended(*four, "--alone")
 told = verdicts(said, four)
 lost = [name for name in four if told.get(name, "").startswith("unknown: no answer")]
 check("a prover was ended", bool(victim), said[-600:])
-check("its bug is unknown, and the run says so", len(lost) == 1 and running.returncode == 2, f"{victim} {told} {running.returncode}")
+check("its bug is unknown, and the run says so", len(lost) == 1 and status == 2, f"{victim} {told} {status}")
 check("it does not count as refused", "3 of 4 bugs are refused" in said, said[-600:])
 code, said = run("bugs", *lost)
 check("run again, it is refused", code == 0 and "1 of 1 bugs are refused" in said, f"{code} {said[-600:]}")
+
+# The same while it works on a run that bugs share: they run again, and each gets its answer.
+victim, said, status = ended(*four, "--again")
+check("a prover of a shared run was ended", bool(victim), said[-600:])
+check("its bugs run again, and each is refused", status == 0 and "4 of 4 bugs are refused" in said, f"{status} {said[-600:]}")
 check("the library's file is as it was", source.read_bytes() == original)
 
 print(f"{len(failed)} failed")
