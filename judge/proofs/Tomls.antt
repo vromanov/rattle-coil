@@ -1,7 +1,6 @@
 -- What a text of a bug file says when it is read from the middle. Only lists and numbers are here.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.judge.specs use after_quotes, begins, belongs, closes, front, over, pair, pair_of, pair_with, quoted, skip, step, table, value, wrong,
   Next, Reads
 from Rattle.judge.types use text-Kind, toml-Item
@@ -27,14 +26,6 @@ pub front_is_taken : (kind : text-Kind) (text : List ℕ) (n : ℕ) → n + leng
 front_is_taken kind [] n count = grind auto
 front_is_taken kind (x ∷ rest) zero count = grind (auto, skip_is_shorter kind rest)
 front_is_taken kind (x ∷ rest) (suc n) count = grind (auto, skip_is_shorter kind rest, front_is_taken kind rest n)
-
--- Where the text between three quotes begins.
-pub many_lines : (text : List ℕ) (at quote : ℕ) → get_elem? text at ≡ some quote → (quote ≡ 34) ⊎ (quote ≡ 39)
-  → closes quote true (drop at text) ≡ true
-  → value (drop at text)
-    ≡ quoted quote true false (cond (begins [ 10 ] (drop (at + 3) text)) (drop (at + 4) text) (drop (at + 3) text))
-many_lines text at quote at_quote is_quote three =
-  grind (auto, drop_next text at at_quote, drop-drop 3 at text, drop-drop 4 at text)
 
 -- If a text says something, so does its rest.
 pub after_over : (text rest : List ℕ) (items : List toml-Item) → step text ≡ over rest → Reads text items
