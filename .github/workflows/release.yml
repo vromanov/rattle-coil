@@ -12,8 +12,8 @@ permissions:
 env:
   # The zip of a candidate, made on the maintainer's computer. Its toolchain and its licenses go into this release: a runner has too
   # little memory to build `rattle.exe` and to prove the standard library.
-  SEED_URL: ""
-  SEED_SHA256: ""
+  SEED_URL: "https://github.com/vromanov/rattle-coil/releases/download/v0.1.0-rc.1/coil-0.1.0-rc.1-windows-x64.zip"
+  SEED_SHA256: "88ec9f1851ed7312705a209ae2656ba64d151e8707428f1e117a4cc4436a036d"
 
 jobs:
   zip:

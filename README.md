@@ -50,9 +50,8 @@ You need:
 
 ### Get `coil`
 
-**There is no release yet.** A release will be one file, `coil-X.Y.Z-windows-x64.zip`, with `coil.exe`, the toolchain,
-the proved standard library and the folder `licenses`, and its checksum in `SHA256SUMS`. Until then you need a copy of
-`coil.exe` to [build it from source](docs/toolchain.md), so today only people who have one can go on.
+Take the zip of the newest version from [Releases](https://github.com/vromanov/rattle-coil/releases). It holds
+`coil.exe`, the toolchain, the proved standard library and the folder `licenses`. Its checksum stands in `SHA256SUMS`.
 
 The program is not signed. At the first start of a downloaded copy, Windows SmartScreen shows **Windows protected
 your PC**, with an unknown publisher. Before you go on, check that the file is the released one:

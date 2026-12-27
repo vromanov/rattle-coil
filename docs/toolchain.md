@@ -1,6 +1,6 @@
 # Building `coil` and its toolchain from source
 
-Most people don't need this: a release is a zip that holds both. There is no release yet.
+Most people don't need this: a [release](https://github.com/vromanov/rattle-coil/releases) is a zip that holds both.
 
 `coil` is written in Rattle and builds itself, so the first `coil.exe` of a computer is a copy of another one's, as
 with any compiler that builds itself.
