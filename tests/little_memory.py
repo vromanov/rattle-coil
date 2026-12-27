@@ -55,7 +55,7 @@ def beside(said: str) -> list[str]:
 
 
 (toolchain / "replay" / "delays").write_text(
-    "3000 theorem --crate-name core --library-crates core --output \n", encoding="utf-8"
+    "8000 theorem --crate-name core --library-crates core --output \n", encoding="utf-8"
 )
 # 200 GB: more than any step is taken to need. 36: a small step fits beside the theorem of `core`, the one of `std`
 # does not. 12: a computer of 16 GB.
