@@ -1,0 +1,2 @@
+# What `coil exe` reads: the stand-in for rattle.exe in the tests of coil. It has no proofs.
+rattle_binary(name = "replay", deps = ["@rattle//library/std", "@kit//windows"])

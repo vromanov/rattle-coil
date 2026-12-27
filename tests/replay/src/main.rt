@@ -1,0 +1,250 @@
+//! Stands in for `rattle.exe` in the tests of `coil`, in a test toolchain: it gives back what the real one gave for the
+//! same call, at once. `coil` knows nothing of it. Nothing here is promised, and nothing it says proves anything.
+//!
+//! A call is known by its words and by the files below `crates/` of its stage. Its record lies in the folder `replay`
+//! beside this program. A file that a step wrote is given back as a short text made from its path and the digest of what
+//! the real one wrote, so the records are small, and a later call that reads it finds the same record again.
+//!
+//! If the folder `replay` has a file `real`, the program records: it runs the program that this file names, and writes
+//! down what it did. A file `delays` there, a line `MILLISECONDS TEXT` each, makes a call whose words hold TEXT end
+//! later: a test can so place a change while the call runs.
+
+use std::collections::BTreeSet;
+use std::fs;
+use windows::{Function, Library, wide};
+
+/// FNV-1a: the records need no more than that two texts differ.
+fn digest(bytes: &[u8]) -> String {
+    let mut found: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        found ^= byte as u64;
+        found = found.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{found:016x}")
+}
+
+/// The files below `root`, each by its path from the stage, and the folders of caches, which are not walked.
+fn walk(root: &str, files: &mut BTreeSet<String>, caches: &mut BTreeSet<String>) {
+    let mut open = vec![String::from(root)];
+    while let Some(folder) = open.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = format!("{folder}/{name}");
+            if entry.path().is_dir() {
+                if name.ends_with(".cache") {
+                    caches.insert(path);
+                } else {
+                    open.push(path);
+                }
+            } else {
+                files.insert(path);
+            }
+        }
+    }
+}
+
+/// Whether a file of the stage was written by no step: what a person wrote, and what is given back as it was.
+fn is_source(path: &str) -> bool {
+    [".rt", ".antt", ".toml", ".bazel", ".verdict.axioms"].iter().any(|end| path.ends_with(end))
+}
+
+/// What a step's file holds under the stand-in.
+fn placeholder(path: &str, real: &str) -> String {
+    format!("stand-in {path} {real}\n")
+}
+
+/// The name of this call, and a line for each file that it is made of. While recording, a step's file holds what the
+/// real program wrote, and counts as what the stand-in would give in its place.
+fn call_of(words: &[String], is_recording: bool) -> (String, String) {
+    let (mut files, mut caches) = (BTreeSet::new(), BTreeSet::new());
+    walk("crates", &mut files, &mut caches);
+    let mut made_of = String::new();
+    for path in &files {
+        let text = fs::read(path).unwrap_or_default();
+        let found = if is_recording && !is_source(path) {
+            digest(placeholder(path, &digest(&text)).as_bytes())
+        } else {
+            digest(&text)
+        };
+        made_of.push_str(&format!("{path} {found}\n"));
+    }
+    let all = format!("{}\n\n{made_of}", words.join("\n"));
+    (digest(all.as_bytes()), made_of)
+}
+
+fn pause(records: &str, line: &str) {
+    let delays = fs::read_to_string(format!("{records}/delays")).unwrap_or_default();
+    for delay in delays.lines() {
+        if let Some((millis, text)) = delay.split_once(' ') {
+            if line.contains(text) {
+                let millis: u64 = millis.parse().unwrap_or(0);
+                std::thread::sleep(std::time::Duration::from_millis(millis));
+            }
+        }
+    }
+}
+
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or(".", |(parent, _)| parent)
+}
+
+fn put(path: &str, text: &[u8]) -> Result<(), String> {
+    fs::create_dir_all(parent(path)).map_err(|error| format!("{path} can't be made: {error}"))?;
+    fs::write(path, text).map_err(|error| format!("{path} can't be written: {error}"))
+}
+
+/// Does what the record says the real program did, and gives its exit code.
+fn replay(records: &str, call: &str, made_of: &str, words: &[String]) -> Result<i32, String> {
+    let Ok(record) = fs::read_to_string(format!("{records}/{call}.call")) else {
+        println!("error: the stand-in has no record of this call ({call}): {}\n{made_of}", words.join(" "));
+        return Ok(3);
+    };
+    let (head, log) = record.split_once("\nlog\n").ok_or_else(|| format!("the record {call} has no log"))?;
+    let mut code = 3;
+    for line in head.lines() {
+        let fields: Vec<&str> = line.split(' ').collect();
+        match fields.as_slice() {
+            ["code", found] => code = found.parse().map_err(|_| format!("the record {call} has no code"))?,
+            ["out", path, real] => put(path, placeholder(path, real).as_bytes())?,
+            ["keep", path, file] => {
+                let text = fs::read(format!("{records}/{file}")).map_err(|error| format!("{file}: {error}"))?;
+                put(path, &text)?;
+            }
+            // Written once: a copy's cache has second names of the healthy one's files, which no program may change.
+            ["cache", path] => {
+                let marker = format!("{path}/stand-in");
+                if !std::path::Path::new(&marker).exists() {
+                    put(&marker, b"stand-in\n")?;
+                }
+            }
+            _ => return Err(format!("the record {call} has the line `{line}`")),
+        }
+    }
+    print!("{log}");
+    Ok(code)
+}
+
+/// Words as one command line that Windows splits into them again. None of the compiler's words ends in a backslash
+/// inside quotes, or holds a quote.
+fn command_line(words: &[String]) -> String {
+    let quoted: Vec<String> = words.iter().map(|word| {
+        if word.is_empty() || word.contains(' ') { format!("\"{word}\"") } else { word.clone() }
+    }).collect();
+    quoted.join(" ")
+}
+
+fn call(function: Function, arguments: &[usize]) -> usize {
+    unsafe { function.call(arguments) }
+}
+
+/// Runs the real program with what it prints in the file `said`, and gives its exit code.
+fn run(program: &str, words: &[String], said: &str) -> Result<i32, String> {
+    let Some(kernel) = Library::load("kernel32.dll") else {
+        return Err(String::from("Windows has no kernel32.dll"));
+    };
+    // SECURITY_ATTRIBUTES: the file's handle goes to the program that is started.
+    let inherited: [u64; 3] = [24, 0, 1];
+    let file = wide(said);
+    // GENERIC_WRITE, shared with readers, CREATE_ALWAYS.
+    let output = call(kernel.get("CreateFileW"), &[file.as_ptr() as usize, 0x4000_0000, 1, inherited.as_ptr() as usize, 2, 0x80, 0]);
+    if output == usize::MAX {
+        return Err(format!("{said} can't be written"));
+    }
+    // STARTUPINFOW with STARTF_USESTDHANDLES.
+    let mut startup: [u64; 13] = [0; 13];
+    startup[0] = 104;
+    startup[7] = 0x100 << 32;
+    startup[11] = output as u64;
+    startup[12] = output as u64;
+    let name = wide(&program.replace('/', "\\"));
+    let mut all = vec![String::from(program)];
+    all.extend(words.iter().cloned());
+    let mut line = wide(&command_line(&all));
+    let mut process: [u64; 3] = [0; 3];
+    let started = call(kernel.get("CreateProcessW"), &[
+        name.as_ptr() as usize, line.as_mut_ptr() as usize, 0, 0, 1, 0, 0, 0, startup.as_ptr() as usize,
+        process.as_mut_ptr() as usize,
+    ]);
+    if started as u32 == 0 {
+        return Err(format!("{program} can't be started"));
+    }
+    call(kernel.get("WaitForSingleObject"), &[process[0] as usize, 0xffff_ffff]);
+    let mut code: [u32; 1] = [3];
+    call(kernel.get("GetExitCodeProcess"), &[process[0] as usize, code.as_mut_ptr() as usize]);
+    for handle in [process[0] as usize, process[1] as usize, output] {
+        call(kernel.get("CloseHandle"), &[handle]);
+    }
+    Ok(code[0] as i32)
+}
+
+/// Runs the real program in this stage, and writes down what it did.
+fn record(records: &str, real: &str, call_name: &str, words: &[String]) -> Result<i32, String> {
+    let (mut before, mut caches) = (BTreeSet::new(), BTreeSet::new());
+    for root in ["crates", "external"] {
+        walk(root, &mut before, &mut caches);
+    }
+    let said = format!("{records}/{call_name}.said");
+    let code = run(real.trim(), words, &said)?;
+    let (mut after, mut caches) = (BTreeSet::new(), BTreeSet::new());
+    for root in ["crates", "external"] {
+        walk(root, &mut after, &mut caches);
+    }
+    let mut record = format!("code {code}\n");
+    for path in after.difference(&before) {
+        let text = fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+        if path.ends_with(".verdict.axioms") {
+            let file = format!("{}.keep", digest(&text));
+            put(&format!("{records}/{file}"), &text)?;
+            record.push_str(&format!("keep {path} {file}\n"));
+        } else {
+            record.push_str(&format!("out {path} {}\n", digest(&text)));
+        }
+    }
+    for path in &caches {
+        record.push_str(&format!("cache {path}\n"));
+    }
+    let log = fs::read(&said).map_err(|error| format!("{said}: {error}"))?;
+    let log = String::from_utf8_lossy(&log).into_owned();
+    let _ = fs::remove_file(&said);
+    print!("{log}");
+    record.push_str("log\n");
+    record.push_str(&log);
+    put(&format!("{records}/{call_name}.call"), record.as_bytes())?;
+    Ok(code)
+}
+
+fn stand_in() -> Result<i32, String> {
+    let mut words: Vec<String> = std::env::args().skip(1).collect();
+    // A line too long for Windows comes in a file.
+    if words == [String::from("@tmp/words")] {
+        let file = fs::read_to_string("tmp/words").map_err(|error| format!("tmp/words: {error}"))?;
+        words = file.lines().map(String::from).collect();
+    }
+    let me = std::env::current_exe().map_err(|error| format!("where this program lies isn't known: {error}"))?;
+    let me = me.display().to_string().replace('\\', "/");
+    let records = format!("{}/replay", parent(&me));
+    let real = fs::read_to_string(format!("{records}/real")).ok();
+    let (name, made_of) = call_of(&words, real.is_some());
+    pause(&records, &words.join(" "));
+    match real {
+        Some(real) => record(&records, &real, &name, &words),
+        None => replay(&records, &name, &made_of, &words),
+    }
+}
+
+fn main() {
+    let code = match stand_in() {
+        Ok(code) => code,
+        Err(problem) => {
+            println!("error: the stand-in: {problem}");
+            3
+        }
+    };
+    std::process::exit(code);
+}
