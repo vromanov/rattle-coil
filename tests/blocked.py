@@ -13,6 +13,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from aside import discard  # noqa: E402
+
 coil, scratch, toolchain, shared = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 for above in (shared, *shared.parents):
     if above.parent.name == "toolchains" and (above.parent.parent / "current").is_file():
@@ -88,7 +91,7 @@ def main() -> int:
         if unread is not None and unread.poll() is None:
             unread.kill()
             unread.communicate()
-        shutil.rmtree(scratch)
+        discard(scratch)
     print(f"{len(failed)} not as wanted" if failed else "all as wanted")
     return 1 if failed else 0
 

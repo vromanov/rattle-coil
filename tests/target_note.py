@@ -12,6 +12,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from aside import discard  # noqa: E402
+
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:4])
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
@@ -122,6 +125,6 @@ check("all: each note under its library", code == 0 and sum(ALONE in n for n in 
       and sum(PICKED in n for n in notes(said)) == 1, said)
 check("all: ends by naming what isn't proved for Windows", last.endswith("for a `cfg` on the target: picks"), said)
 
-shutil.rmtree(scratch, ignore_errors=True)
+discard(scratch)
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)

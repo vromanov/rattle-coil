@@ -15,6 +15,9 @@ import subprocess
 import sys
 import zipfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from aside import discard  # noqa: E402
+
 sys.dont_write_bytecode = True
 release = pathlib.Path(__file__).resolve().parent.parent / "release"
 spec = importlib.util.spec_from_file_location("release_licenses", release / "licenses.py")
@@ -75,7 +78,7 @@ def locked(name: str, uses: tuple[str, ...] = (), registry: bool = True) -> str:
 
 
 def made() -> None:
-    shutil.rmtree(root, ignore_errors=True)
+    discard(root)
     for name in [*REQUIRED, *THIRD_PARTY]:
         put(name, f"the text of {name}\n")
     put("fork/x86-model/x86/NOTICE", "Terms are in ../third_party/cephes/readme. More.\n")
@@ -103,7 +106,7 @@ def made() -> None:
 
 def run() -> tuple[int, str, pathlib.Path]:
     out = root / "out"
-    shutil.rmtree(out, ignore_errors=True)
+    discard(out)
     sources = licenses.Sources(root / "coil", root / "fork", root / "sysroot", (root / "registry",))
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
@@ -185,6 +188,6 @@ for name in ("LICENSE", "NOTICE", "rattle.txt", "crates/itoa-1.0.0.txt", "conten
     check(f"no zip without {name}", done.returncode == 1 and name in done.stderr.replace("\\", "/") and not (root / "no").exists(), done.stderr)
     (out / name).write_bytes(kept)
 
-shutil.rmtree(root)
+discard(root)
 print(f"{len(failed)} failed" if failed else "all passed")
 sys.exit(1 if failed else 0)

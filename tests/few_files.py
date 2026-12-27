@@ -17,6 +17,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from aside import discard  # noqa: E402
+
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 # A shared part of one's own is kept: without it the toolchain's is taken.
 environment = {name: value for name, value in os.environ.items() if name == "COIL_SHARED" or not name.startswith("COIL_")}
@@ -286,7 +289,7 @@ try:
     check("the copies that lazy made are gone", not folders, f"{code} {folders} {said[-600:]}")
     check("and what it found was read", "isn't there" not in said and "can't be read" not in said, said[-600:])
 finally:
-    shutil.rmtree(scratch, ignore_errors=True)
+    discard(scratch)
 
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)

@@ -12,6 +12,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from aside import discard  # noqa: E402
+
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
@@ -160,7 +163,7 @@ def main() -> int:
         write(ring / "base" / "crates.paths", "../app\n")
         refuses("a circle between two folders ends", ring / "app", "circle")
     finally:
-        shutil.rmtree(scratch)
+        discard(scratch)
     print(f"{len(failed)} not as wanted" if failed else "all as wanted")
     return 1 if failed else 0
 

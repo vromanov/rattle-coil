@@ -13,6 +13,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from aside import discard  # noqa: E402
+
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:4])
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
@@ -117,6 +120,6 @@ code, said = run("extremes", "cases")
 check("extremes: a program without case lines is told their form",
       code == 2 and "it printed `usage: cases FILE`" in said and "NAME TIME MEMORY" in said, said)
 
-shutil.rmtree(scratch, ignore_errors=True)
+discard(scratch)
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)

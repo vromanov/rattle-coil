@@ -14,6 +14,9 @@ import struct
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from aside import discard  # noqa: E402
+
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:5])
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
@@ -94,7 +97,7 @@ for step in plan.split("\nstep "):
     if any(line.startswith("o crates/") for line in lines):
         needed |= {line.removeprefix("i external/") for line in lines if line.startswith("i external/")}
 os.rmdir(root / "external")
-shutil.rmtree(root)
+discard(root)
 missing = [name for name in needed if name not in files and not any(one.startswith(name.rstrip("/") + "/") for one in files)]
 check(f"all {len(needed)} inputs of `words` below external are there", bool(needed) and not missing, str(missing[:5]))
 check("and the two large contracts", all(any(one.endswith(f"/{name}") for one in files) for name in ("core.contracts", "std.contracts")))

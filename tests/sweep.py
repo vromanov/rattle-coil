@@ -13,6 +13,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from aside import discard  # noqa: E402
+
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:4])
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
@@ -147,7 +150,7 @@ def main() -> int:
     finally:
         for pid in sweepers():
             subprocess.run(["taskkill", "/F", "/PID", pid], capture_output=True)
-        shutil.rmtree(scratch)
+        discard(scratch)
     print(f"{len(failed)} not as wanted" if failed else "all as wanted")
     return 1 if failed else 0
 
