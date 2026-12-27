@@ -2,13 +2,20 @@
 //! verdict was about, and written only if each function of the program has in it the machine code of the proved program
 //! for Linux. What is compared is decided in the proved library `same`. Nothing is said of the system layer, the linker,
 //! the loader or Windows.
+//!
+//! The MIR is that of `build`: with a compiler that writes `FILE.map`, a program's verdict writes the MIR that it
+//! verified, in place of an executable that nothing reads. What the verdict decides is the same either way: the compiler
+//! asks the prover's `check_program` first, which isn't told, and only then does `--mir` choose what is written (the
+//! port's `compiler/cli/rattle/src/proofs.rt`, `verdict`).
 
 use crate::build;
+use crate::crates::Known;
+use crate::project::{self, Places};
 use crate::rules;
 use crate::store;
-use crate::trial::{self, Opened, text};
+use crate::trial::{self, Opened, text, texts};
 use crate::win::Api;
-use plan::{Kind, Step};
+use plan::{Kind, Library, Step};
 use same::map::{self, Read};
 use same::{Item, Kind as ItemKind, Program};
 use std::path::Path;
@@ -16,49 +23,65 @@ use std::path::Path;
 /// Words of a source that make its code depend on the system.
 const SYSTEM_WORDS: [&str; 4] = ["target_os", "target_family", "cfg(windows", "cfg(unix"];
 
+/// How each `FILE.map` begins. A compiler that writes them has these words in it.
+const MAP_WORDS: &[u8] = b"coil-map ";
+
 const WINDOWS: &str = "x86_64-windows";
 const LINUX: &str = "x86_64-linux";
 
-/// Whether a source of a crate of the project names the system in a `cfg`. The MIR is that of the Linux build, so the
-/// program for Windows would take the branch for Linux.
-fn system_branch(project: &str, names: &[String]) -> Result<Option<String>, String> {
-    for name in names {
-        let folder = format!("{project}/{name}");
-        if !Path::new(&folder).is_dir() {
+/// Whether the compiler of this file writes `FILE.map`.
+fn writes_maps(compiler: &str) -> Result<bool, String> {
+    Ok(store::read(compiler)?.windows(MAP_WORDS.len()).any(|words| words == MAP_WORDS))
+}
+
+/// The first source of the project's crates among these that has a line that `holds`.
+fn source_with<'a>(libraries: impl Iterator<Item = &'a Library>, places: &Places, holds: fn(&str) -> bool)
+    -> Result<Option<String>, String> {
+    for library in libraries {
+        let folder = text(&library.folder);
+        if !folder.starts_with("crates/") {
             continue;
         }
-        for file in rules::files(&folder, "src", "")? {
-            let data = store::read(&format!("{folder}/{file}"))?;
-            let source = String::from_utf8_lossy(&data);
-            for line in source.lines() {
-                let line = line.trim_start();
-                if line.starts_with("#[cfg") || line.starts_with("#![cfg") || line.contains("cfg!(") {
-                    if SYSTEM_WORDS.iter().any(|word| line.contains(word)) {
-                        return Ok(Some(format!("{name}/{file}")));
-                    }
-                }
+        let real = places.real(&folder);
+        for file in texts(&library.sources) {
+            let data = store::read(&format!("{real}/{file}"))?;
+            if String::from_utf8_lossy(&data).lines().any(|line| holds(line.trim_start())) {
+                return Ok(Some(format!("{}/{file}", text(&library.name))));
             }
         }
     }
     Ok(None)
 }
 
-/// The verdict's step once more, so that it writes the MIR that it verified in place of the executable.
-fn mir_step(verdict: &Step, mir: &str) -> Step {
-    let mut words = verdict.words.clone();
-    if let Some(at) = words.iter().position(|word| word == b"--output") {
-        if let Some(output) = words.get_mut(at + 1) {
-            *output = mir.as_bytes().to_vec();
+/// Machine code that a source writes itself, which a file of MIR can't hold.
+fn has_assembly(line: &str) -> bool {
+    !line.starts_with("//") && line.contains("asm fn ")
+}
+
+/// A `cfg` that names the system. The MIR is that of the Linux build, so the program for Windows would take the branch
+/// for Linux.
+fn names_the_system(line: &str) -> bool {
+    (line.starts_with("#[cfg") || line.starts_with("#![cfg") || line.contains("cfg!("))
+        && SYSTEM_WORDS.iter().any(|word| line.contains(word))
+}
+
+/// Has each program's verdict of the plan write its MIR, if the compiler writes maps. A program with machine code of
+/// its own keeps the plain verdict: the compiler refuses to write that into a file of MIR.
+pub fn one_verdict(planned: &mut plan::Plan, libraries: &[Library], places: &Places, compiler: &str) -> Result<(), String> {
+    let plan::Plan { steps, below, .. } = planned;
+    if !steps.iter().any(|step| matches!(step.kind, Kind::Verdict)) || !writes_maps(compiler)? {
+        return Ok(());
+    }
+    for step in steps.iter_mut() {
+        let (true, Some(number)) = (matches!(step.kind, Kind::Verdict), step.library) else {
+            continue;
+        };
+        let numbers = below.get(number).into_iter().flatten().copied().chain([number]);
+        if source_with(numbers.filter_map(|number| libraries.get(number)), places, has_assembly)?.is_none() {
+            step.words.push(b"--mir".to_vec());
         }
     }
-    words.push(b"--mir".to_vec());
-    Step {
-        kind: Kind::Verdict,
-        library: verdict.library,
-        words,
-        inputs: verdict.inputs.clone(),
-        outputs: vec![mir.as_bytes().to_vec()],
-    }
+    Ok(())
 }
 
 /// The step that compiles the MIR for one system, with the limits that the verdict had.
@@ -201,38 +224,58 @@ pub fn compare(linux_file: &str, windows_file: &str) -> Result<bool, String> {
     }
 }
 
-/// Builds the proved program of the crate for Windows into `file`, or says what stands against it.
-pub fn exe(folder: &str, file: &str, is_listed: bool) -> Result<bool, String> {
-    let api = Api::open()?;
-    let (project, name) = trial::library_folder(&api, folder)?;
-    let rule = rules::rule(&format!("{project}/{name}/BUILD.bazel"))?;
+/// What stands against making the program of this crate from its verdict, asked before anything is proved.
+fn refusal(api: &Api, folder: &str) -> Result<(String, String), String> {
+    let (folder, name) = trial::library_folder(api, folder)?;
+    let rule = rules::rule(&format!("{folder}/{name}/BUILD.bazel"))?;
     if !rule.program {
         return Err(format!("{name} is a library: `--proved` makes the program of a `rattle_binary`"));
     }
     if !rule.proved || !rule.foreign.is_empty() {
         return Err(format!("{name} gets no verdict, as it calls foreign code or says `proved = False`: `--proved` needs one"));
     }
+    let toolchain_folder = trial::toolchain_folder();
+    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+    if !writes_maps(&format!("{toolchain_folder}/{}", toolchain.rattle))? {
+        return Err(format!(
+            "the toolchain {toolchain_folder} can't do `--proved`, as its compiler writes no FILE.map: one that is laid \
+             from rattle-windows-fork f8a5dfa68 or later can, named in COIL_TOOLCHAIN"
+        ));
+    }
+    let mut places = Places { project: folder.clone(), toolchain: toolchain_folder, crates: Known::new() };
+    let libraries = project::libraries(api, &[format!("crates/{name}")], "", &toolchain, &mut places, true)?;
+    if let Some(source) = source_with(libraries.iter(), &places, names_the_system)? {
+        return Err(format!("{source} has a `cfg` on the system: the program for Windows would take the branch for Linux"));
+    }
+    if let Some(source) = source_with(libraries.iter(), &places, has_assembly)? {
+        return Err(format!("{source} has an `asm fn`, whose machine code a file of MIR can't hold"));
+    }
+    Ok((folder, name))
+}
+
+/// Builds the proved program of the crate for Windows into `file`, or says what stands against it.
+pub fn exe(folder: &str, file: &str, is_listed: bool) -> Result<bool, String> {
+    let api = Api::open()?;
+    let (_, name) = refusal(&api, folder)?;
     if !build::build(folder, false, false)? {
         return Ok(false);
     }
 
     let mut opened = trial::open(folder, "build", true)?;
-    let done = proved(&mut opened, &project, &name, file, is_listed);
+    // As `build` does: a step's record names the pack, so without it each step of the build would be proved once more.
+    opened.pack_steps()?;
+    let done = proved(&mut opened, &name, file, is_listed);
     opened.close()?;
     done
 }
 
-fn proved(opened: &mut Opened, project: &str, name: &str, file: &str, is_listed: bool) -> Result<bool, String> {
-    if let Some(source) = system_branch(project, &opened.names)? {
-        return Err(format!("{source} has a `cfg` on the system: the program for Windows would take the branch for Linux"));
-    }
+fn proved(opened: &mut Opened, name: &str, file: &str, is_listed: bool) -> Result<bool, String> {
     // What the answer of `build` rests on can be there without the files of its steps.
     let (passed, said) = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names)?;
     if !passed {
         return Err(said);
     }
     let beside = format!("crates/{name}/{name}.proved");
-    let mir = format!("{beside}/program.mir");
     let linux_output = format!("{beside}/program.linux");
     let windows_output = format!("{beside}/program.exe");
     let steps = {
@@ -241,11 +284,14 @@ fn proved(opened: &mut Opened, project: &str, name: &str, file: &str, is_listed:
         else {
             return Err(format!("{name} has no step of a verdict"));
         };
+        // The verdict of this plan wrote the MIR where an executable would be.
+        let Some(mir) = verdict.outputs.first().map(|output| text(output)) else {
+            return Err(format!("the verdict of {name} writes nothing"));
+        };
         let crate_name = verdict.words.windows(2)
             .find(|pair| pair[0] == b"--crate-name")
             .map_or_else(|| String::from(name), |pair| text(&pair[1]));
         [
-            mir_step(verdict, &mir),
             compile_step(verdict, &crate_name, &mir, LINUX, &linux_output),
             compile_step(verdict, &crate_name, &mir, WINDOWS, &windows_output),
         ]

@@ -92,7 +92,8 @@ bisect.exe: 176 functions have the proved code, 93 of them call the system layer
 bisect.exe: 139 functions more run in Windows alone, 82 KB of code that nothing proves: its entry and system layer (--layer names them)
 ```
 
-It runs `build`, has the verdict write out the MIR that it proved, and compiles that file for Linux and for Windows.
+It runs `build`, whose verdict writes out the MIR that it proved, and compiles that file for Linux and for Windows.
+What the verdict decides is the same as without that file: the prover is asked first, and isn't told which is written.
 The compiler writes beside each program a map: where each item lies, and which places in it name another item. The
 library `same` compares the two, and FILE is written only if all of this holds:
 

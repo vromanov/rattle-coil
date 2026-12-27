@@ -1090,7 +1090,8 @@ fn open_locked(
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
     // The folder that was named comes first among the libraries.
     let made = if is_build { plan::plan(&libraries, &tools) } else { plan::trial(&libraries, &tools, 0) };
-    let planned = made.map_err(|error| crate::refusal(&error, &names))?;
+    let mut planned = made.map_err(|error| crate::refusal(&error, &names))?;
+    crate::proved::one_verdict(&mut planned, &libraries, &places, &format!("{toolchain_folder}/{}", toolchain.rattle))?;
 
     clock.phase("reading the project and planning", begun);
     let begun = Instant::now();
@@ -1135,12 +1136,14 @@ pub fn plan_of(api: &Api, tools: &Tools, project_folder: &str, name: &str, is_bu
     -> Result<(plan::Plan, Vec<String>, Vec<plan::Library>), String> {
     let toolchain_folder = toolchain_folder();
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+    let compiler = format!("{toolchain_folder}/{}", toolchain.rattle);
     let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
     let roots = [format!("crates/{name}")];
     let libraries = project::libraries(api, &roots, "", &toolchain, &mut places, is_build)?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
     let made = if is_build { plan::plan(&libraries, tools) } else { plan::trial(&libraries, tools, 0) };
-    let planned = made.map_err(|error| crate::refusal(&error, &names))?;
+    let mut planned = made.map_err(|error| crate::refusal(&error, &names))?;
+    crate::proved::one_verdict(&mut planned, &libraries, &places, &compiler)?;
     Ok((planned, names, libraries))
 }
 

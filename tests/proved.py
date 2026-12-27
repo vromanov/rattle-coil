@@ -2,8 +2,8 @@
 
     py -I tests/proved.py COIL SCRATCH TOOLCHAIN
 
-TOOLCHAIN is a proved toolchain whose compiler writes `FILE.map`. SCRATCH doesn't exist yet. The test writes a small
-proved program, has it built, then changes one byte of the program for Windows in each kind of item and asks `coil same`
+TOOLCHAIN is a proved toolchain. If its compiler writes no `FILE.map`, `--proved` says so before it proves anything,
+and the rest is skipped. SCRATCH doesn't exist yet. The test writes a small proved program, has it built, then changes one byte of the program for Windows in each kind of item and asks `coil same`
 about the two files. Last come the programs and maps that are refused.
 """
 
@@ -76,6 +76,53 @@ pub fn name() -> &'static str {
     "windows"
 }
 """
+# The port's smallest `asm fn`, which a file of MIR can't hold.
+ASSEMBLY = {
+    "src/main.rt": """#![targets("x86_64-linux")]
+
+#[total]
+asm fn same(x: u8) -> u8
+    ensures { result ≡ x }
+    for "x86-64-v3" { specs.copy }
+{
+    x
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    same(0)
+}
+""",
+    "specs/Lib.antt": """from RattleAssembly.Body use Body
+from RattleAssembly.Notation use mov, rax, rdi, reg, ret
+from std.List use [], ◌∷◌
+
+abbrev pub copy : Body
+copy = record { code = [ mov rax (reg rdi), ret ]; Claims = Unit }
+""",
+    "proofs/Lib.antt": """from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.assembly.crate.assembly as assembly
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleAssembly.Machine use performs, returns
+from std.Path use refl
+
+pub same-asm-by_hand {𝓁} : assembly.same {𝓁}
+same-asm-by_hand _ x valid _ = record {
+  result = x;
+  left = tt;
+  is_valid = (valid.0, tt);
+  is_allowed = refl;
+  is_only = λ _ _ _ allowed. (allowed, refl);
+  computes = record {
+    floats_fit = omega;
+    runs = λ _ entered. performs _ _ (refl, refl) (returns (refl, entered.passes.0, tt));
+  };
+}
+""",
+}
 
 
 def check(name: str, holds: bool, detail: str = "") -> None:
@@ -203,6 +250,11 @@ def longer_than_its_room(lines: list[str], items: list[dict]) -> None:
 crate = write_crate("words", WORDS)
 made = scratch / "out" / "words.exe"
 code, said = run("exe", crate, made, "--proved")
+if "can't do `--proved`" in said:
+    check("it says so before it proves anything", code == 2 and "verdict" not in said and not made.exists(),
+          f"{code} {said[-600:]}")
+    print(f"skipped: {said.strip()}")
+    sys.exit(1 if failed else 0)
 check("a proved program is written", code == 0 and made.is_file(), f"{code} {said[-900:]}")
 check("it says what is proved and what isn't", "functions have the proved code" in said
       and "nothing proves" in said, said[-600:])
@@ -211,12 +263,24 @@ if made.is_file():
     check("the program runs as its source says", done.stdout.strip() == "two" and done.returncode == 0,
           f"{done.returncode} {done.stdout!r}")
 
+# What `build` proved is not proved again for `--proved`: each step's program ran once.
+ran = [
+    line.split(":")[0].strip()
+    for log in (scratch / "home" / "states").glob("*/logs/times.log")
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+    if line.lstrip().startswith("the program of words.")
+]
+twice = sorted({step for step in ran if ran.count(step) > 1})
+check("no step of the build runs twice", "the program of words.verdict" in ran and not twice, f"{len(ran)} runs, twice: {twice}")
+
 # ---- one byte changed
 
 states = list((scratch / "home" / "states").glob("*/store/crates/words/words.proved"))
 check("the two programs and their maps are kept", len(states) == 1, f"{len(states)} folders")
 if len(states) == 1:
     built = states[0]
+    check("there is no second verdict: the MIR is that of `build`", not (built / "program.mir").exists()
+          and (built.parent / "words.verdict").is_file(), str(sorted(path.name for path in built.iterdir())))
     code, said = run("same", built / "program.linux", built / "program.exe")
     check("`same` takes the two as they are", code == 0, f"{code} {said[-600:]}")
     program = (built / "program.exe").read_bytes()
@@ -249,6 +313,17 @@ for name, source, words in (("foreign", EXTERN, "which is foreign"), ("branch", 
     code, said = run("exe", crate, made, "--proved")
     check(f"a program with {'foreign code' if name == 'foreign' else 'a `cfg`'} is refused",
           code != 0 and words in said and not made.exists(), f"{code} {said[-500:]}")
+
+crate = write_crate("assembly", ASSEMBLY["src/main.rt"])
+for file in ("specs/Lib.antt", "proofs/Lib.antt"):
+    (crate / file).parent.mkdir(exist_ok=True)
+    (crate / file).write_text(ASSEMBLY[file], encoding="utf-8", newline="\n")
+code, said = run("build", crate)
+check("a program with an `asm fn` is still proved", code == 0, f"{code} {said[-700:]}")
+made = scratch / "out" / "assembly.exe"
+code, said = run("exe", crate, made, "--proved")
+check("`--proved` refuses it before it proves anything", code == 2 and "`asm fn`" in said and "verdict" not in said,
+      f"{code} {said[-400:]}")
 
 print(f"{len(failed)} of the checks failed" if failed else "all checks passed")
 sys.exit(1 if failed else 0)
