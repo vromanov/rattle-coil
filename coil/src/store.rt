@@ -98,11 +98,13 @@ pub struct Once {
     pub logic: BTreeMap<String, (String, Vec<(String, String)>)>,
     /// By its file: the pack as it was found when a build's steps were to be given it, read whole, or none.
     pub packs: BTreeMap<String, Option<Pack>>,
+    /// Whether the run has said that the toolchain has no checked pack.
+    pub is_pack_told: bool,
 }
 
 impl Once {
     pub fn new() -> Once {
-        Once { files: BTreeMap::new(), logic: BTreeMap::new(), packs: BTreeMap::new() }
+        Once { files: BTreeMap::new(), logic: BTreeMap::new(), packs: BTreeMap::new(), is_pack_told: false }
     }
 }
 

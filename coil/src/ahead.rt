@@ -734,7 +734,7 @@ fn start_trials(
                 run.store.remove(&format!("{}/{output}", run.store.stage))?;
             }
         }
-        project.opened.load_pack();
+        project.opened.load_pack()?;
         let run = &mut project.opened.run;
         let open = match run.unchecked(step, &library.name)? {
             Checked::Kept(said) => {
@@ -775,7 +775,7 @@ fn kept_trial(project: &mut Project, at: usize, again: bool) -> Result<Option<St
             return Ok(None);
         }
     }
-    project.opened.load_pack();
+    project.opened.load_pack()?;
     let run = &mut project.opened.run;
     run.store.for_library(&run.state, &library.name);
     run.needs_cache = true;

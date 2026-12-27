@@ -1180,19 +1180,39 @@ impl Opened {
                 self.run.store.packed.clear();
                 self.run.pack = None;
                 self.run.refuses_pack = true;
+                if !std::path::Path::new(&format!("{}/{}", self.run.store.shared, pack::FILE)).is_file() {
+                    self.tell_no_pack()?;
+                }
+            } else {
+                self.tell_no_pack()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Says once in a run that the programs get no pack: each then reads the toolchain's files one by one, which can
+    /// double the time of a run. A prover that reads no packs has none to be told of.
+    fn tell_no_pack(&mut self) -> Result<(), String> {
+        if !self.run.store.once.is_pack_told {
+            self.run.store.once.is_pack_told = true;
+            if pack::reads_packs(&format!("{}/{}", self.run.store.toolchain, text(&self.tools.rattle)))? {
+                println!("coil: the toolchain has no checked pack, so each program reads thousands of files: run `coil prepare`");
             }
         }
         Ok(())
     }
 
     /// Takes the pack of the shared part, which the programs of a trial are given.
-    pub fn load_pack(&mut self) {
+    pub fn load_pack(&mut self) -> Result<(), String> {
         if pack::IS_USED && !self.run.refuses_pack {
             if let Some(found) = pack::load(&self.api, &format!("{}/{}", self.run.store.shared, pack::FILE)) {
                 self.run.store.packed = found.names;
                 self.run.pack = Some((found.file, found.digest));
+            } else {
+                self.tell_no_pack()?;
             }
         }
+        Ok(())
     }
 
     /// Has the states kept within their limits, after a build that ran a step, which may have made the state grow by
