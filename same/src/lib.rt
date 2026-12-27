@@ -1,0 +1,360 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
+//! Whether the program for Windows has the machine code of the proved program for Linux. Each program is a list of its
+//! items, as `FILE.map` names them, with the bytes of each. It reads no file.
+
+/// The name of an item, the same for both targets.
+#[derive(Copy, Clone, Drop)]
+pub struct Key {
+    pub high: u64,
+    pub low: u64,
+}
+
+/// How a place in an item's bytes names another item.
+#[derive(Copy, Clone, Drop)]
+pub enum Form {
+    /// The 4 bytes after `call`, `jmp` or a conditional jump: the distance from their end.
+    Near,
+    /// A whole `lea` of 7 bytes into this register: the distance from its end.
+    Lea(u8),
+    /// 8 bytes: the address of the item, plus this.
+    Pointer(u64),
+}
+
+/// A place in an item that names another: an `r` or a `p` line of the map.
+#[derive(Copy, Clone, Drop)]
+pub struct Reference {
+    /// From the item's start.
+    pub offset: u64,
+    pub form: Form,
+    pub target: Key,
+}
+
+#[derive(Copy, Clone, Drop)]
+pub enum Kind {
+    Function,
+    Constant,
+    Variable,
+    Zeroed,
+    Local,
+    /// The system layer: nothing is asked of it.
+    System,
+}
+
+#[derive(Drop)]
+pub struct Item {
+    pub kind: Kind,
+    pub key: Key,
+    /// As the program's own section table counts it.
+    pub address: u64,
+    pub size: u64,
+    /// The bytes in the program's file: none of an item that is zeroed or of a thread.
+    pub bytes: Vec<u8>,
+    pub references: Vec<Reference>,
+}
+
+fn is_key(one: Key, other: Key) -> bool
+    ensures { result ≡ specs.is_key one other }
+{
+    one.high == other.high && one.low == other.low
+}
+
+fn is_kind(one: Kind, other: Kind) -> bool
+    ensures { result ≡ specs.is_kind one other }
+{
+    match (one, other) {
+        (Kind::Function, Kind::Function) => true,
+        (Kind::Constant, Kind::Constant) => true,
+        (Kind::Variable, Kind::Variable) => true,
+        (Kind::Zeroed, Kind::Zeroed) => true,
+        (Kind::Local, Kind::Local) => true,
+        (Kind::System, Kind::System) => true,
+        _ => false,
+    }
+}
+
+fn is_form(one: Form, other: Form) -> bool
+    ensures { result ≡ specs.is_form one other }
+{
+    match (one, other) {
+        (Form::Near, Form::Near) => true,
+        (Form::Lea(a), Form::Lea(b)) => a == b,
+        (Form::Pointer(a), Form::Pointer(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// The bytes that the place takes, from its offset: the instruction or the pointer.
+fn length_of(form: Form) -> u64
+    ensures { result ≡ specs.length_of form }
+{
+    match form {
+        Form::Near => 4,
+        Form::Lea(_) => 7,
+        Form::Pointer(_) => 8,
+    }
+}
+
+/// Whether this byte may differ: it is of the distance or of the address, which each program has its own.
+fn is_own(reference: Reference, at: u64) -> bool
+    requires { at < 0x1_0000_0000 }
+    ensures { result ≡ specs.is_own reference at }
+{
+    let (from, count) = match reference.form {
+        Form::Near => (0, 4),
+        Form::Lea(_) => (3, 4),
+        Form::Pointer(_) => (0, 8),
+    };
+    if reference.offset > at {
+        return false;
+    }
+    let inside = at - reference.offset;
+    inside >= from && inside - from < count
+}
+
+/// Steps: one for each reference.
+fn is_in_some(references: &[Reference], at: u64) -> bool
+    requires { at < 0x1_0000_0000 }
+    ensures { result ≡ specs.is_in_some references.now at }
+{
+    for &reference in references {
+        if is_own(reference, at) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the two have the same bytes, except where a reference stands.
+/// Steps: one for each byte and reference.
+fn is_same_outside(one: &[u8], other: &[u8], references: &[Reference]) -> bool
+    requires { length one.now < 0x1_0000_0000 }
+    ensures { result ≡ specs.is_same_outside one.now other.now references.now }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < one.len() {
+        if one[at] != other[at] && !is_in_some(references, at as u64) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether the references stand in the order of their offsets, none on another, all inside an item of this size.
+/// Steps: one for each reference.
+fn is_in_order(references: &[Reference], size: u64) -> bool
+    requires { size < 0x1_0000_0000 }
+    ensures { result ≡ specs.is_in_order 0 references.now size }
+{
+    let mut end = 0;
+    for &reference in references {
+        if reference.offset < end || reference.offset >= size || length_of(reference.form) > size - reference.offset {
+            return false;
+        }
+        end = reference.offset + length_of(reference.form);
+    }
+    true
+}
+
+/// Whether both programs have the same references: the same places, forms and names.
+/// Steps: one for each reference.
+fn are_same(one: &[Reference], other: &[Reference]) -> bool
+    ensures { result ≡ specs.are_same one.now other.now }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < one.len() {
+        let (a, b) = (one[at], other[at]);
+        if a.offset != b.offset || !is_form(a.form, b.form) || !is_key(a.target, b.target) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// The address of the first item of this name.
+/// Steps: one for each item.
+fn address_of(items: &[Item], key: Key) -> Option<u64>
+    ensures { result ≡ specs.address_of items.now key }
+{
+    for item in items {
+        if is_key(item.key, key) {
+            return Some(item.address);
+        }
+    }
+    None
+}
+
+/// The number that 4 bytes at this place are, the lowest first.
+fn four(bytes: &[u8], at: usize) -> u64
+    requires { at + 4 ≤ length bytes.now }
+    ensures { result ≡ specs.four (drop at bytes.now) }
+    ensures { result < 0x1_0000_0000 }
+{
+    bytes[at] as u64 + bytes[at + 1] as u64 * 0x100 + bytes[at + 2] as u64 * 0x1_0000 + bytes[at + 3] as u64 * 0x100_0000
+}
+
+/// Whether a distance of 4 bytes, with its sign, leads from `from` to `to`.
+fn leads(distance: u64, from: u64, to: u64) -> bool
+    requires { distance < 0x1_0000_0000 }
+    requires { from < 0x1_0000_0000_0000 }
+    requires { to < 0x1_0000_0000_0000 }
+    ensures { result ≡ specs.leads distance from to }
+{
+    if distance < 0x8000_0000 {
+        from + distance == to
+    } else {
+        from == to + (0x1_0000_0000 - distance)
+    }
+}
+
+/// Whether the opcode of a `call`, a `jmp` or a conditional jump stands before this place.
+fn is_after_jump(bytes: &[u8], at: usize) -> bool
+    requires { at ≤ length bytes.now }
+    ensures { result ≡ specs.is_after_jump bytes.now at }
+{
+    if at == 0 {
+        return false;
+    }
+    let last = bytes[at - 1];
+    if last == 0xE8 || last == 0xE9 {
+        return true;
+    }
+    at >= 2 && bytes[at - 2] == 0x0F && last >= 0x80 && last <= 0x8F
+}
+
+/// Whether the place in the bytes of an item at `address` reaches the item at `target`, in the form that it says. An
+/// address that no program of this size has reaches nothing.
+fn reaches(bytes: &[u8], at: u64, form: Form, address: u64, target: u64) -> bool
+    ensures { result ≡ specs.reaches bytes.now at form address target }
+{
+    if address >= 0x1000_0000_0000 || target >= 0x1000_0000_0000 || bytes.len() >= 0x1_0000_0000 || at > bytes.len() as u64 {
+        return false;
+    }
+    let at = at as usize;
+    let left = bytes.len() - at;
+    match form {
+        Form::Near => left >= 4 && is_after_jump(bytes, at) && leads(four(bytes, at), address + at as u64 + 4, target),
+        Form::Lea(register) => {
+            left >= 7
+                && register < 16
+                && bytes[at] == 0x48 + register / 8 * 4
+                && bytes[at + 1] == 0x8D
+                && bytes[at + 2] == 0x05 + register % 8 * 8
+                && leads(four(bytes, at + 3), address + at as u64 + 7, target)
+        }
+        Form::Pointer(addend) => {
+            left >= 8 && addend < 0x1_0000_0000 && four(bytes, at) + four(bytes, at + 4) * 0x1_0000_0000 == target + addend
+        }
+    }
+}
+
+/// Whether each reference of the item reaches the item that it names, among these items.
+/// Steps: for each reference, one for each item.
+fn all_reach(item: &Item, items: &[Item]) -> bool
+    ensures { result ≡ specs.all_reach item.now items.now item.now.references }
+{
+    for &reference in &item.references {
+        let Some(target) = address_of(items, reference.target) else {
+            return false;
+        };
+        if !reaches(&item.bytes, reference.offset, reference.form, item.address, target) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the two are of one kind and size, with the same bytes outside the references, the same references, and each
+/// reference of both reaching the item of its name.
+/// Steps: for each reference, one for each item, and one for each byte and reference.
+fn is_like(one: &Item, other: &Item, linux: &[Item], windows: &[Item]) -> bool
+    ensures { result ≡ specs.like one.now other.now linux.now windows.now }
+{
+    if !is_kind(one.kind, other.kind) || one.size != other.size {
+        return false;
+    }
+    if matches!(one.kind, Kind::Zeroed | Kind::Local) {
+        return true;
+    }
+    one.size < 0x1_0000_0000
+        && one.bytes.len() as u64 == one.size
+        && other.bytes.len() as u64 == one.size
+        && is_in_order(&one.references, one.size)
+        && are_same(&one.references, &other.references)
+        && is_same_outside(&one.bytes, &other.bytes, &one.references)
+        && all_reach(one, linux)
+        && all_reach(other, windows)
+}
+
+/// Whether Windows has this item of Linux: the first item of its name is like it.
+/// Steps: one for each item, and those of `is_like`.
+pub fn is_matched(one: &Item, linux: &[Item], windows: &[Item]) -> bool
+    ensures { result ≡ specs.is_matched one.now linux.now windows.now }
+{
+    for other in windows {
+        if is_key(other.key, one.key) {
+            return is_like(one, other, linux, windows);
+        }
+    }
+    false
+}
+
+/// The place of the first item of the program that Windows doesn't have, or none if it has them all. The system layer is
+/// not asked for.
+/// Steps: for each item, one for each item, byte and reference.
+pub fn differing(linux: &[Item], windows: &[Item]) -> Option<usize>
+    ensures { result ≡ specs.differing linux.now linux.now windows.now 0 }
+{
+    let mut at = 0;
+    while at < linux.len() {
+        if !matches!(linux[at].kind, Kind::System) && !is_matched(&linux[at], linux, windows) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The place of the first byte of the code that belongs to no function and isn't the filler, or none. The items stand in
+/// the order of their addresses, as the map lists them: one that stands before the end of the one before it is bare too.
+/// Steps: one for each item and byte.
+pub fn first_bare(items: &[Item], start: u64, code: &[u8], filler: u8) -> Option<usize> {
+    let mut at = 0;
+    for item in items {
+        if !matches!(item.kind, Kind::Function | Kind::System) {
+            continue;
+        }
+        if item.address < start || item.address - start < at as u64 || item.address - start > code.len() as u64 {
+            return Some(at);
+        }
+        let begins = (item.address - start) as usize;
+        while at < begins {
+            if code[at] != filler {
+                return Some(at);
+            }
+            at += 1;
+        }
+        if item.size > (code.len() - at) as u64 {
+            return Some(at);
+        }
+        at += item.size as usize;
+    }
+    while at < code.len() {
+        if code[at] != filler {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}

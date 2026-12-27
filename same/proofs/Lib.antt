@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use Bool, List, [], false, length, refl, ℕ, ◌≡◌, ◌∷◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.same.types use Reference
+from Rattle.same.specs use agree, are_same
+from std.Path use ap
+
+-- Lists of bytes of different lengths never agree.
+pub agree-different : (at : ℕ) (xs ys : List ℕ) (references : List Reference) → (length xs ≡ length ys → ⊥) →
+  agree at xs ys references ≡ false
+agree-different at [] [] references ne = absurd (ne refl)
+agree-different at [] (y ∷ ys) references ne = refl
+agree-different at (x ∷ xs) [] references ne = refl
+agree-different at (x ∷ xs) (y ∷ ys) references ne =
+  grind (auto, agree-different (suc at) xs ys references (λ e. ne (ap suc e)))
+
+-- Lists of references of different lengths are not the same.
+pub are_same-different : (xs ys : List Reference) → (length xs ≡ length ys → ⊥) → are_same xs ys ≡ false
+are_same-different [] [] ne = absurd (ne refl)
+are_same-different [] (y ∷ ys) ne = refl
+are_same-different (x ∷ xs) [] ne = refl
+are_same-different (x ∷ xs) (y ∷ ys) ne = grind (auto, are_same-different xs ys (λ e. ne (ap suc e)))
+
+pub ruleset default_tactic = (auto, drop_next, agree-different, are_same-different)

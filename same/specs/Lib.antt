@@ -1,0 +1,155 @@
+-- What it means that Windows has a program of Linux.
+
+from Prim.Native.Nat use suc, zero, ◌-◌, ◌/◌, ◌%◌
+from RattleGenerated.Prelude use
+  Bool, List, [], Option, cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌*◌, ◌||◌, ◌∷◌
+from native.List use drop, get_elem?
+from std.Option use none, some
+from Rattle.same.types use Key, Form, Reference, Kind, Item
+
+abbrev pub is_key : Key → Key → Bool
+is_key one other = eqb one.high other.high && eqb one.low other.low
+
+abbrev pub is_kind : Kind → Kind → Bool
+is_kind Kind.Function Kind.Function = true
+is_kind Kind.Constant Kind.Constant = true
+is_kind Kind.Variable Kind.Variable = true
+is_kind Kind.Zeroed Kind.Zeroed = true
+is_kind Kind.Local Kind.Local = true
+is_kind Kind.System Kind.System = true
+is_kind _ _ = false
+
+abbrev pub is_form : Form → Form → Bool
+is_form Form.Near Form.Near = true
+is_form (Form.Lea a) (Form.Lea b) = eqb a b
+is_form (Form.Pointer a) (Form.Pointer b) = eqb a b
+is_form _ _ = false
+
+abbrev pub length_of : Form → ℕ
+length_of Form.Near = 4
+length_of (Form.Lea r) = 7
+length_of (Form.Pointer a) = 8
+
+-- The bytes of a place that each program has its own: from where, and how many.
+abbrev pub own_from : Form → ℕ
+own_from Form.Near = 0
+own_from (Form.Lea r) = 3
+own_from (Form.Pointer a) = 0
+
+abbrev pub own_count : Form → ℕ
+own_count Form.Near = 4
+own_count (Form.Lea r) = 4
+own_count (Form.Pointer a) = 8
+
+abbrev pub is_own : Reference → ℕ → Bool
+is_own r at =
+  leb r.offset at && (leb (own_from r.form) (at - r.offset) && ltb (at - r.offset - own_from r.form) (own_count r.form))
+
+abbrev pub is_in_some : List Reference → ℕ → Bool
+is_in_some [] at = false
+is_in_some (r ∷ rest) at = is_own r at || is_in_some rest at
+
+-- From this place on, the two lists of bytes agree wherever no reference stands.
+abbrev pub agree : ℕ → List ℕ → List ℕ → List Reference → Bool
+agree at [] [] references = true
+agree at [] (y ∷ ys) references = false
+agree at (x ∷ xs) [] references = false
+agree at (x ∷ xs) (y ∷ ys) references = (eqb x y || is_in_some references at) && agree (suc at) xs ys references
+
+abbrev pub is_same_outside : List ℕ → List ℕ → List Reference → Bool
+is_same_outside one other references = agree 0 one other references
+
+abbrev pub is_in_order : ℕ → List Reference → ℕ → Bool
+is_in_order end [] size = true
+is_in_order end (r ∷ rest) size =
+  leb end r.offset && (ltb r.offset size && (leb (length_of r.form) (size - r.offset)
+    && is_in_order (r.offset + length_of r.form) rest size))
+
+abbrev pub is_reference : Reference → Reference → Bool
+is_reference a b = eqb a.offset b.offset && (is_form a.form b.form && is_key a.target b.target)
+
+abbrev pub are_same : List Reference → List Reference → Bool
+are_same [] [] = true
+are_same [] (y ∷ ys) = false
+are_same (x ∷ xs) [] = false
+are_same (x ∷ xs) (y ∷ ys) = is_reference x y && are_same xs ys
+
+-- The address of the first item of this name.
+abbrev pub address_of : List Item → Key → Option ℕ
+address_of [] key = none
+address_of (i ∷ rest) key = cond (is_key i.key key) (some i.address) (address_of rest key)
+
+abbrev pub four : List ℕ → ℕ
+four (a ∷ b ∷ c ∷ d ∷ rest) = a + b * 256 + c * 65536 + d * 16777216
+four _ = 0
+
+abbrev pub leads : ℕ → ℕ → ℕ → Bool
+leads distance from to =
+  cond (ltb distance 2147483648) (eqb (from + distance) to) (eqb from (to + (4294967296 - distance)))
+
+abbrev pub or_zero : Option ℕ → ℕ
+or_zero none = 0
+or_zero (some x) = x
+
+abbrev pub byte : List ℕ → ℕ → ℕ
+byte bytes at = or_zero (get_elem? bytes at)
+
+abbrev pub is_after_jump : List ℕ → ℕ → Bool
+is_after_jump bytes zero = false
+is_after_jump bytes (suc at) =
+  (eqb (byte bytes at) 232 || eqb (byte bytes at) 233)
+  || (leb 1 at && (eqb (byte bytes (at - 1)) 15 && (leb 128 (byte bytes at) && leb (byte bytes at) 143)))
+
+abbrev pub fits : List ℕ → ℕ → Form → ℕ → ℕ → Bool
+fits bytes at Form.Near address target =
+  leb 4 (length bytes - at) && (is_after_jump bytes at && leads (four (drop at bytes)) (address + at + 4) target)
+fits bytes at (Form.Lea r) address target =
+  leb 7 (length bytes - at) && (ltb r 16 && (eqb (byte bytes at) (72 + r / 8 * 4) && (eqb (byte bytes (at + 1)) 141
+    && (eqb (byte bytes (at + 2)) (5 + r % 8 * 8) && leads (four (drop (at + 3) bytes)) (address + at + 7) target))))
+fits bytes at (Form.Pointer addend) address target =
+  leb 8 (length bytes - at) && (ltb addend 4294967296
+    && eqb (four (drop at bytes) + four (drop (at + 4) bytes) * 4294967296) (target + addend))
+
+abbrev pub reaches : List ℕ → ℕ → Form → ℕ → ℕ → Bool
+reaches bytes at form address target =
+  ltb address 17592186044416 && (ltb target 17592186044416 && (ltb (length bytes) 4294967296
+    && (leb at (length bytes) && fits bytes at form address target)))
+
+abbrev pub leads_to : Item → Reference → Option ℕ → Bool
+leads_to item r none = false
+leads_to item r (some target) = reaches item.bytes r.offset r.form item.address target
+
+abbrev pub all_reach : Item → List Item → List Reference → Bool
+all_reach item items [] = true
+all_reach item items (r ∷ rest) = leads_to item r (address_of items r.target) && all_reach item items rest
+
+abbrev pub has_bytes : Kind → Bool
+has_bytes Kind.Zeroed = false
+has_bytes Kind.Local = false
+has_bytes _ = true
+
+abbrev pub like : Item → Item → List Item → List Item → Bool
+like one other linux windows =
+  is_kind one.kind other.kind && (eqb one.size other.size && (not (has_bytes one.kind)
+    || (ltb one.size 4294967296 && (eqb (length one.bytes) one.size && (eqb (length other.bytes) one.size
+    && (is_in_order 0 one.references one.size && (are_same one.references other.references
+    && (is_same_outside one.bytes other.bytes one.references && (all_reach one linux one.references
+    && all_reach other windows other.references)))))))))
+
+-- The first item of this name, if it is like this one.
+abbrev pub found_like : Item → List Item → List Item → List Item → Bool
+found_like one linux windows [] = false
+found_like one linux windows (w ∷ rest) =
+  cond (is_key w.key one.key) (like one w linux windows) (found_like one linux windows rest)
+
+abbrev pub is_matched : Item → List Item → List Item → Bool
+is_matched one linux windows = found_like one linux windows windows
+
+abbrev pub is_asked : Kind → Bool
+is_asked Kind.System = false
+is_asked _ = true
+
+abbrev pub differing : List Item → List Item → List Item → ℕ → Option ℕ
+differing [] linux windows at = none
+differing (i ∷ rest) linux windows at =
+  cond (is_asked i.kind && not (is_matched i linux windows)) (some at) (differing rest linux windows (suc at))
