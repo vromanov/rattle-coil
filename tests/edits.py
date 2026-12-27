@@ -78,13 +78,13 @@ for name, path in [
     case(f"{name}, put back", True, program)
 
 extra = program / "proofs/Extra.antt"
-extra.write_text("this is no module\n")
+extra.write_text("this is no module\n", newline="\n")
 case("a new file of proofs that is wrong", False, program)
 extra.unlink()
 case("the new file deleted again", True, program)
 
 module = program / "src/extra.rt"
-module.write_text("pub fn wrong(x: u8) -> u8\n    ensures { result ≡ x }\n{\n    0\n}\n", encoding="utf-8")
+module.write_text("pub fn wrong(x: u8) -> u8\n    ensures { result ≡ x }\n{\n    0\n}\n", encoding="utf-8", newline="\n")
 main = program / "src/main.rt"
 before = main.read_bytes()
 main.write_bytes(before.replace(b"fn is_sorted(", b"mod extra;\n\nfn is_sorted(", 1))
