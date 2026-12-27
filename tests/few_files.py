@@ -222,15 +222,16 @@ try:
     check("and the other text's outputs are right again", outputs() == second)
 
     # A run that is killed after its first, second and third program: the next one proves what is missing.
-    slow(toolchain, 500)
     for count, text in enumerate(texts[1:4], start=1):
         write(source, text)
+        slow(toolchain, 500)
         running, log = start("build", "--again")
         while running.poll() is None and log.read_text(encoding="utf-8", errors="replace").count(STARTS) < count:
             time.sleep(0.05)
         check(f"the run is at work when it is killed ({count})", running.poll() is None, "it had ended")
         running.kill()
         running.wait()
+        slow(toolchain, 0)
         code, said, ran = run("build")
         check(f"after a run killed at its program {count} the build passes", code == 0, said[-600:])
         made, clean = outputs(), clean_outputs(count)
@@ -239,6 +240,7 @@ try:
 
     # A run that is killed as its program appears: the program ends with it, and holds no file of the state.
     left, seen = [], 0
+    slow(toolchain, 500)
     for count in range(8):
         write(source, LOW + MORE.format(100 + count))
         running, _ = start("build", "--again")
@@ -250,10 +252,9 @@ try:
         seen += bool(found)
         left += [program for program in found if not ended(program)]
     check("a run killed as its program starts leaves no program behind", seen == 8 and not left, f"{seen} seen, {len(left)} left")
+    slow(toolchain, 0)
     code, said, ran = run("build")
     check("and the next run builds", code == 0, said[-600:])
-
-    slow(toolchain, 0)
 
     # What a run killed while it dropped an old entry leaves: the record, and not the files. The text is one whose entry
     # is still among the four that are kept of a step.

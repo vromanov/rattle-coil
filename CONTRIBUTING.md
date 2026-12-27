@@ -63,7 +63,9 @@ The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder w
 ### Without the real prover
 
 For the tests that `tests/run.py` lists, a stand-in can take the place of `rattle.exe`. It gives back what the real one
-answered, from `tests/replay/records`, and proves nothing. One test takes three commands:
+answered, from `tests/replay/records`, and proves nothing. Its test toolchain is small, under 1 MB, so what thousands
+of files, long lists and long paths can break shows only with a real toolchain: `pool.py` on one.
+One test takes three commands:
 
 ```
 coil exe tests/replay out/replay.exe                              # the stand-in

@@ -7,6 +7,10 @@
 
 TOOLCHAIN gives the logic and the libraries, by second names, and with `--record` the real compiler. NEW doesn't exist
 yet, on the drive of TOOLCHAIN. Its shared part starts empty, so a recording proves the standard library once.
+
+Without `--record` NEW is small: the stand-in reads nothing of the logic or the libraries, and `coil` lists, links and
+digests whatever is there. It gets one file of each folder of the logic and of each library. A recording has them all.
+What thousands of files, long lists and long paths can break shows only in a test with a real toolchain: `pool.py`.
 """
 
 import os
@@ -29,16 +33,36 @@ def grant(path: pathlib.Path, rights: str) -> None:
         subprocess.run(["icacls", str(path), "/grant", f"{container}:{inherit}{rights}"], check=True, capture_output=True)
 
 
+def few(toolchain: pathlib.Path) -> set[pathlib.Path]:
+    """The files of a small test toolchain: of each folder of the logic one, and of each library its rule and one file
+    of each of its folders."""
+    lines = (toolchain / "toolchain.txt").read_text(encoding="utf-8").split(chr(10))
+    roots = {line.split("=", 1)[1] for line in lines if line.startswith(("logic ", "linux "))}
+    kept = {sorted((toolchain / root).rglob("*.antt"))[0] for root in roots}
+    libraries = toolchain / "external/rattle+/library"
+    kept.update(libraries.rglob("BUILD.bazel"))
+    for folder in libraries.rglob("*"):
+        if folder.is_dir() and folder.name in ("src", "specs", "proofs"):
+            files = sorted(path for path in folder.iterdir() if path.is_file())
+            kept.update([path for path in files if path.name in ("lib.rt", "Lib.antt")] or files[:1])
+    return kept
+
+
 def make(program: pathlib.Path, toolchain: pathlib.Path, new: pathlib.Path, is_recording: bool) -> None:
     new.mkdir(parents=True)
     named = (toolchain / "toolchain.txt").read_text(encoding="utf-8").rstrip()
     with (new / "toolchain.txt").open("w", encoding="utf-8", newline="") as out:
         print(named, f"name {NAME}", sep=chr(10), file=out)
     compiler = pathlib.Path("external/rattle+")
-    shutil.copytree(
-        toolchain / "external", new / "external", copy_function=os.link,
-        ignore=lambda folder, names: {"rattle.exe", "antt.dll"} & set(names),
-    )
+    if is_recording:
+        shutil.copytree(
+            toolchain / "external", new / "external", copy_function=os.link,
+            ignore=lambda folder, names: {"rattle.exe", "antt.dll"} & set(names),
+        )
+    else:
+        for file in few(toolchain):
+            (new / file.relative_to(toolchain)).parent.mkdir(parents=True, exist_ok=True)
+            os.link(file, new / file.relative_to(toolchain))
     shutil.copy(program, new / compiler / "rattle.exe")
     records = new / "replay"
     records.mkdir()
@@ -56,6 +80,16 @@ def make(program: pathlib.Path, toolchain: pathlib.Path, new: pathlib.Path, is_r
         grant(records, "RX")
 
 
+def shortened(record: bytes) -> bytes:
+    """The record with the first few of the checked modules of the logic that it writes: it has two for each of
+    thousands, and a small test toolchain has a few dozen."""
+    modules = [line for line in record.split(b"\n") if line.startswith(b"out external/rattle+/bazel/checked")
+               and line.split(b" ")[1].endswith((b".oantt", b".rests"))]
+    for line in modules[4:]:
+        record = record.replace(line + b"\n", b"", 1)
+    return record
+
+
 def keep(new: pathlib.Path) -> None:
     RECORDS.mkdir(exist_ok=True)
     records = [*(new / "replay").glob("*.call"), *(new / "replay").glob("*.keep")]
@@ -64,7 +98,7 @@ def keep(new: pathlib.Path) -> None:
     named = [record.name for record in records if drive.search(record.read_bytes())]
     for record in records:
         if record.name not in named:
-            (RECORDS / record.name).write_bytes(record.read_bytes())
+            (RECORDS / record.name).write_bytes(shortened(record.read_bytes()))
     size = sum(record.stat().st_size for record in RECORDS.glob("*"))
     print(f"{len(records) - len(named)} records taken, {len(named)} name a drive: {named[:5]}; all hold {size} bytes")
 

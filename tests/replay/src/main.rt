@@ -59,6 +59,23 @@ fn placeholder(path: &str, real: &str) -> String {
     format!("stand-in {path} {real}\n")
 }
 
+/// The words of a call that its name is made of. Which source files a library of the toolchain has is none of them: the
+/// stand-in reads none, and a test toolchain has few of them.
+fn key_words(words: &[String]) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for word in words {
+        if word.contains("external/") && (word.ends_with(".rt") || word.ends_with(".antt")) {
+            let is_flag = kept.last().is_some_and(|flag| flag == "--antt" || flag == "--spec" || flag == "--untracked");
+            if is_flag {
+                kept.pop();
+            }
+        } else {
+            kept.push(word.clone());
+        }
+    }
+    kept
+}
+
 /// The name of this call, and a line for each file that it is made of. While recording, a step's file holds what the
 /// real program wrote, and counts as what the stand-in would give in its place.
 fn call_of(words: &[String], is_recording: bool) -> (String, String) {
@@ -74,7 +91,7 @@ fn call_of(words: &[String], is_recording: bool) -> (String, String) {
         };
         made_of.push_str(&format!("{path} {found}\n"));
     }
-    let all = format!("{}\n\n{made_of}", words.join("\n"));
+    let all = format!("{}\n\n{made_of}", key_words(words).join("\n"));
     (digest(all.as_bytes()), made_of)
 }
 
@@ -202,7 +219,8 @@ fn record(records: &str, real: &str, call_name: &str, words: &[String]) -> Resul
     for root in ["crates", "external"] {
         walk(root, &mut before, &mut caches);
     }
-    let said = format!("{records}/{call_name}.said");
+    // Two runs can make the same call at once, and each needs its own.
+    let said = format!("{records}/{call_name}.{}.said", std::process::id());
     let code = run(real.trim(), words, &said)?;
     let (mut after, mut caches) = (BTreeSet::new(), BTreeSet::new());
     for root in ["crates", "external"] {
