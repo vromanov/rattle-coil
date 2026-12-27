@@ -109,6 +109,7 @@ fn lines(question: &str) -> Vec<(String, String)> {
 }
 
 /// What one run is asked, and the digest that its answer had when it began.
+#[derive(Clone)]
 pub struct Question {
     api: Api,
     words: String,

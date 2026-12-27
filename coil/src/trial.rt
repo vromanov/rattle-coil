@@ -1235,10 +1235,17 @@ impl Opened {
 pub fn plan_fault(folder: &str) -> Result<(), String> {
     let api = Api::open()?;
     let (project_folder, name) = library_folder(&api, folder)?;
+    plans_fault(&project_folder, &[name])
+}
+
+/// `plan_fault` of several libraries of one project at once, which reads each of them and all below once.
+pub fn plans_fault(project_folder: &str, names: &[String]) -> Result<(), String> {
+    let api = Api::open()?;
     let toolchain_folder = toolchain_folder();
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
-    let mut places = Places { project: project_folder, toolchain: toolchain_folder, crates: Known::new() };
-    let libraries = project::libraries(&api, &[format!("crates/{name}")], "", &toolchain, &mut places, true)?;
+    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
+    let roots: Vec<String> = names.iter().map(|name| format!("crates/{name}")).collect();
+    let libraries = project::libraries(&api, &roots, "", &toolchain, &mut places, true)?;
     let tools = project::tools(&toolchain, "", "8", &places)?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
     plan::plan(&libraries, &tools).map_err(|error| crate::refusal(&error, &names))?;

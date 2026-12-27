@@ -54,12 +54,54 @@ fn can_pass(code: u32, said: &str) -> bool {
     code > 2 || code == 2 && said.contains(RUN_AGAIN)
 }
 
+/// The questions of one `all`: each is asked once, and answers the fault check, the pool and the summary alike.
+struct Questions {
+    reading: Reading,
+    asked: BTreeMap<(String, String), Option<Question>>,
+}
+
+impl Questions {
+    /// The question that the kept answer of this action on this library stands under. For a build it is that of
+    /// `build`. For bugs it rests on all the files of the library and of those below, so it can be asked before a state
+    /// is opened.
+    fn of(&mut self, folder: &str, name: &str, words: &[&str]) -> Option<Question> {
+        let words = words.join(" ");
+        let key = (String::from(folder), words.clone());
+        if let Some(known) = self.asked.get(&key) {
+            return known.clone();
+        }
+        let found = if words.starts_with("build") {
+            crate::build::question(&mut self.reading, folder, name, &words)
+        } else {
+            Question::ask_in(&mut self.reading, folder, format!("all {words}"), false).ok()
+        };
+        self.asked.insert(key, found.clone());
+        found
+    }
+}
+
 /// The libraries whose build the files on disk rule out, told before anything is proved: each fault once, with all the
 /// libraries that it stops. One whose answer is kept is not looked at.
-fn stopped(reading: &mut Reading, libraries: &[(String, String)], words: &[&str], again: bool) -> Vec<String> {
+fn stopped(questions: &mut Questions, libraries: &[(String, String)], words: &[&str], again: bool) -> Vec<String> {
+    let unknown: Vec<&(String, String)> = libraries.iter()
+        .filter(|(folder, name)| again || questions.of(folder, name, words).and_then(|one| one.recall()).is_none())
+        .collect();
+    // The libraries of a project that get a verdict are planned together: each file is then read once. Only if that
+    // says no, each is planned alone, to say whom it stops.
+    let mut projects: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (folder, name) in &unknown {
+        if crate::build::has_verdict(folder) {
+            let project = folder.rsplit_once('/').map_or(".", |(project, _)| project);
+            projects.entry(project).or_default().push(name.clone());
+        }
+    }
+    let sound: BTreeSet<&str> = projects.iter().filter(|(project, names)| crate::trial::plans_fault(project, names).is_ok())
+        .map(|(project, _)| *project)
+        .collect();
     let mut faults: Vec<(String, Vec<String>)> = Vec::new();
-    for (folder, name) in libraries {
-        if !again && question(reading, folder, name, words).and_then(|question| question.recall()).is_some() {
+    for (folder, name) in &unknown {
+        let project = folder.rsplit_once('/').map_or(".", |(project, _)| project);
+        if sound.contains(project) && crate::build::has_verdict(folder) {
             continue;
         }
         let Some(problem) = crate::build::fault(folder, name) else { continue };
@@ -74,16 +116,6 @@ fn stopped(reading: &mut Reading, libraries: &[(String, String)], words: &[&str]
         stopped.extend(names);
     }
     stopped
-}
-
-/// The question that the kept answer of this action on this library stands under. For a build it is that of `build`. For
-/// bugs it rests on all the files of the library and of those below, so it can be asked before a state is opened.
-fn question(reading: &mut Reading, folder: &str, name: &str, words: &[&str]) -> Option<Question> {
-    let words = words.join(" ");
-    if words.starts_with("build") {
-        return crate::build::question(reading, folder, name, &words);
-    }
-    Question::ask_in(reading, folder, format!("all {words}"), false).ok()
 }
 
 /// Keeps what a run of bugs said, without the line of an answer that it took from an earlier one.
@@ -150,7 +182,7 @@ struct Ahead {
 /// has a fault, and `outside` those whose bugs aren't in the sample that was asked for. A problem here stops nothing:
 /// each command goes on its own.
 fn prove_ahead(
-    reading: &mut Reading, libraries: &[(String, String)], left: &[String], unfit: &[String], outside: &[(String, String)],
+    known: &mut Questions, libraries: &[(String, String)], left: &[String], unfit: &[String], outside: &[(String, String)],
     full: bool, again: bool,
 ) -> (BTreeMap<String, String>, BTreeMap<String, Ahead>, f64) {
     let mut pooled = 0.0;
@@ -163,12 +195,12 @@ fn prove_ahead(
         if left.contains(name) || !crate::build::has_verdict(folder) {
             continue;
         }
-        let asked = question(reading, folder, name, &build_words);
+        let asked = known.of(folder, name, &build_words);
         let is_built = !again && asked.and_then(|question| question.recall()).is_some();
         let mut has_bugs = !unfit.contains(name) && !outside.iter().any(|(one, _)| one == folder)
             && Path::new(&format!("{folder}/bugs.toml")).is_file();
         if has_bugs {
-            let asked = question(reading, folder, name, &bugs_words);
+            let asked = known.of(folder, name, &bugs_words);
             has_bugs = again || asked.as_ref().and_then(|question| question.recall()).is_none();
             if has_bugs {
                 questions.insert(folder.clone(), asked);
@@ -255,7 +287,7 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
     let mut usual = Usual::read(format!("{}/all/usual", crate::trial::home()));
     let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
     let mut unanswered = Vec::new();
-    let mut reading = Reading::new();
+    let mut questions = Questions { reading: Reading::new(), asked: BTreeMap::new() };
     // A `bugs.toml` with a fault is told before anything is proved, and its bugs are not run.
     let mut unfit = Vec::new();
     for (folder, name) in &libraries {
@@ -265,8 +297,8 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
         }
     }
     let build_words: &[&str] = if full { &["build", "--full"] } else { &["build"] };
-    let stopped = stopped(&mut reading, &libraries, build_words, again);
-    let (mut built, mut ahead, pooled) = prove_ahead(&mut reading, &libraries, &stopped, &unfit, &outside, full, again);
+    let stopped = stopped(&mut questions, &libraries, build_words, again);
+    let (mut built, mut ahead, pooled) = prove_ahead(&mut questions, &libraries, &stopped, &unfit, &outside, full, again);
     let before = started.elapsed().as_secs_f64() - pooled;
     for (folder, name) in &libraries {
         if unfit.contains(name) && !stopped.contains(name) {
@@ -295,7 +327,7 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
             if again {
                 told.push(String::from("--again"));
             }
-            let asked = question(&mut reading, folder, name, &words);
+            let asked = questions.of(folder, name, &words);
             let judged = if number == 0 { built.remove(folder) } else { None };
             let kept = asked.as_ref().filter(|_| !again && judged.is_none()).and_then(|question| question.recall());
             let log = format!("{logs}/{action}-{name}");
