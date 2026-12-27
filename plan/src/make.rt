@@ -424,8 +424,9 @@ fn logic_words(words: &mut List, tools: &Tools, linux: bool) {
     }
 }
 
-/// A verdict's own count. At 8 threads it commits 57 to 60 GB, at 4 it commits 16 GB, with about 1 GB in use either way.
-const VERDICT_THREADS: &[u8] = b"4";
+/// A verdict's own count. In a whole run of rattle-base it commits 60 GB at 8 threads, 31 GB at 4 and 16 GB at 2,
+/// with about 1 GB in use each time.
+const VERDICT_THREADS: &[u8] = b"2";
 
 /// `--output FILE --threads N`, the logic, and the checked logic.
 fn proving_words(words: &mut List, tools: &Tools, threads: &[u8], output: Vec<u8>, linux: bool) {
