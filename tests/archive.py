@@ -35,17 +35,21 @@ make(*listed, "proved/k/granted", "placed", "proved/k/lock", "proved/k/used", "d
 made = ["LICENSE", "NOTICE", "README.txt", "crates/itoa-1.0.18.txt"]
 make(*made, of=licenses)
 (licenses / "contents").write_text("".join(f"{name}\n" for name in made), encoding="utf-8")
-make("coil.exe", of=scratch)
+# The version that the repository names, and a program that carries it as `coil.exe` does.
+version = subprocess.run(
+    [sys.executable, "-I", str(script), "--version"], capture_output=True, text=True, check=True
+).stdout.strip()
+(scratch / "coil.exe").write_text(f"coil version {version};", encoding="utf-8")
 
 
 def release(out: str) -> subprocess.CompletedProcess[str]:
-    words = ["0.1.0", scratch / "coil.exe", toolchain, licenses, scratch / out]
+    words = [scratch / "coil.exe", toolchain, licenses, scratch / out]
     return subprocess.run([sys.executable, "-I", str(script), *map(str, words)], capture_output=True, text=True)
 
 
 done = release("out")
 check("it makes the zip", done.returncode == 0, done.stdout + done.stderr)
-archive = scratch / "out/coil-0.1.0-windows-x64.zip"
+archive = scratch / f"out/coil-{version}-windows-x64.zip"
 with zipfile.ZipFile(archive) as zipped:
     held = sorted(zipped.namelist())
 wanted = sorted([
@@ -56,6 +60,11 @@ wanted = sorted([
 check("with what is listed, the marks, the licenses and the Dev Drive page: no pack, lock, use or state", held == wanted, str(held))
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 check("and its sum", (scratch / "out/SHA256SUMS").read_text() == f"{digest}  {archive.name}\n", "another sum")
+# A program of another version, also one that only begins alike.
+(scratch / "coil.exe").write_text(f"coil version {version}.1;", encoding="utf-8")
+done = release("other")
+check("no zip of a program of another version", done.returncode == 1 and version in done.stderr and not (scratch / "other").exists(), done.stderr)
+(scratch / "coil.exe").write_text(f"coil version {version};", encoding="utf-8")
 (toolchain / "proved/k/store/proof").unlink()
 done = release("again")
 check("a listed file that isn't there is named, and no zip is made", done.returncode == 1 and "proof" in done.stderr

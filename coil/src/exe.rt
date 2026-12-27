@@ -36,6 +36,10 @@ const SYSTEMS: [&str; 2] = ["x86_64-windows", "x86_64-linux"];
 /// and `coil exe` writes the digest into the copy that it compiles.
 const SOURCES: &str = "src/sources.digest";
 
+/// The file that a crate takes with `include_str!` to say which commit it was built from. It holds `unset` in the
+/// project, and `coil exe` writes the commit into the copy that it compiles, if the project lies in a clone of git.
+const COMMIT: &str = "src/built.commit";
+
 /// A source that says this in its first lines isn't part of that digest. All others are, also a new one.
 const OUT: &str = "//! Not part of the key of kept answers";
 
@@ -402,14 +406,62 @@ fn below(prefix: &str, path: &str) -> String {
 /// The folder of the crates as their sources are named: its path below the repository that holds it, so that the names
 /// are the same in each clone. Without a repository, its own name.
 fn below_repository(folder: &str) -> &str {
+    match repository(folder) {
+        Some(root) => folder[root.len()..].trim_start_matches('/'),
+        None => folder.rsplit_once('/').map_or("", |(_, last)| last),
+    }
+}
+
+/// The nearest folder at or above this one that has a `.git`.
+fn repository(folder: &str) -> Option<&str> {
     let mut here = Some(folder);
     while let Some(root) = here {
         if Path::new(&format!("{root}/.git")).exists() {
-            return folder[root.len()..].trim_start_matches('/');
+            return Some(root);
         }
         here = root.rsplit_once('/').map(|(above, _)| above);
     }
-    folder.rsplit_once('/').map_or("", |(_, last)| last)
+    None
+}
+
+/// The first seven digits of the commit that the repository of this folder is at, by the files of git: of a clone or
+/// of a worktree. Nothing if they don't say.
+fn commit_of(folder: &str) -> Option<String> {
+    let read = |path: String| std::fs::read_to_string(path).ok().map(|text| String::from(text.trim()));
+    // A path that git writes is whole, or goes on from the folder that holds the file. `Path::is_absolute` says no
+    // to one that begins with a drive's letter.
+    let from = |base: &str, path: &str| {
+        let is_whole = path.starts_with('/') || path.chars().nth(1) == Some(':');
+        if is_whole { String::from(path) } else { format!("{base}/{path}") }
+    };
+    let short = |name: &str| {
+        let digits: String = name.chars().take(7).collect();
+        (digits.len() == 7 && digits.chars().all(|digit| digit.is_ascii_hexdigit())).then_some(digits)
+    };
+    let root = repository(folder)?;
+    // A worktree has a file in place of the folder, which names it.
+    let git = match read(format!("{root}/.git")) {
+        Some(pointer) => from(root, pointer.strip_prefix("gitdir: ")?),
+        None => format!("{root}/.git"),
+    };
+    let head = read(format!("{git}/HEAD"))?;
+    let Some(branch) = head.strip_prefix("ref: ") else {
+        return short(&head);
+    };
+    let common = read(format!("{git}/commondir")).map_or_else(|| git.clone(), |path| from(&git, &path));
+    if let Some(name) = read(format!("{common}/{branch}")) {
+        return short(&name);
+    }
+    let packed = read(format!("{common}/packed-refs"))?;
+    packed.lines().find_map(|line| line.strip_suffix(branch)?.strip_suffix(' ')).and_then(short)
+}
+
+/// The commit of each crate of the project that asks for it.
+fn commits(crates: &[Crate]) -> Vec<(&str, String)> {
+    crates.iter()
+        .filter(|one| matches!(one.place, Place::Project(_)) && Path::new(&format!("{}/{COMMIT}", one.folder)).is_file())
+        .filter_map(|one| Some((one.name.as_str(), commit_of(&one.folder)?)))
+        .collect()
 }
 
 /// The name of the plain copy of a `.rs` file.
@@ -609,7 +661,10 @@ fn program_of(
     let standin = is_stood_in.then(|| format!("{state}/standin-{name}/{name}.standin.dll"));
     first.standin.clone_from(&standin);
     let words = words_of(crates, project, compiler, output, asked.system)?;
-    let from = format!("toolchain {toolchain_key}\nplain {}\n{}\n{}", asked.is_plain, words.join("\n"), read_lines(&api, crates)?);
+    let mut from = format!("toolchain {toolchain_key}\nplain {}\n{}\n{}", asked.is_plain, words.join("\n"), read_lines(&api, crates)?);
+    for (name, commit) in commits(crates) {
+        from.push_str(&format!("\ncommit {name} {commit}"));
+    }
     let from = hex_digest(&api, from.as_bytes())?;
     let program = format!("{state}/stage/{name}/{output}");
     let files: Vec<&str> = [Some(program.as_str()), standin.as_deref()].into_iter().flatten().collect();
@@ -701,6 +756,9 @@ fn compile(
             let digest = sources_digest(&api, toolchain_key, crates)?;
             store::write(&format!("{stage}/{}/{SOURCES}", below(project, name)), digest.as_bytes())?;
         }
+    }
+    for (name, commit) in commits(crates) {
+        store::write(&format!("{stage}/{}/{COMMIT}", below(project, name)), commit.as_bytes())?;
     }
     if crate::sandbox::command_line(&words).chars().count() > LONGEST_LINE {
         store::write(&format!("{stage}/tmp/words"), format!("{}\n", words[1..].join("\n")).as_bytes())?;

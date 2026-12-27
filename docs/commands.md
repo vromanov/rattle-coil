@@ -192,6 +192,15 @@ and the run ends with 2. Nothing is deleted. `pack/` alone may be left out: tria
 toolchain that an older `coil` prepared gets the pack that a build takes by one more `coil prepare`, which reads what was
 proved and proves nothing again.
 
+## Which `coil` this is
+
+| Command | What it does |
+|---|---|
+| `coil help`, `coil --help` | prints the commands |
+| `coil version`, `coil --version` | prints the version, and between two releases the commit of the sources: `coil 0.1.0-dev (1a2b3c4)` |
+
+Both need no toolchain and write nothing.
+
 ## Kept answers
 
 A `build`, `bugs`, `lazy`, `needless` or `find` that came out as wanted is kept. The same question gets the same answer

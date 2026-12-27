@@ -1,0 +1,22 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
+//! The version of `coil`. It stands here alone: `coil version` says it, and `release/archive.py` and the release
+//! workflow read it from this file. Between two releases it ends in `-dev`, see CONTRIBUTING.md. Nothing here is
+//! promised.
+
+#![dialect(Rust)]
+
+/// The version, between the words by which `release/archive.py` knows it in the program that it zips.
+const MARKED: &str = "coil version 0.1.0-dev;";
+
+/// The commit that the sources were at. `coil exe` writes it into the copy that it compiles.
+const COMMIT: &str = include_str!("built.commit");
+
+/// What `coil version` prints: the version, and the commit if the program knows it.
+pub fn line() -> String {
+    let version = MARKED.trim_end_matches(';').replace("coil version ", "coil ");
+    match COMMIT.trim() {
+        "unset" => version,
+        commit => format!("{version} ({commit})"),
+    }
+}

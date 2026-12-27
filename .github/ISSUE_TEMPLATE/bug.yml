@@ -20,6 +20,6 @@ body:
     id: version
     attributes:
       label: Version
-      description: The tag or commit of this repository, and your Windows version.
+      description: What `coil version` prints, and your Windows version.
     validations:
       required: true

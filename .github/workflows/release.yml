@@ -37,7 +37,9 @@ jobs:
 
       - name: Take the notes from CHANGELOG.md
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          # The version stands in coil/src/version.rt: a tag that names another one ends here.
+          $version = python -I release/archive.py --version
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, coil/src/version.rt says $version." }
           "VERSION=$version" >> $env:GITHUB_ENV
           $text = Get-Content CHANGELOG.md -Raw
           $pattern = "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)"
@@ -85,7 +87,7 @@ jobs:
 
       - name: Make the zip and its SHA-256
         run: |
-          python -I release/archive.py $env:VERSION out\release.exe "$env:RUNNER_TEMP\clean\toolchain" "$env:RUNNER_TEMP\clean\licenses" dist
+          python -I release/archive.py out\release.exe "$env:RUNNER_TEMP\clean\toolchain" "$env:RUNNER_TEMP\clean\licenses" dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Add-Content "$env:RUNNER_TEMP\notes.md" @"
 

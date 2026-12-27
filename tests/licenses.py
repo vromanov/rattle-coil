@@ -165,11 +165,14 @@ listed = ["external/a", "toolchain.txt", "proved/k/store/proof"]
 for name in [*listed, "proved/k/granted", "placed"]:
     put(f"toolchain/{name}", name)
 put("toolchain/contents", "".join(f"0 {name}\n" for name in listed))
-put("coil.exe", "coil")
+version = subprocess.run(
+    [sys.executable, "-I", str(release / "archive.py"), "--version"], capture_output=True, text=True, check=True
+).stdout.strip()
+put("coil.exe", f"coil version {version};")
 
 
 def archive(to: str) -> subprocess.CompletedProcess[str]:
-    words = ["0.1.0", root / "coil.exe", toolchain, out, root / to]
+    words = [root / "coil.exe", toolchain, out, root / to]
     script = [sys.executable, "-I", str(release / "archive.py")]
     return subprocess.run([*script, *map(str, words)], capture_output=True, text=True)
 
@@ -177,7 +180,7 @@ def archive(to: str) -> subprocess.CompletedProcess[str]:
 done = archive("dist")
 check("the zip takes the made folder", done.returncode == 0, done.stdout + done.stderr)
 if done.returncode == 0:
-    with zipfile.ZipFile(root / "dist/coil-0.1.0-windows-x64.zip") as zipped:
+    with zipfile.ZipFile(root / f"dist/coil-{version}-windows-x64.zip") as zipped:
         names = zipped.namelist()
     wanted = ["licenses/LICENSE", "licenses/NOTICE", "licenses/crates/itoa-1.0.0.txt"]
     check("and holds LICENSE, NOTICE and the crates", all(name in names for name in wanted), str(names))

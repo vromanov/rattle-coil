@@ -13,6 +13,8 @@
 //! plan-trial TOOLCHAIN PREFIX THREADS FOLDER   prints the steps of a trial of the library of this folder.
 //! exe CRATE[:NAME] FILE.exe                 builds the Windows program of this crate, as its `WINDOWS.bazel` or
 //!                                           `BUILD.bazel` says, with no proof.
+//! help, --help                              prints the commands.
+//! version, --version                        says which `coil` this is.
 
 #![dialect(Rust)]
 #![targets("x86_64-windows")]
@@ -55,13 +57,14 @@ mod tidy;
 mod tool;
 mod trial;
 mod variants;
+mod version;
 mod win;
 
 use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil new FOLDER\n       coil new --extremes FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full] [--cost]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again] [--alone]\n       coil all FOLDER... [--full] [--again] [--sample]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil dll FORK FOLDER\n       coil rattle FORK FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER";
+const USAGE: &str = "usage: coil new FOLDER\n       coil new --extremes FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full] [--cost]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again] [--alone]\n       coil all FOLDER... [--full] [--again] [--sample]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain]\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil dll FORK FOLDER\n       coil rattle FORK FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER\n       coil help\n       coil version";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -166,6 +169,18 @@ fn answered(answer: Result<bool, String>) -> ExitCode {
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
+    // Answered before all else: they need no toolchain, and write nothing.
+    match words.iter().map(String::as_str).collect::<Vec<&str>>().as_slice() {
+        ["version" | "--version"] => {
+            println!("{}", version::line());
+            return ExitCode::SUCCESS;
+        }
+        ["help" | "--help"] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
     // The toolchain is settled once, before anything reads it. The commands that name their own don't take one.
     if !matches!(words.first().map(String::as_str), Some("lay" | "plan" | "plan-trial")) {
         let asked = match words.as_slice() {

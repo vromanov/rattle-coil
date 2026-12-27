@@ -38,3 +38,4 @@ The first version that others can use.
   script that makes a Dev Drive. Both are in the zip of a release.
 - The Apache License 2.0.
 - The folder `licenses` of a release, made from the sources by `release/licenses.py`.
+- `coil version` and `coil help`.

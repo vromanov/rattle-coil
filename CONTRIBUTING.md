@@ -151,6 +151,11 @@ gh api repos/{owner}/{repo}/rulesets --method POST --input .github/ruleset.json
 Versions follow [Semantic Versioning](https://semver.org/), from `0.1.0`. A change of a command, of an exit code or
 of what a verdict says is a breaking change. A release has `coil-X.Y.Z-windows-x64.zip` and `SHA256SUMS`.
 
+The version stands in [coil/src/version.rt](coil/src/version.rt). On `main` it ends in `-dev`, so that no build between
+two releases passes for one: `coil version` there says `coil 0.1.0-dev (1a2b3c4)`, the commit of the sources. A release
+is one commit that takes `-dev` away, with the section of the version in `CHANGELOG.md`. Its tag is `v` and the
+version. The next commit names the version to come, with `-dev` again.
+
 Before each release:
 
 1. Build `coil` with itself: `coil exe coil out/coil.exe`, then `out/coil.exe exe coil out/release.exe`. A `coil.exe`
@@ -163,6 +168,6 @@ Before each release:
    Don't write the text by hand.
 4. Prove the release's toolchain with its own `coil`: `out/release.exe lay tests/toolchain.txt PORT PROGRAMS FOLDER`,
    then `out/release.exe prepare FOLDER`.
-5. `py -I release/archive.py VERSION out/release.exe FOLDER licenses out/dist` writes the zip and its `SHA256SUMS`.
+5. `py -I release/archive.py out/release.exe FOLDER licenses out/dist` writes the zip and its `SHA256SUMS`.
 6. Try the zip as a stranger does. Unpack it into a folder whose name has a blank and letters of another script, set
    no `COIL_` variable, put no other `coil` on `PATH`, and follow the README and [a first program](docs/first-program.md).
