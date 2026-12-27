@@ -6,9 +6,9 @@ use crate::answers::{Answer, Question};
 use crate::store;
 use crate::tool::files::{full, is_dir, make_dir, read, remove, walk, write};
 use crate::tool::{find, lazy, needless, outcome};
-use crate::trial::{self, Opened, show};
+use crate::trial::{self, Opened, Run, show};
 use crate::variants::{self, Variant};
-use plan::Kind;
+use plan::{Kind, Step};
 use std::time::Instant;
 
 /// Which of the two commands is run, with its words.
@@ -109,6 +109,49 @@ fn part(output: &mut String, name: &str, text: &str) {
     output.push_str(&format!("{}{name}\n{text}\n{}end {name}\n", outcome::PART, outcome::PART));
 }
 
+/// Tries the copies of one round side by side, and writes what each said into the notes.
+fn tried_copies(run: &mut Run, step: &Step, work: &str, kind: &str, name: &str, notes: &str, ids: &[(String, Vec<String>)])
+    -> Result<(), String> {
+    let mut copies = Vec::new();
+    for (id, words) in ids {
+        let files = changed(&format!("{work}/{kind}-{name}/{id}"), &format!("{work}/crates/{name}"))?;
+        copies.push(Variant { label: id.clone(), files, words: words.clone() });
+    }
+    let said = variants::tried(run, name, step, &copies, "copies")?;
+    for ((id, _), printed) in ids.iter().zip(said) {
+        if let Some(why) = printed.no_answer {
+            return Err(format!("no answer for a copy: {why}. {}", crate::win::RUN_AGAIN));
+        }
+        write(&format!("{notes}/{id}.out"), &printed.said);
+        write(&format!("{notes}/{id}.time"), &format!("{}\n", printed.millis));
+    }
+    Ok(())
+}
+
+/// The search of `find` for the goals that the crate leaves open without its hand proofs: `needless --lemmas` takes the
+/// lemmas that it names as candidates too. The crate that `find` searches is the copy that `needless` tried first.
+fn found_for_needless(run: &mut Run, step: &Step, folder: &str, work: &str, name: &str, notes: &str) -> Result<(), String> {
+    let inner = format!("{work}/find");
+    let inner_notes = format!("{inner}/notes");
+    make_dir(&inner_notes);
+    find::plan(folder, &inner, &[]);
+    for (file, text) in changed(&format!("{work}/needless-{name}/plain"), &format!("{inner}/crates/{name}"))? {
+        store::write(&format!("{inner}/crates/{name}/{file}"), &text)?;
+    }
+    write(&format!("{inner_notes}/plain.out"), &read(&format!("{notes}/plain.out")));
+    let began = Instant::now();
+    loop {
+        find::probe(&inner, name, &inner_notes, began.elapsed().as_secs());
+        let ids = asked(&inner_notes);
+        if ids.is_empty() {
+            break;
+        }
+        tried_copies(run, step, &inner, "find", name, &inner_notes, &ids)?;
+    }
+    needless::take_found(notes, &inner_notes);
+    Ok(())
+}
+
 /// The command for the library in this folder. The answer is whether all is as wanted.
 pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, String> {
     let kind = which.name();
@@ -159,28 +202,16 @@ pub fn search(which: Search, folder: &str, words: &[String]) -> Result<bool, Str
             Search::Find => find::probe(&work, &name, &notes, began.elapsed().as_secs()),
         }
         let ids = asked(&notes);
-        if ids.is_empty() {
+        let done = if !ids.is_empty() {
+            tried_copies(&mut opened.run, step, &work, kind, &name, &notes, &ids)
+        } else if which == Search::Needless && needless::wants_found(&notes) {
+            found_for_needless(&mut opened.run, step, &folder, &work, &name, &notes)
+        } else {
             break;
-        }
-        let mut copies = Vec::new();
-        for (id, words) in &ids {
-            let files = changed(&format!("{work}/{kind}-{name}/{id}"), &format!("{work}/crates/{name}"))?;
-            copies.push(Variant { label: id.clone(), files, words: words.clone() });
-        }
-        let said = match variants::tried(&mut opened.run, &name, step, &copies, "copies") {
-            Ok(said) => said,
-            Err(problem) => {
-                opened.close()?;
-                return Err(problem);
-            }
         };
-        for ((id, _), printed) in ids.iter().zip(said) {
-            if let Some(why) = printed.no_answer {
-                opened.close()?;
-                return Err(format!("no answer for a copy: {why}. {}", crate::win::RUN_AGAIN));
-            }
-            write(&format!("{notes}/{id}.out"), &printed.said);
-            write(&format!("{notes}/{id}.time"), &format!("{}\n", printed.millis));
+        if let Err(problem) = done {
+            opened.close()?;
+            return Err(problem);
         }
     }
     let mut output = String::new();
