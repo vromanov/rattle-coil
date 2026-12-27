@@ -4,6 +4,7 @@
 
 use crate::chosen;
 use crate::clock::Clock;
+use crate::cost;
 use crate::pack;
 use crate::crates::Known;
 use crate::notes;
@@ -113,6 +114,8 @@ pub struct Run {
     logic_changed: bool,
     /// The lock of the shared part, while this run holds it.
     shared_lock: Option<usize>,
+    /// What the last trial's step said of the time of each declaration, under `RATTLE_TIMES`.
+    times: Vec<String>,
     /// The pack that the programs of a trial are given: its file and digest. A build checks from disk.
     pack: Option<(String, String)>,
 }
@@ -488,6 +491,7 @@ impl Run {
         self.store.remove(&mark)?;
         let has_theorem = self.store.exists(&format!("{}/{theorem}", self.store.stage));
         conclude(&mut said, code, has_theorem, name);
+        self.times = cost::take(&mut said);
         if code == 0 && !has_theorem {
             store::write(&said_before, said.as_bytes())?;
             store::write(&kept, &now)?;
@@ -810,7 +814,7 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let state = state.clone();
-    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, logic_changed: false, shared_lock: None, pack: None };
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new() };
     open_shared(&mut run, anew)?;
     if pack::IS_USED && !is_build {
         if let Some(found) = pack::load(&api, &format!("{}/{}", run.store.shared, pack::FILE)) {
@@ -888,13 +892,27 @@ pub fn plan_fault(folder: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The trial of the library in this folder.
-pub fn trial(folder: &str, full: bool) -> Result<bool, String> {
+/// The trial of the library in this folder. With `is_costed`, all of the library is checked anew, and the dearest
+/// declarations are printed.
+pub fn trial(folder: &str, full: bool, is_costed: bool) -> Result<bool, String> {
     let mut opened = open(folder, "trial", false)?;
+    if is_costed {
+        chosen::set(&opened.api, "RATTLE_TIMES", "1")?;
+        // What is kept or cached says nothing of its cost: the trial's step loses both.
+        opened.run.needs_cache = true;
+        opened.run.logic_changed = true;
+    }
     let done = steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
+    let times = std::mem::take(&mut opened.run.times);
+    let name = opened.name.clone();
     let closed = opened.close();
     let (passes, said) = done?;
     show(&said, full);
+    if is_costed {
+        for line in cost::table(&name, &times) {
+            println!("{line}");
+        }
+    }
     if passes {
         for line in notes::of(folder).lines {
             println!("{line}");

@@ -16,6 +16,7 @@ One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://githu
 |---|---|---|
 | `coil trial CRATE` | the open goals. The first trial of a crate folder takes longer | 3 to 15 s |
 | `coil trial CRATE --full` | what is known at each open goal | the same |
+| `coil trial CRATE --cost` | the 10 declarations that take most checking steps, all checked anew | a cold trial |
 | `coil build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. `nothing is proved` and `none: built and tried, foreign code` are no proof | 15 s to 3 min |
 | `coil bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml` are refused, or only the named ones. Each bug says what broke. Bugs in different functions share a run | 1 s for each bug |
 | `coil all FOLDER...` | `build` and `bugs` of each crate in the folders: only what changed and what rests on it is checked. One summary, and what failed is printed whole | 2 s if all is known |

@@ -38,6 +38,15 @@ pub fn environment(api: &Api, name: &str) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
+/// Sets a variable for all that reads Windows' environment, and not `std::env`.
+pub fn set(api: &Api, name: &str, value: &str) -> Result<(), String> {
+    let (units, value) = (path_units(name), path_units(value));
+    if call(api.kernel.get("SetEnvironmentVariableW"), &[units.as_ptr() as usize, value.as_ptr() as usize]) == 0 {
+        return Err(crate::win::failed(&format!("setting {name}")));
+    }
+    Ok(())
+}
+
 /// Settles the toolchain of this run and of all that it starts, and holds it until the run ends. `asked` names one
 /// instead: a folder, or the name of one of `folders()`.
 pub fn choose(api: &Api, asked: Option<&str>) -> Result<(), String> {
@@ -51,10 +60,7 @@ pub fn choose(api: &Api, asked: Option<&str>) -> Result<(), String> {
     // A home with no `current` has its one toolchain in `toolchain`, which `trial::toolchain_folder` gives.
     let folder = match chosen {
         Some(folder) => {
-            let (name, value) = (path_units("COIL_TOOLCHAIN"), path_units(&folder));
-            if call(api.kernel.get("SetEnvironmentVariableW"), &[name.as_ptr() as usize, value.as_ptr() as usize]) == 0 {
-                return Err(crate::win::failed("setting COIL_TOOLCHAIN"));
-            }
+            set(api, "COIL_TOOLCHAIN", &folder)?;
             folder
         }
         None => trial::toolchain_folder(),
