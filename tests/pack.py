@@ -84,7 +84,7 @@ status = path.stat()
 check("its digest is kept", kept[0] == hashlib.sha256(data).hexdigest(), kept[0])
 check("and its size", int(kept[1]) == status.st_size, str(kept))
 
-# What a trial of `words` reads below `external`, as `coil` plans it, is all in the pack. A build takes no pack.
+# What a trial of `words` reads below `external`, as `coil` plans it, is all in the pack. So is what a build reads.
 root = scratch / "planned"
 for library in ("steps", "buffer", "words"):
     shutil.copytree(project / library, root / "crates" / library)

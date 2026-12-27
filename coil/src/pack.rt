@@ -4,8 +4,13 @@
 //! a file where its bytes are and how many, of a folder its first child and how many. Entry 0 is the root, with an empty
 //! name. A folder's children follow it, one after the other, their names rising by bytes. Then the names, then the bytes
 //! of the files, each at a multiple of 8. Nothing here is promised: the prover's reader is what is proved.
+//!
+//! A file goes in only with the digest that the step which read or wrote it recorded. Beside the pack a record has its
+//! digest, size, time and number, the shared part that it was made for, and its names. A trial takes the pack that has
+//! that size, time and number. A build reads it whole once and takes it only with that digest, as it reads what it takes
+//! over from an earlier run.
 
-use crate::sha::hex_digest;
+use crate::sha::{file_digest, hex_digest};
 use crate::store;
 use crate::win::{Api, list, stat};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,17 +35,60 @@ pub struct Pack {
     pub names: BTreeSet<String>,
 }
 
-/// The pack in this file, if it is still the one that was written.
-pub fn load(api: &Api, file: &str) -> Option<Pack> {
-    let kept = String::from_utf8_lossy(&store::read(&format!("{file}.kept")).ok()?).into_owned();
-    let mut lines = kept.lines();
+/// What begins the line that says which shared part a pack was made for. No name of a file has a `:`.
+const MADE_FOR: &str = "of:";
+
+/// The record beside a pack.
+struct Kept {
+    digest: String,
+    state: String,
+    made_for: Option<String>,
+    names: BTreeSet<String>,
+}
+
+fn kept(file: &str) -> Option<Kept> {
+    let text = String::from_utf8_lossy(&store::read(&format!("{file}.kept")).ok()?).into_owned();
+    let mut lines = text.lines();
     let digest = String::from(lines.next()?);
     let state = String::from(lines.next()?);
-    if state_of(api, file).ok().flatten() != Some(state) {
+    let mut made_for = None;
+    let mut names = BTreeSet::new();
+    for line in lines {
+        match line.strip_prefix(MADE_FOR) {
+            Some(part) => made_for = Some(String::from(part)),
+            None => drop(names.insert(String::from(line))),
+        }
+    }
+    Some(Kept { digest, state, made_for, names })
+}
+
+/// The pack in this file, if it is still the one that was written, for a trial: by its size, time and number.
+pub fn load(api: &Api, file: &str) -> Option<Pack> {
+    let kept = kept(file)?;
+    if state_of(api, file).ok().flatten() != Some(kept.state) {
         return None;
     }
-    let names = lines.map(String::from).collect();
-    Some(Pack { file: String::from(file), digest, names })
+    Some(Pack { file: String::from(file), digest: kept.digest, names: kept.names })
+}
+
+/// Whether the pack in this file was written for this shared part, each file in it held against its step's record.
+pub fn is_checked(file: &str, part: &str) -> bool {
+    kept(file).is_some_and(|kept| kept.made_for.as_deref() == Some(part))
+}
+
+/// The pack for a build of this shared part: the one that was written for it, read whole, with the digest that it had.
+pub fn checked(api: &Api, file: &str, part: &str) -> Result<Option<Pack>, String> {
+    let Some(kept) = kept(file).filter(|kept| kept.made_for.as_deref() == Some(part)) else {
+        return Ok(None);
+    };
+    if !std::path::Path::new(file).is_file() {
+        return Ok(None);
+    }
+    if file_digest(api, file)? != kept.digest {
+        println!("coil: {file} isn't what was written: the build reads the files themselves. `coil prepare` writes it anew");
+        return Ok(None);
+    }
+    Ok(Some(Pack { file: String::from(file), digest: kept.digest, names: kept.names }))
 }
 
 /// Whether the prover reads packs: both of its programs name the variable that gives one. A prover that reads none
@@ -79,10 +127,13 @@ fn short(out: &mut Vec<u8>, value: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes the pack of these files to `to`, beside its place and then renamed, and beside it what tells that it is still
-/// the file that was written, its digest, size, time and number, and the names of its files. `files` has each name below the root, with `/` between
-/// its parts, and the file that has its bytes.
-pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Packed, String> {
+/// The files of a pack: each name below the root, with `/` between its parts, the file that has its bytes, and the digest
+/// that a step recorded for them.
+pub type Files = BTreeMap<String, (String, String)>;
+
+/// Writes the pack of these files to `to`, beside its place and then renamed, and beside it its record, for the shared
+/// part `part`. A file whose bytes don't have the recorded digest ends it.
+pub fn write(api: &Api, files: &Files, to: &str, part: &str) -> Result<Packed, String> {
     let mut below: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     below.insert(String::new(), BTreeSet::new());
     for name in files.keys() {
@@ -121,7 +172,7 @@ pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Pa
     let mut data_at = aligned(names_begin + names_length);
     let mut table = Vec::new();
     // The files in the order of their bytes: each one's place, where it begins and how long it is.
-    let mut data: Vec<(String, u64, u64)> = Vec::new();
+    let mut data: Vec<(String, u64, u64, String)> = Vec::new();
     for ((path, name), folder) in entries.iter().zip(&children) {
         short(&mut table, name_at)?;
         short(&mut table, name.len() as u64)?;
@@ -133,7 +184,7 @@ pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Pa
                 number(&mut table, *count as u64);
             }
             None => {
-                let Some(place) = files.get(path) else {
+                let Some((place, digest)) = files.get(path) else {
                     return Err(format!("the pack has no file for {path}"));
                 };
                 let Some((_, size, _)) = stat(api, place) else {
@@ -142,12 +193,12 @@ pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Pa
                 number(&mut table, 0);
                 number(&mut table, data_at);
                 number(&mut table, size);
-                data.push((place.clone(), data_at, size));
+                data.push((place.clone(), data_at, size, digest.clone()));
                 data_at = aligned(data_at + size);
             }
         }
     }
-    let length = data.last().map_or(aligned(names_begin + names_length), |(_, at, size)| at + size);
+    let length = data.last().map_or(aligned(names_begin + names_length), |(_, at, size, _)| at + size);
     let mut index = Vec::from(*b"RTPACK1\0");
     number(&mut index, entries.len() as u64);
     number(&mut index, names_begin);
@@ -163,9 +214,9 @@ pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Pa
     let mut out = std::fs::File::create(&new).map_err(failed)?;
     out.write_all(&index).map_err(failed)?;
     let mut written = index.len() as u64;
-    for (place, at, size) in &data {
+    for (place, at, size, digest) in &data {
         let bytes = store::read(place)?;
-        if bytes.len() as u64 != *size {
+        if bytes.len() as u64 != *size || hex_digest(api, &bytes)? != *digest {
             return Err(format!("{place} changed while it was packed"));
         }
         out.write_all(&[0; 8][..(*at - written) as usize]).map_err(failed)?;
@@ -174,12 +225,12 @@ pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Pa
     }
     out.write_all(&[0; 8][..(length.max(written) - written) as usize]).map_err(failed)?;
     drop(out);
-    let digest = hex_digest(api, &store::read(&new)?)?;
+    let digest = file_digest(api, &new)?;
     std::fs::rename(&new, to).map_err(|error| format!("{to} can't be written: {error}"))?;
     let Some(state) = state_of(api, to)? else {
         return Err(format!("{to} isn't there"));
     };
-    let mut kept = format!("{digest}\n{state}\n");
+    let mut kept = format!("{digest}\n{state}\n{MADE_FOR}{part}\n");
     for name in files.keys() {
         kept.push_str(name);
         kept.push('\n');

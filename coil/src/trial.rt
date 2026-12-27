@@ -150,6 +150,8 @@ pub struct Run {
     /// Whether a theorem step of the project may take the proofs that an earlier one found. A build with `--again` may
     /// not, so that there is always a way that uses none.
     pub stored: bool,
+    /// Whether the steps of this run that make a library of the project are given the pack: a build's, after `pack_steps`.
+    packs_steps: bool,
 }
 
 /// Whether a step that writes this file is one that only the toolchain decides.
@@ -285,7 +287,9 @@ impl Run {
                 let mut names = String::new();
                 for file in &files {
                     if let Some(rest) = file.strip_prefix(&prefix) {
-                        contents.extend_from_slice(&store::read(&self.store.place(file))?);
+                        let bytes = store::read(&self.store.place(file))?;
+                        self.store.note(file, &hex_digest(&self.store.api, &bytes)?)?;
+                        contents.extend_from_slice(&bytes);
                         contents.push(0);
                         names.push(' ');
                         names.push_str(rest);
@@ -333,10 +337,8 @@ impl Run {
     /// What a trial's call is made from: the step's inputs, and the pack that its program is given.
     pub fn call_inputs(&mut self, step: &Step, name: &str) -> Result<Vec<Read>, String> {
         let mut inputs = self.inputs_of(step, name)?;
-        // A step that is given a pack can read what it doesn't declare. No input's name has a `:`.
-        if let Some((_, digest)) = &self.pack {
-            inputs.push(Read { name: b"pack:external".to_vec(), digest: digest.clone().into_bytes() });
-        }
+        // A step that is given a pack can read what it doesn't declare.
+        inputs.extend(self.pack_read());
         Ok(inputs)
     }
 
@@ -518,7 +520,15 @@ impl Run {
         let Some(open) = self.unmade(step, name)? else {
             return Ok(Ok(()));
         };
-        let (code, said) = self.start(step, name, None)?;
+        let is_packed = self.is_given_pack(step);
+        if is_packed {
+            self.give_pack(true)?;
+        }
+        let started = self.start(step, name, None);
+        if is_packed {
+            self.give_pack(false)?;
+        }
+        let (code, said) = started?;
         self.made(step, name, open, code, said)
     }
 
@@ -531,17 +541,43 @@ impl Run {
         // The record of a step is where its outputs are.
         let part = if is_shared(first) { &self.store.shared } else { &self.state };
         let kept = format!("{part}/kept/{first}");
-        let inputs = self.inputs_of(step, name)?;
+        let mut inputs = self.inputs_of(step, name)?;
         // A step's cache of AnTT is no output that anything reads: only a trial's is kept.
         let wanted: Vec<String> = outputs.iter().filter(|output| !output.ends_with(".cache")).cloned().collect();
         let made = wanted.iter().all(|output| self.store.exists(&self.store.home(output)));
+        let is_packed = self.is_given_pack(step);
         if made && self.store.exists(&kept) {
+            let was = store::read(&kept)?;
             let now = self.record(step, name, &inputs, &wanted)?;
-            if !keep::has_to_run(&store::read(&kept)?, &now) {
+            if !keep::has_to_run(&was, &now) {
                 return Ok(None);
             }
+            // Outputs that were made with the pack that this run has, unless it was asked to make them again.
+            if let Some(pack) = self.pack_read().filter(|_| !self.is_again) {
+                inputs.push(pack);
+                let now = self.record(step, name, &inputs, &wanted)?;
+                if !keep::has_to_run(&was, &now) {
+                    return Ok(None);
+                }
+                inputs.pop();
+            }
+        }
+        // The pack's digest stands in the record of a step that is given it: it can read there what it doesn't declare.
+        if is_packed {
+            inputs.extend(self.pack_read());
         }
         Ok(Some((kept, inputs, wanted)))
+    }
+
+    /// Whether the step's program is given the pack: a step of a build that makes a library of the project.
+    fn is_given_pack(&self, step: &Step) -> bool {
+        self.packs_steps && self.pack.is_some() && step.outputs.first().is_some_and(|output| output.starts_with(b"crates/"))
+    }
+
+    /// The pack as an input of a step's record. No input's name has a `:`.
+    fn pack_read(&self) -> Option<Read> {
+        let (_, digest) = self.pack.as_ref()?;
+        Some(Read { name: b"pack:external".to_vec(), digest: digest.clone().into_bytes() })
     }
 
     /// The step that has to run, or nothing if its outputs are there, or those of an earlier run of the same inputs. Of
@@ -950,23 +986,23 @@ fn open_shared(run: &mut Run, anew: bool) -> Result<(), String> {
 /// Opens the state for the library in this folder, for a trial of it, or with `is_build` for its build. The libraries
 /// that it depends on as `//crates/NAME` stand beside it.
 pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, String> {
-    open_in(folder, command, is_build, None)
+    open_in(folder, command, is_build, None, false)
 }
 
-/// The same with a state that is named here and not by the environment, and then with the shared part made anew.
-pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<String>) -> Result<Opened, String> {
+/// The same with a state that is named here and not by the environment, and with `anew` with the shared part made anew.
+pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<String>, anew: bool) -> Result<Opened, String> {
     let api = Api::open()?;
     let (project_folder, name) = library_folder(&api, folder)?;
-    open_named(api, &project_folder, std::slice::from_ref(&name), command, is_build, own_state)
+    open_named(api, &project_folder, std::slice::from_ref(&name), command, is_build, own_state, anew)
 }
 
 /// The state for the build of these libraries of one project, with one plan for all of them.
 pub fn open_all(project_folder: &str, names: &[String], command: &str) -> Result<Opened, String> {
-    open_named(Api::open()?, project_folder, names, command, true, None)
+    open_named(Api::open()?, project_folder, names, command, true, None, false)
 }
 
 fn open_named(
-    api: Api, project_folder: &str, asked: &[String], command: &str, is_build: bool, own_state: Option<String>,
+    api: Api, project_folder: &str, asked: &[String], command: &str, is_build: bool, own_state: Option<String>, anew: bool,
 ) -> Result<Opened, String> {
     let Some(name) = asked.first().map(String::as_str) else {
         return Err(String::from("no library to open"));
@@ -974,7 +1010,6 @@ fn open_named(
     let folder = format!("{project_folder}/{name}");
     let folder = folder.as_str();
     let toolchain_folder = toolchain_folder();
-    let anew = own_state.is_some();
     let (root, state) = match own_state.or_else(|| variable("COIL_STATE")) {
         Some(state) => (None, state),
         None => {
@@ -1043,7 +1078,7 @@ fn open_locked(
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let state = state.clone();
-    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new(), stored: false };
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new(), stored: false, packs_steps: false };
     // With `anew`, a failure can leave the lock of the shared part held.
     if let Err(problem) = open_shared(&mut run, anew) {
         run.unlock_shared();
@@ -1084,6 +1119,22 @@ impl Opened {
         let made = if is_build { plan::plan(&libraries, &self.tools) } else { plan::trial(&libraries, &self.tools, 0) };
         let planned = made.map_err(|error| crate::refusal(&error, &names))?;
         Ok((planned, names, libraries))
+    }
+
+    /// Has the steps of a build that make a library of the project read the toolchain from the pack. It is read whole
+    /// first, once: a build takes nothing by its size and time that it takes over.
+    pub fn pack_steps(&mut self) -> Result<(), String> {
+        if pack::IS_USED {
+            let started = Instant::now();
+            let file = format!("{}/{}", self.run.store.shared, pack::FILE);
+            if let Some(found) = pack::checked(&self.api, &file, &self.run.store.part())? {
+                self.run.store.packed = found.names;
+                self.run.pack = Some((found.file, found.digest));
+                self.run.packs_steps = true;
+            }
+            self.run.clock.phase("the pack", started);
+        }
+        Ok(())
     }
 
     /// Takes the pack of the shared part, which the programs of a trial are given.

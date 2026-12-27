@@ -150,11 +150,34 @@ fn pack_shared(opened: &Opened, work: &str) -> Result<Option<Packed>, String> {
         }
     }
     let inputs: Vec<String> = inputs.into_iter().collect();
-    let below = opened.run.store.files_of(&inputs)?.into_iter()
-        .filter_map(|(name, place)| name.strip_prefix("external/").map(|name| (String::from(name), place)))
-        .collect();
+    // A file that no step of this run read or wrote has no record, and stays on the disk alone.
+    let mut below = pack::Files::new();
+    let mut left = 0;
+    for (name, place) in opened.run.store.files_of(&inputs)? {
+        let Some(short) = name.strip_prefix("external/") else {
+            continue;
+        };
+        match opened.run.store.recorded(&name) {
+            Some(digest) => drop(below.insert(String::from(short), (place, String::from(digest)))),
+            None => left += 1,
+        }
+    }
+    if left > 0 {
+        println!("not packed: {left} files that no step of this prepare read or wrote");
+    }
     let to = format!("{}/{}", opened.run.store.shared, pack::FILE);
-    Ok(Some(pack::write(&opened.run.store.api, &below, &to)?))
+    Ok(Some(pack::write(&opened.run.store.api, &below, &to, &opened.run.store.part())?))
+}
+
+/// Whether the shared part has the pack that a build can take, or the prover reads none.
+fn is_packed(opened: &Opened) -> Result<bool, String> {
+    let compiler = opened.planned.steps.iter().find_map(|step| step.words.first());
+    let compiler = text(compiler.ok_or_else(|| String::from("the plan has no step"))?);
+    let toolchain = &opened.run.store.toolchain;
+    if !pack::IS_USED || !pack::reads_packs(&format!("{toolchain}/{compiler}"))? {
+        return Ok(true);
+    }
+    Ok(pack::is_checked(&format!("{}/{}", opened.run.store.shared, pack::FILE), &opened.run.store.part()))
 }
 
 /// The lock of a toolchain: one `prepare` of it runs at a time, and a command that needs what a `prepare` makes waits for
@@ -178,17 +201,7 @@ pub fn prepare(full: bool) -> Result<bool, String> {
     place::settle(&api, &toolchain)?;
     let digest = answers::compiler(&api, &toolchain)?;
     let marker = format!("{}/prepared-{}", trial::shared_folders(&toolchain), &digest[..16]);
-    if Path::new(&marker).is_file() {
-        println!("prepared already: {toolchain}");
-        if !store::is_sealed(&toolchain) {
-            store::seal(&api, &toolchain)?;
-        }
-        if !place::is_noted(&toolchain) {
-            place::note(&api, &toolchain)?;
-        }
-        chosen::switch(&api, &toolchain)?;
-        return Ok(true);
-    }
+    let is_prepared = Path::new(&marker).is_file();
     // Its own project and state: they stand beside the shared part, on the same disk, and go when it is done.
     let work = format!("{}/prepare", trial::shared_folders(&trial::toolchain_folder()));
     store::remove(&api, &work)?;
@@ -199,9 +212,25 @@ pub fn prepare(full: bool) -> Result<bool, String> {
         store::write(&format!("{work}/crates/{name}/src/lib.rt"), NOTHING.as_bytes())?;
     }
     let state = format!("{work}/state");
-    let mut opened = trial::open_in(&format!("{work}/crates/prepare"), "prepare", true, Some(state))?;
+    // What an earlier prepare proved is kept: each step is then read and held against its record.
+    let mut opened = trial::open_in(&format!("{work}/crates/prepare"), "prepare", true, Some(state), !is_prepared)?;
     opened.is_thrown_away = true;
     let shared = opened.run.store.shared.clone();
+    // A toolchain that was prepared before `coil` checked what goes into the pack gets it written anew: its steps are
+    // there, and each is read and held against its record.
+    if is_prepared && is_packed(&opened)? {
+        opened.close()?;
+        store::remove(&api, &work)?;
+        println!("prepared already: {toolchain}");
+        if !store::is_sealed(&toolchain) {
+            store::seal(&api, &toolchain)?;
+        }
+        if !place::is_noted(&toolchain) {
+            place::note(&api, &toolchain)?;
+        }
+        chosen::switch(&api, &toolchain)?;
+        return Ok(true);
+    }
     let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
     let proved = match done {
         Ok((true, _)) => Ok(true),
@@ -352,6 +381,10 @@ pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     }
     let mut opened = trial::open(folder, "build", true)?;
     opened.run.stored = !again;
+    // With `again` the steps read the files themselves: one way without the pack stays.
+    if !again {
+        opened.pack_steps()?;
+    }
     let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
     let mut answer = Answer::new();
     let proved = match done {

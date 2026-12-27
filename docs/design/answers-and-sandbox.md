@@ -33,8 +33,12 @@ the other waits. A run that is stopped leaves no record of the step that it was 
 A toolchain that others use is never changed: a new one has a folder of its own, and the file `current` in the home
 names it only when its prepare ended well.
 
-For a trial, `coil` also packs the files that a prover reads into one file, which the prover maps into memory instead
-of opening thousands of them. A build reads the files themselves.
+`coil` also packs the files of the toolchain and of the shared part that a prover reads into one file, which the prover
+maps into memory instead of opening thousands of them. A file goes in only with the digest that a step of `prepare`
+recorded for it. A trial takes the pack by its size and time of last write. A build takes it only after reading it
+whole, once in a run, and finding the digest that it was written with: the pack holds outputs that a build takes over.
+Its digest stands in the record of each step that was given it. Only the steps that make a library of the project are
+given it in a build, and with `--again` they read the files themselves. `coil all` still reads them for its own steps.
 
 ## What a state keeps
 

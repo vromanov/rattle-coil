@@ -181,7 +181,9 @@ in its `toolchain.txt` is never deleted: delete its folder by hand. A toolchain 
 A proved toolchain can be copied to another folder or computer, such as in the zip of a release. `prepare` notes the
 digest of each of its files. At the first run at the new place `coil` reads each file against that list, once. Then it
 lets the prover read the proofs, so nothing is proved again. A file that differs, is missing or wasn't noted is named,
-and the run ends with 2. Nothing is deleted. `pack/` alone may be left out: a trial then reads from disk.
+and the run ends with 2. Nothing is deleted. `pack/` alone may be left out: trials and builds then read from disk. A
+toolchain that an older `coil` prepared gets the pack that a build takes by one more `coil prepare`, which reads what was
+proved and proves nothing again.
 
 ## Kept answers
 

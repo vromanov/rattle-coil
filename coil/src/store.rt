@@ -547,6 +547,25 @@ impl Store {
         Ok(digest)
     }
 
+    /// What all projects of this toolchain share is in the folder of this name.
+    pub fn part(&self) -> String {
+        String::from(self.shared.rsplit_once('/').map_or("", |(_, part)| part))
+    }
+
+    /// The digest that this run, or one of this state, took of the file of this name: what a step's record has of it.
+    pub fn recorded(&self, name: &str) -> Option<&str> {
+        self.hashed.get(name).map(|(_, _, digest)| digest.as_str())
+    }
+
+    /// Takes down the digest of a file whose bytes went into a digest of more than it.
+    pub fn note(&mut self, name: &str, digest: &str) -> Result<(), String> {
+        let place = self.place(name);
+        if let Some((size, written)) = self.stamp(&place)? {
+            self.hashed.insert(String::from(name), (size, written, String::from(digest)));
+        }
+        Ok(())
+    }
+
     /// Says what a folder of the logic holds, where that was hashed already.
     pub fn know(&mut self, name: &str, digest: &str) {
         self.digests.insert(String::from(name), String::from(digest));
