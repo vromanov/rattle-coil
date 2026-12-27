@@ -86,8 +86,8 @@ invariants.write_text(before.replace("(now.i ≤ length now.items.now)", "(now.i
                       newline="\n")
 code, said = run("trial", "lines")
 goals = [line for line in said.splitlines() if not re.match(r"\s*\d*\s*\|", line)]
-longest = max(map(len, goals), default=0)
-check("an open goal: in lines of at most 120 columns", code == 1 and "goal " in said and longest <= 120, f"{longest} {said}")
+wide = [f"{len(line)} columns: {line}" for line in goals if len(line) > 120]
+check("an open goal: in lines of at most 120 columns", code == 1 and "goal " in said and not wide, "; ".join(wide) or said)
 invariants.write_text(before, encoding="utf-8", newline="\n")
 
 # A crate that names Windows alone gets the reason.

@@ -71,16 +71,18 @@ pub fn say(said: &mut String, name: &str) {
             let (used, refused, asked) = (number(fields[1]), number(fields[2]), number(fields[3]));
             // A step that took none says nothing of the store.
             if used > 0 {
+                println!("coil: {name}: {used} of {asked} proofs came from an earlier build and were checked again");
+                // A line of its own: with the one above it would be wider than 120 columns.
                 let searched = asked.saturating_sub(used);
-                let were = if searched == 1 { "was" } else { "were" };
-                let others = if searched == 0 {
-                    String::new()
-                } else if refused == 0 {
-                    format!(". {searched} {were} searched")
-                } else {
-                    format!(". {searched} {were} searched, {refused} of them because the earlier proof no longer fitted")
-                };
-                println!("coil: {name}: {used} of {asked} proofs came from an earlier build and were checked again{others}");
+                if searched > 0 {
+                    let were = if searched == 1 { "was" } else { "were" };
+                    let why = if refused == 0 {
+                        String::new()
+                    } else {
+                        format!(", {refused} of them because the earlier proof no longer fitted")
+                    };
+                    println!("coil: {name}: {searched} {were} searched{why}");
+                }
             }
         }
     }
