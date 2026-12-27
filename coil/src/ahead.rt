@@ -29,6 +29,11 @@ const MEMORY_AT_LEAST: u64 = 16 << 30;
 const KEPT_FREE: Memory = Memory { resident: 8 << 30, committed: 16 << 30 };
 /// What a program is taken to need of which no earlier one of its kind is known.
 const UNKNOWN_NEED: Memory = Memory { resident: 5 << 29, committed: 6 << 30 };
+/// The kind of step whose program takes many times what the others take: its guess is its own, and no second one is
+/// started on a guess.
+const VERDICT: &str = "verdict";
+/// What a verdict is taken to need of which none is known: it commits 16.4 GB at its 2 threads.
+const UNKNOWN_VERDICT: Memory = Memory { resident: 5 << 29, committed: 17 << 30 };
 /// The seat of the stage of a step that runs while the pool waits: no program of the pool sits there.
 const SEAT_ALONE: usize = 100;
 
@@ -67,8 +72,13 @@ impl Needs {
         Needs { before: before.collect(), seen: BTreeMap::new(), file }
     }
 
-    /// What a program of this kind and library is taken to need: the most of its own kind, if it is known, else of any
-    /// library's.
+    /// Whether a program of this kind was ever seen, of any library.
+    fn has_kind(&self, kind: &str) -> bool {
+        self.before.keys().chain(self.seen.keys()).any(|known| known.split(' ').next() == Some(kind))
+    }
+
+    /// What a program of this kind and library is taken to need: the most of its own kind and library, if it is known,
+    /// else of any library's, else a guess by the kind.
     fn of(&self, key: &str) -> Memory {
         let kind = key.split(' ').next().unwrap_or(key);
         let mut found = self.seen.get(key).or_else(|| self.before.get(key)).copied();
@@ -80,7 +90,8 @@ impl Needs {
                 }
             }
         }
-        found.map_or(UNKNOWN_NEED, |(resident, committed)| Memory { resident: resident << 20, committed: committed << 20 })
+        let guess = if kind == VERDICT { UNKNOWN_VERDICT } else { UNKNOWN_NEED };
+        found.map_or(guess, |(resident, committed)| Memory { resident: resident << 20, committed: committed << 20 })
     }
 
     fn note(&mut self, key: &str, peak: Memory) {
@@ -540,6 +551,12 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
             project.state[at] = State::Made;
             continue;
         };
+        // A verdict takes many GB. While no verdict was ever seen, one runs at a time, and the other steps go on.
+        if kind == VERDICT && !pool.needs.has_kind(VERDICT)
+            && pool.proving.iter().any(|one| one.key.split(' ').next() == Some(VERDICT))
+        {
+            continue;
+        }
         let Some(slot) = place(api, pool, &key)? else {
             return Ok(());
         };
