@@ -424,11 +424,14 @@ fn logic_words(words: &mut List, tools: &Tools, linux: bool) {
     }
 }
 
+/// A verdict's own count. At 8 threads it commits 57 to 60 GB, at 4 it commits 16 GB, with about 1 GB in use either way.
+const VERDICT_THREADS: &[u8] = b"4";
+
 /// `--output FILE --threads N`, the logic, and the checked logic.
-fn proving_words(words: &mut List, tools: &Tools, output: Vec<u8>, linux: bool) {
+fn proving_words(words: &mut List, tools: &Tools, threads: &[u8], output: Vec<u8>, linux: bool) {
     words.one(b"--output");
     words.items.push(output);
-    words.pair(b"--threads", &tools.threads);
+    words.pair(b"--threads", threads);
     logic_words(words, tools, linux);
     words.pair(b"--checked-logic", if linux { &tools.linux_checked } else { &tools.checked });
 }
@@ -535,7 +538,7 @@ fn contracts_step(steps: &mut Vec<Step>, libraries: &[Library], tools: &Tools, n
     let named = library_crates(libraries, library, below);
     let mut words = begin(tools, b"contracts", library, &named, false);
     let mut inputs = proving_inputs(tools, false);
-    proving_words(&mut words, tools, made(library, b".contracts"), false);
+    proving_words(&mut words, tools, &tools.threads, made(library, b".contracts"), false);
     crate_inputs(&mut words, &mut inputs, libraries, library);
     let read = contracts_below(libraries, library, below);
     words.each(b"--contracts", libraries, &read, b".contracts");
@@ -578,7 +581,7 @@ fn theorem_step(
     let mut words = begin(tools, b"theorem", library, &named, tests);
     let mut inputs = proving_inputs(tools, false);
     let extension: &[u8] = if tests { b".tests.theorem" } else { b".theorem" };
-    proving_words(&mut words, tools, made(library, extension), false);
+    proving_words(&mut words, tools, &tools.threads, made(library, extension), false);
     crate_inputs(&mut words, &mut inputs, libraries, library);
     let mut read = contracts_below(libraries, library, below);
     words.each(b"--contracts", libraries, &read, b".contracts");
@@ -712,7 +715,7 @@ fn typing_step(steps: &mut Vec<Step>, libraries: &[Library], tools: &Tools, numb
     let named = library_crates(libraries, library, &[]);
     let mut words = begin(tools, b"typing", library, &named, false);
     let mut inputs = proving_inputs(tools, false);
-    proving_words(&mut words, tools, made(library, b".typing"), false);
+    proving_words(&mut words, tools, &tools.threads, made(library, b".typing"), false);
     words.each(b"--contracts", libraries, below, b".contracts");
     inputs.each(b"", libraries, below, b".contracts");
     inputs.each(b"", libraries, below, b".contracts.layouts");
@@ -732,7 +735,7 @@ fn verdict_step(steps: &mut Vec<Step>, libraries: &[Library], tools: &Tools, num
     let named = library_crates(libraries, library, &[]);
     let mut words = begin(tools, b"verdict", library, &named, false);
     let mut inputs = proving_inputs(tools, true);
-    proving_words(&mut words, tools, made(library, b".verdict"), true);
+    proving_words(&mut words, tools, VERDICT_THREADS, made(library, b".verdict"), true);
     words.each(b"--bodies", libraries, below, b".rtb");
     words.made(b"--bodies", library, b".rtb");
     inputs.each(b"", libraries, below, b".rtb");
