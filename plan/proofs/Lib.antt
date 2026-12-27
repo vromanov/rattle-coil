@@ -32,17 +32,14 @@ from Rattle.plan.crate.needs use
   check-writes_new-returns-then-made_before-goal, check-writes_new-returns-then-same-goal,
   check-first_unsound-loop-i-preserved-goal, check-first_astray-loop-place-preserved-goal,
   check-first_astray-loop-i-preserved-goal, check-writes_new-loop-j-preserved-goal,
-  check-writes_new-loop-i-preserved-goal, make-copy-loop-i-preserved-goal, make-join-loop-i-preserved-goal,
-  make-deps-loop-i-preserved-goal, make-numbers-loop-i-preserved-goal, make-names-loop-i-preserved-goal,
-  make-sources-loop-i-preserved-goal, make-append-loop-i-preserved-goal, make-append_in-loop-i-preserved-goal,
+  check-writes_new-loop-i-preserved-goal, make-names-loop-i-preserved-goal, make-append_in-loop-i-preserved-goal,
   make-holds-loop-i-preserved-goal
 
 from Rattle.plan.crate.needs use
   make-folder_of-loop-i-preserved-goal, make-folder_of-loop-i-then-i-len-init-goal,
-  make-folder_of-loop-i-then-i-len-preserved-goal, make-folders-loop-i-preserved-goal,
-  check-member-loop-i-preserved-goal, check-among-loop-i-preserved-goal, check-deps_among-loop-i-preserved-goal,
-  check-closed-loop-i-preserved-goal, check-has_files-loop-i-preserved-goal, check-has_made-loop-i-preserved-goal,
-  check-ends_with_name-loop-i-preserved-goal, check-all_named-loop-i-preserved-goal
+  make-folder_of-loop-i-then-i-len-preserved-goal, check-member-loop-i-preserved-goal,
+  check-among-loop-i-preserved-goal, check-deps_among-loop-i-preserved-goal, check-closed-loop-i-preserved-goal,
+  check-has_files-loop-i-preserved-goal, check-has_made-loop-i-preserved-goal, check-all_named-loop-i-preserved-goal
 from Rattle.plan.specs use
   folder_of, folders, all_named, made_each, made_file, holds_step, named_in, ends, whole, tried, contracted, is_of,
   all_closed, closed_from, whole_all, theorem_needs, contracts_needs, trial_needs, theorem_named, all_groups, named_groups
@@ -56,14 +53,10 @@ from std.List use append-nil, append_assoc
 use Rattle.plan.crate.proofs.Lists as Lists_lemmas
 use Rattle.plan.crate.proofs.Paths as Paths_lemmas
 use Rattle.plan.crate.proofs.Steps as Steps_lemmas
+use Rattle.alloc.specs.Lemmas.Lists as found_1
 
-pub ruleset default_tactic = (
-  auto, append-nil, append_assoc, elements, Lists_lemmas.has_at, Lists_lemmas.below_at, Lists_lemmas.range_at,
-  Lists_lemmas.has_snoc, Lists_lemmas.below_snoc, Lists_lemmas.open_snoc, Lists_lemmas.open_at,
-  Lists_lemmas.linked_snoc, Lists_lemmas.circle_from, Lists_lemmas.unmarked_set, Lists_lemmas.marked_at,
-  Lists_lemmas.open_read, Lists_lemmas.read_of, Lists_lemmas.order_step, Lists_lemmas.read_at, Paths_lemmas.take_all,
-  Paths_lemmas.length_deps, Paths_lemmas.listed_append, Paths_lemmas.same_length, Paths_lemmas.same_differ,
-  Paths_lemmas.unlisted, Steps_lemmas.ends_at, Steps_lemmas.named_at, Steps_lemmas.step_at)
+pub ruleset default_tactic = (auto, append-nil, append_assoc, elements, Lists_lemmas.has_at, Lists_lemmas.below_at, Lists_lemmas.range_at, Lists_lemmas.has_snoc, Lists_lemmas.below_snoc, Lists_lemmas.open_snoc, Lists_lemmas.open_at, Lists_lemmas.linked_snoc, Lists_lemmas.circle_from, Lists_lemmas.unmarked_set, Lists_lemmas.marked_at, Lists_lemmas.open_read, Lists_lemmas.read_of, Lists_lemmas.order_step, Lists_lemmas.read_at, Paths_lemmas.take_all, Paths_lemmas.length_deps, Paths_lemmas.listed_append, Paths_lemmas.same_length, Paths_lemmas.same_differ, Paths_lemmas.unlisted, Steps_lemmas.ends_at, Steps_lemmas.named_at, Steps_lemmas.step_at, Paths_lemmas.deps_snoc, Paths_lemmas.files_snoc, Steps_lemmas.folders_snoc, found_1.take_next)
+
 
 
 pub order-in_range-loop-i-preserved {𝓁} : order-in_range-loop-i-preserved-goal {𝓁}
@@ -360,31 +353,6 @@ check-first_astray-loop-i-preserved known =
       ] in
   (inside, placed, now)
 
-pub make-copy-loop-i-preserved {𝓁} : make-copy-loop-i-preserved-goal {𝓁}
-make-copy-loop-i-preserved known =
-  grind (take_next known.args.text.now known.loop-i.i known.element-text.is,
-    at_bound known.args.text.now known.loop-i.i known.element-text.is, known.push.ensures.value, known.i.is,
-    known.loop-i.invariant)
-
-pub make-join-loop-i-preserved {𝓁} : make-join-loop-i-preserved-goal {𝓁}
-make-join-loop-i-preserved known =
-  grind (append_assoc, take_next known.args.file.now known.loop-i.i known.element-file.is,
-    at_bound known.args.file.now known.loop-i.i known.element-file.is, known.push-2.ensures.value, known.i.is,
-    known.loop-i.invariant)
-
-pub make-deps-loop-i-preserved {𝓁} : make-deps-loop-i-preserved-goal {𝓁}
-make-deps-loop-i-preserved known =
-  grind (deps_snoc (take known.loop-i.i known.args.libraries.now) known.element-libraries.value,
-    take_next known.args.libraries.now known.loop-i.i known.element-libraries.is,
-    at_bound known.args.libraries.now known.loop-i.i known.element-libraries.is, known.numbers.ensures.value,
-    known.deref.ensures.value, known.push.ensures.value, known.i.is, known.loop-i.invariant)
-
-pub make-numbers-loop-i-preserved {𝓁} : make-numbers-loop-i-preserved-goal {𝓁}
-make-numbers-loop-i-preserved known =
-  grind (take_next known.args.list.now known.loop-i.i known.element-list.is,
-    at_bound known.args.list.now known.loop-i.i known.element-list.is, known.push.ensures.value, known.i.is,
-    known.loop-i.invariant)
-
 pub make-names-loop-i-preserved {𝓁} : make-names-loop-i-preserved-goal {𝓁}
 make-names-loop-i-preserved known =
   let numbers : List ℕ = known.args.numbers.now in
@@ -410,29 +378,6 @@ make-names-loop-i-preserved known =
           grind (named, append-nil, step, none, way.named-is, known.loop-i.invariant)
       ] in
   (inside, now)
-
-pub make-sources-loop-i-preserved {𝓁} : make-sources-loop-i-preserved-goal {𝓁}
-make-sources-loop-i-preserved known =
-  let libraries = known.args.libraries.now in
-  let library = known.element-libraries.value in
-  let i : ℕ = known.loop-i.i in
-  let step : files_of (take known.i.result libraries) ≡ files_of (take i libraries) ++ own_files library =
-    ap (λ n. files_of (take n libraries)) known.i.is ∙
-      ap files_of (take_next libraries i known.element-libraries.is) ∙
-      files_snoc (take i libraries) library in
-  let own : known.borrow-append_in-3.new ≡ known.loop-i.all ++ own_files library =
-    grind (own_files, append_assoc, known.append_in.ensures.value, known.append_in-2.ensures.value,
-      known.append_in-3.ensures.value, known.deref-4.ensures.value, known.deref-5.ensures.value,
-      known.deref-6.ensures.value, known.deref-7.ensures.value, known.deref-8.ensures.value,
-      known.deref-9.ensures.value) in
-  let inside : known.i.result ≤ length libraries = grind (at_bound libraries i known.element-libraries.is, known.i.is) in
-  (inside, grind (own, step, append_assoc, known.loop-i.invariant.1))
-
-pub make-append-loop-i-preserved {𝓁} : make-append-loop-i-preserved-goal {𝓁}
-make-append-loop-i-preserved known =
-  grind (append_assoc, take_next known.args.paths.now known.loop-i.i known.element-paths.is,
-    at_bound known.args.paths.now known.loop-i.i known.element-paths.is, known.copy.ensures.value,
-    known.deref.ensures.value, known.push.ensures.value, known.i.is, known.loop-i.invariant)
 
 pub make-append_in-loop-i-preserved {𝓁} : make-append_in-loop-i-preserved-goal {𝓁}
 make-append_in-loop-i-preserved known =
@@ -476,18 +421,6 @@ make-folder_of-loop-i-then-i-len-preserved known =
   let split : drop i root ≡ known.element-root.value ∷ drop (i + 1) root = drop_next root i known.element-root.is in
   let inside : known.i-2.result ≤ length root = grind (at_bound root i known.element-root.is, known.i-2.is) in
   (inside, grind (split, append_assoc, known.push.ensures.value, known.i-2.is, known.loop-i-then-i-len.invariant.1))
-
-pub make-folders-loop-i-preserved {𝓁} : make-folders-loop-i-preserved-goal {𝓁}
-make-folders-loop-i-preserved known =
-  let roots = known.args.roots.now in
-  let i : ℕ = known.loop-i.i in
-  let step : folders (take known.i.result roots) ≡ folders (take i roots) ++ [ folder_of known.element-roots.value ] =
-    ap (λ n. folders (take n roots)) known.i.is ∙
-      ap folders (take_next roots i known.element-roots.is) ∙
-      folders_snoc (take i roots) known.element-roots.value in
-  let inside : known.i.result ≤ length roots = grind (at_bound roots i known.element-roots.is, known.i.is) in
-  (inside, grind (auto, step, known.folder_of.ensures.value, known.deref.ensures.value, known.push.ensures.value,
-    known.loop-i.invariant.1))
 
 pub check-member-loop-i-preserved {𝓁} : check-member-loop-i-preserved-goal {𝓁}
 check-member-loop-i-preserved known =
@@ -562,15 +495,6 @@ check-has_made-loop-i-preserved known =
   (inside, grind (made_each, split, all_listed_append (made_one (get_elem? libs number) ext std)
     (made_each libs (drop (known.loop-i.i + 1) numbers) ext std) known.args.paths.now, here, known.i.is,
     known.loop-i.invariant.1))
-
-pub check-ends_with_name-loop-i-preserved {𝓁} : check-ends_with_name-loop-i-preserved-goal {𝓁}
-check-ends_with_name-loop-i-preserved known =
-  let path = known.args.path.now in
-  let i : ℕ = known.loop-i.i in
-  let inside : known.i.result ≤ length path = grind (at_bound path i known.element-path.is, known.i.is) in
-  let next : take known.i.result path ≡ take i path ++ [ known.element-path.value ] =
-    ap (λ n. take n path) known.i.is ∙ take_next path i known.element-path.is in
-  (inside, grind (next, append_assoc, known.push-2.ensures.value, known.i.is, known.loop-i.invariant.1))
 
 pub check-all_named-loop-i-preserved {𝓁} : check-all_named-loop-i-preserved-goal {𝓁}
 check-all_named-loop-i-preserved known =
