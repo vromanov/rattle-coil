@@ -153,7 +153,9 @@ of what a verdict says is a breaking change. A release has `coil-X.Y.Z-windows-x
 
 Before each release:
 
-1. Build `coil` with itself: `coil exe coil out/coil.exe`, then `out/coil.exe exe coil out/release.exe`.
+1. Build `coil` with itself: `coil exe coil out/coil.exe`, then `out/coil.exe exe coil out/release.exe`. A `coil.exe`
+   in another folder than yours has no toolchain there: for this step and the next, set `COIL_TOOLCHAIN` to the one
+   that `coil` without words names.
 2. Run `out/release.exe all --again` once over each of the four repositories of Rattle libraries. It takes no kept
    answer, so a source that is wrongly out of the [key](docs/commands.md#kept-answers) shows here.
 3. Make the folder `licenses` for the zip: `py -I release/licenses.py FORK licenses`, with the `FORK` of the
@@ -162,3 +164,5 @@ Before each release:
 4. Prove the release's toolchain with its own `coil`: `out/release.exe lay tests/toolchain.txt PORT PROGRAMS FOLDER`,
    then `out/release.exe prepare FOLDER`.
 5. `py -I release/archive.py VERSION out/release.exe FOLDER licenses out/dist` writes the zip and its `SHA256SUMS`.
+6. Try the zip as a stranger does. Unpack it into a folder whose name has a blank and letters of another script, set
+   no `COIL_` variable, put no other `coil` on `PATH`, and follow the README and [a first program](docs/first-program.md).

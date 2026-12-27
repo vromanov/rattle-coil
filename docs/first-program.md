@@ -177,14 +177,18 @@ new = "    let _copy = text.to_vec();\n    let mut found = 0;"
 ```
 > coil bugs lines
 none        refused: the proof doesn't fit                the answer is always 0
+    the promise states `result.0` (ensures right): a change of it is forbidden
 wrong_byte  only loop-byte-preserved                      carriage returns are counted, not line ends
+    the promise states `result.0` (ensures right): a change of it is forbidden
 slow        only loop-byte-preserved                      two steps for one byte
+    the promise states `result.0` (ensures right): a change of it is forbidden
 copies      refused: to_vec-_copy-allowed                 the right answer, after a copy of the whole text
 4 of 4 bugs are refused: 1 by a promise or a mark, 3 only by an invariant or the proof
 an invariant and a proof are no promise. Read whether one forbids: none, wrong_byte, slow
+for 3 of them a line says what the promise states: if the bug changes that, the promise forbids it
 ```
 
-Read the last line. Three bugs were stopped by the invariant before any clause of the function was asked. Here the
+Read the last lines. Three bugs were stopped by the invariant before any clause of the function was asked. Here the
 clauses do forbid them: `right` allows one answer only, and `fast` one step for each byte.
 
 Two more questions to ask:

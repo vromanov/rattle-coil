@@ -80,12 +80,15 @@ lines/BUILD.bazel
 lines/bugs.toml
 lines/proofs/Invariants.antt
 lines/proofs/Lib.antt
+lines/specs/Lib.antt
 lines/src/lib.rt
+lines/.gitattributes
 steps/BUILD.bazel
 steps/bugs.toml
 steps/proofs/Invariants.antt
 steps/proofs/Lib.antt
 steps/src/lib.rt
+steps/.gitattributes
 > coil trial lines
 lines passes its trial. Only a build checks the rest, and gives a verdict.
 > coil build lines
