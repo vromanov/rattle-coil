@@ -208,7 +208,7 @@ proved and proves nothing again.
 | Command | What it does |
 |---|---|
 | `coil help`, `coil --help` | prints the commands |
-| `coil version`, `coil --version` | prints the version, and between two releases the commit of the sources: `coil 0.1.0-dev (1a2b3c4)` |
+| `coil version`, `coil --version` | prints the version, and between two releases the commit of the sources: `coil 0.2.0-dev (1a2b3c4)` |
 
 Both need no toolchain and write nothing.
 

@@ -86,7 +86,8 @@ jobs:
           $pattern = "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)"
           $section = [regex]::Match($text, $pattern)
           if (-not $section.Success) { throw "CHANGELOG.md has no section [$version]." }
-          $section.Groups[1].Value.Trim() | Set-Content "$env:RUNNER_TEMP\notes.md"
+          # A release's page shows each line end, so a paragraph has to be one line there.
+          $section.Groups[1].Value.Trim() -replace '(?<!\n)\r?\n(?!\r?\n|- |#|\|) *', ' ' | Set-Content "$env:RUNNER_TEMP\notes.md"
 
       - name: Get the pinned Coil
         run: |
