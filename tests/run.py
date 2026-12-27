@@ -31,6 +31,7 @@ WORDS: dict[str, list[str]] = {
     "twins": ["{coil}", "{work}", "{toolchain}"],
     "container": ["{coil}", "{work}", "{toolchain}"],
     "prune": ["{coil}", "{work}", "{toolchain}"],
+    "stated": ["{coil}", "{work}", "{toolchain}"],
     "threads": ["{coil}", "{work}", "{toolchain}"],
 }
 

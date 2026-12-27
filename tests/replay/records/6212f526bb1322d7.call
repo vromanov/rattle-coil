@@ -1,0 +1,36 @@
+code 1
+cache crates/stated/stated.trial.cache
+keep crates/stated/stated.trial.cache/Rattle-stated-crate-answers.oantt 39c7d5ff68affe30.keep
+log
+error: `whole` has goals that its tactic doesn't prove
+ --> crates/stated/src/lib.rt:1:1
+  |
+1 | pub fn whole(n: u64) -> u64
+  | ^
+    given loop-i : whole-loop-i → Type κ
+      -- whole-loop-i is { this-call : ThisCall; args : { n : ℕ; }; n : ℕ; sum : ℕ; sum-initial : ℕ; i : ℕ; i-initial : ℕ; }
+      this-call : ThisCall
+      args : { n : ℕ; }
+      requires : ⟦n < 1000⟧ where n = args.n
+      ranges : { n : args.n < (2 ^ 64); }
+      loop-i : { sum : ℕ; i : ℕ; invariant : whole.loop-i { this-call = this-call; args = args; n = args.n; sum = loop-i.sum; i = loop-i.i; sum-initial = 0; i-initial = 0; }; }
+      ranges-loop-i : { sum : loop-i.sum < (2 ^ 64); i : loop-i.i < (2 ^ 64); }
+      loop-i-test : { is : loop-i.i < args.n; }
+      sum : { result : ℕ; is : sum.result ≡ loop-i.sum + 3; range : sum.result < (2 ^ 64); }
+      i : { result : ℕ; is : i.result ≡ loop-i.i + 1; range : i.result < (2 ^ 64); }
+      -- no longer known: loop-i-test, sum, i
+      loop-i-test : { is : args.n ≤ loop-i.i; }
+    goal returns-clause-returns, line 11 : ⟦result ≡ n * 3⟧ where n = args.n, result = loop-i.sum + 1
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.stated.contracts.whole-ensures-returns {𝓁} record {} known.this-call known.args.n (Prim.Native.Nat.◌+◌ known.loop-i.sum 1)`
+      -- at `known.args.n` = `0`, `known.loop-i.sum` = `0`, `known.loop-i.i` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.stated.crate.needs use whole-returns-clause-returns-goal
+      pub whole-returns-clause-returns {𝓁} : whole-returns-clause-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      whole-returns-clause-returns known = grind_qf
+
+found 1 error

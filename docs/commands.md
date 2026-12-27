@@ -52,6 +52,9 @@ bugs: 2 of 2 as wanted, 0 of them known before
   [programs](#programs).
 - `bugs` ends with 0 if each bug is refused. It checks the healthy crate first, and stops if that one doesn't pass.
   Your files don't change.
+- Under a bug that no promise refused, `bugs` names each part of the answer that the function's promise states by an
+  equation, such as `result` or what a `&mut` argument holds afterwards, `x.new`: the promise forbids a bug that changes
+  it. A clause under a condition, an inequality or a count of steps states none, and neither does an unproved module.
 - `trial`, `build`, `all` and the healthy crate of `bugs` keep the proofs that they find, and the next run of the
   library takes them. The kernel checks each against today's statement, so one that no longer fits is only searched
   again. A line says how many were taken. `--again`, `trial --cost` and the copies with planted bugs take none. This

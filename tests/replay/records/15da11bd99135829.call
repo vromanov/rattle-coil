@@ -1,0 +1,120 @@
+code 1
+cache crates/stated/stated.trial.cache
+keep crates/stated/stated.trial.cache/Rattle-stated-crate-answers.oantt bdf0360b39b5373e.keep
+log
+error: `whole` has goals that its tactic doesn't prove
+ --> crates/stated/src/lib.rt:1:1
+  |
+1 | pub fn whole(n: u64) -> u64
+  | ^
+    given loop-i : whole-loop-i → Type κ
+      -- whole-loop-i is { this-call : ThisCall; args : { n : ℕ; }; n : ℕ; sum : ℕ; sum-initial : ℕ; i : ℕ; i-initial : ℕ; }
+      this-call : ThisCall
+      args : { n : ℕ; }
+      requires : ⟦n < 1000⟧ where n = args.n
+      ranges : { n : args.n < (2 ^ 64); }
+      loop-i : { sum : ℕ; i : ℕ; invariant : whole.loop-i { this-call = this-call; args = args; n = args.n; sum = loop-i.sum; i = loop-i.i; sum-initial = 0; i-initial = 0; }; }
+      ranges-loop-i : { sum : loop-i.sum < (2 ^ 64); i : loop-i.i < (2 ^ 64); }
+      loop-i-test : { is : loop-i.i < args.n; }
+      sum : { result : ℕ; is : sum.result ≡ loop-i.sum + 4; range : sum.result < (2 ^ 64); }
+      i : { result : ℕ; is : i.result ≡ loop-i.i + 1; range : i.result < (2 ^ 64); }
+    goal loop-i-preserved, line 7 : whole.loop-i { this-call = this-call; args = args; n = args.n; sum = sum.result; i = i.result; sum-initial = 0; i-initial = 0; }
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `std.Path.◌≡◌ known.sum.result (Prim.Native.Nat.◌*◌ known.i.result 3)`, at `known.sum.result` = `4`, `known.i.result` = `1`
+      -- `known.args.n` = `1`, `known.loop-i.i` = `0`, `known.loop-i.sum` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.stated.crate.needs use whole-loop-i-preserved-goal
+      pub whole-loop-i-preserved {𝓁} : whole-loop-i-preserved-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      whole-loop-i-preserved known = grind_qf
+
+error: `at_zero` has goals that its tactic doesn't prove
+  --> crates/stated/src/lib.rt:14:1
+   |
+14 | pub fn at_zero(n: u64) -> u64
+   | ^
+    given loop-i : at_zero-loop-i → Type κ
+      -- at_zero-loop-i is { this-call : ThisCall; args : { n : ℕ; }; n : ℕ; total : ℕ; total-initial : ℕ; i : ℕ; i-initial : ℕ; }
+      this-call : ThisCall
+      args : { n : ℕ; }
+      requires : ⟦n < 1000⟧ where n = args.n
+      ranges : { n : args.n < (2 ^ 64); }
+      loop-i : { total : ℕ; i : ℕ; invariant : at_zero.loop-i { this-call = this-call; args = args; n = args.n; total = loop-i.total; i = loop-i.i; total-initial = 0; i-initial = 0; }; }
+      ranges-loop-i : { total : loop-i.total < (2 ^ 64); i : loop-i.i < (2 ^ 64); }
+      loop-i-test : { is : loop-i.i < args.n; }
+      total : { result : ℕ; is : total.result ≡ loop-i.total + 4; range : total.result < (2 ^ 64); }
+      i : { result : ℕ; is : i.result ≡ loop-i.i + 1; range : i.result < (2 ^ 64); }
+    goal loop-i-preserved, line 20 : at_zero.loop-i { this-call = this-call; args = args; n = args.n; total = total.result; i = i.result; total-initial = 0; i-initial = 0; }
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `std.Path.◌≡◌ known.total.result (Prim.Native.Nat.◌*◌ known.i.result 3)`, at `known.total.result` = `4`, `known.i.result` = `1`
+      -- `known.args.n` = `1`, `known.loop-i.i` = `0`, `known.loop-i.total` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.stated.crate.needs use at_zero-loop-i-preserved-goal
+      pub at_zero-loop-i-preserved {𝓁} : at_zero-loop-i-preserved-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      at_zero-loop-i-preserved known = grind_qf
+
+error: `at_most` has goals that its tactic doesn't prove
+  --> crates/stated/src/lib.rt:27:1
+   |
+27 | pub fn at_most(n: u64) -> u64
+   | ^
+    given loop-i : at_most-loop-i → Type κ
+      -- at_most-loop-i is { this-call : ThisCall; args : { n : ℕ; }; n : ℕ; part : ℕ; part-initial : ℕ; i : ℕ; i-initial : ℕ; }
+      this-call : ThisCall
+      args : { n : ℕ; }
+      requires : ⟦n < 1000⟧ where n = args.n
+      ranges : { n : args.n < (2 ^ 64); }
+      loop-i : { part : ℕ; i : ℕ; invariant : at_most.loop-i { this-call = this-call; args = args; n = args.n; part = loop-i.part; i = loop-i.i; part-initial = 0; i-initial = 0; }; }
+      ranges-loop-i : { part : loop-i.part < (2 ^ 64); i : loop-i.i < (2 ^ 64); }
+      loop-i-test : { is : loop-i.i < args.n; }
+      part : { result : ℕ; is : part.result ≡ loop-i.part + 2; range : part.result < (2 ^ 64); }
+      i : { result : ℕ; is : i.result ≡ loop-i.i + 1; range : i.result < (2 ^ 64); }
+    goal loop-i-preserved, line 33 : at_most.loop-i { this-call = this-call; args = args; n = args.n; part = part.result; i = i.result; part-initial = 0; i-initial = 0; }
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `std.Path.◌≡◌ known.part.result (Prim.Native.Nat.◌*◌ known.i.result 3)`, at `known.part.result` = `2`, `known.i.result` = `1`
+      -- `known.args.n` = `1`, `known.loop-i.i` = `0`, `known.loop-i.part` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.stated.crate.needs use at_most-loop-i-preserved-goal
+      pub at_most-loop-i-preserved {𝓁} : at_most-loop-i-preserved-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      at_most-loop-i-preserved known = grind_qf
+
+error: `raise` has goals that its tactic doesn't prove
+  --> crates/stated/src/lib.rt:40:1
+   |
+40 | pub fn raise(x: &mut u64, n: u64)
+   | ^
+    given loop-i : raise-loop-i → Type κ
+      -- raise-loop-i is { this-call : ThisCall; args : { x : MutValue ℕ; n : ℕ; }; x : MutValue ℕ; x-initial : MutValue ℕ; n : ℕ; i : ℕ; i-initial : ℕ; }
+      this-call : ThisCall
+      args : { x : MutValue ℕ; n : ℕ; }
+      requires : ⟦x.old < 1000; n < 1000⟧ where x = args.x, n = args.n
+      ranges : { x : args.x.old < (2 ^ 64); n : args.n < (2 ^ 64); }
+      loop-i : { x : ℕ; i : ℕ; invariant : raise.loop-i { this-call = this-call; args = args; x = { old = loop-i.x; new = args.x.new; }; n = args.n; i = loop-i.i; x-initial = args.x; i-initial = 0; }; }
+      ranges-loop-i : { x; i : loop-i.i < (2 ^ 64); }
+      loop-i-test : { is : loop-i.i < args.n; }
+      i : { result : ℕ; is : i.result ≡ loop-i.i + 1; range : i.result < (2 ^ 64); }
+    goal loop-i-preserved, line 46 : raise.loop-i { this-call = this-call; args = args; x = { old = loop-i.x + 2; new = args.x.new; }; n = args.n; i = i.result; x-initial = args.x; i-initial = 0; }
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `std.Path.◌≡◌ (Prim.Native.Nat.◌+◌ known.loop-i.x 2) (Prim.Native.Nat.◌+◌ known.args.x.old known.i.result)`
+      -- at `known.args.x.old` = `0`, `known.loop-i.x` = `0`, `known.i.result` = `1`, `known.args.n` = `1`, `known.loop-i.i` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.stated.crate.needs use raise-loop-i-preserved-goal
+      pub raise-loop-i-preserved {𝓁} : raise-loop-i-preserved-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      raise-loop-i-preserved known = grind_qf
+
+found 4 errors

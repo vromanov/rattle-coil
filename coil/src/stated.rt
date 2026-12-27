@@ -1,0 +1,211 @@
+//! The line of `bugs` under a bug that no promise refused: the parts of the answer that a clause of its function gives by
+//! an equation. The healthy crate meets each clause, so a bug that changes such a part is forbidden by the promise,
+//! whatever refused it. A clause with a condition over it says nothing of all inputs, so it gives no part, and neither
+//! does a count of steps. What isn't read surely gives no line. Nothing here is promised.
+
+use crate::tool::audit::without_comment;
+use crate::tool::files::in_word;
+use crate::tool::lazy;
+
+/// The marks that put a condition over an expression, make it one of several, or say it of some value only.
+const CONDITIONS: [char; 7] = ['→', '∀', '∃', '⊎', '|', 'λ', 'Σ'];
+
+/// 1 for a letter that opens a bracket, -1 for one that closes it.
+fn nested(letter: char) -> i32 {
+    match letter {
+        '(' | '[' | '{' | '⦃' => 1,
+        ')' | ']' | '}' | '⦄' => -1,
+        _ => 0,
+    }
+}
+
+/// Whether one of the marks stands outside of all brackets.
+fn has_outside(text: &str, marks: &[char]) -> bool {
+    let mut depth = 0;
+    text.chars().any(|letter| {
+        depth += nested(letter);
+        depth == 0 && marks.contains(&letter)
+    })
+}
+
+/// The parts between the marks that stand outside of all brackets.
+fn split(text: &str, mark: char) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0;
+    let mut from = 0;
+    for (at, letter) in text.char_indices() {
+        depth += nested(letter);
+        if letter == mark && depth == 0 {
+            parts.push(text[from..at].trim());
+            from = at + letter.len_utf8();
+        }
+    }
+    parts.push(text[from..].trim());
+    parts
+}
+
+/// The text without the brackets around all of it.
+fn bare(text: &str) -> &str {
+    let mut text = text.trim();
+    while text.starts_with('(') && text.ends_with(')') {
+        let inside = &text[1..text.len() - 1];
+        // `(a) × (b)` begins and ends with a bracket too.
+        let mut depth = 0;
+        if inside.chars().any(|letter| {
+            depth += nested(letter);
+            depth < 0
+        }) {
+            break;
+        }
+        text = inside.trim();
+    }
+    text
+}
+
+/// A part of the answer as a clause names it: `result`, `result.1`, or what a `&mut` argument holds afterwards.
+fn is_part(side: &str) -> bool {
+    let words: Vec<&str> = side.split('.').collect();
+    match words.as_slice() {
+        ["result"] => true,
+        ["result", number] => number.parse::<usize>().is_ok(),
+        [name, "new"] | [name, "new", "items"] => !name.is_empty() && name.chars().all(in_word),
+        _ => false,
+    }
+}
+
+/// Whether the expression speaks of the answer, so that an equation with it doesn't give one.
+fn speaks_of_answer(expression: &str) -> bool {
+    expression.split(|letter: char| !(in_word(letter) || letter == '.')).any(|word| {
+        let mut pieces = word.split('.');
+        pieces.next() == Some("result") || pieces.any(|piece| piece == "new")
+    })
+}
+
+/// Adds the parts that the expression of a clause gives by an equation, whatever the inputs are.
+fn equations(expression: &str, found: &mut Vec<String>) {
+    let expression = bare(expression);
+    // Asked of the whole expression first: `a → b × c` puts the condition over `c` too.
+    if has_outside(expression, &CONDITIONS) {
+        return;
+    }
+    let parts = split(expression, '×');
+    if parts.len() > 1 {
+        // `(n : ℕ) × …` says that there is such a number, not which.
+        if parts.iter().any(|part| part.starts_with('(') && has_outside(bare(part), &[':'])) {
+            return;
+        }
+        for part in parts {
+            equations(part, found);
+        }
+        return;
+    }
+    let sides = split(expression, '≡');
+    if sides.len() == 2 && is_part(sides[0]) && !speaks_of_answer(sides[1]) {
+        found.push(String::from(sides[0]));
+    }
+}
+
+/// The word, the name and the inside of each `requires` and `ensures` of a function's header.
+fn clauses(header: &str) -> Vec<(&str, &str, &str)> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    loop {
+        let next = ["requires", "ensures"].iter()
+            .filter_map(|word| header[from..].find(word).map(|at| (from + at, *word))).min();
+        let Some((at, word)) = next else {
+            return found;
+        };
+        from = at + word.len();
+        if header[..at].chars().next_back().is_some_and(in_word) {
+            continue;
+        }
+        let rest = header[from..].trim_start();
+        let name_end = rest.find(|letter: char| !(in_word(letter) || letter == '-')).unwrap_or(rest.len());
+        let Some(inside) = rest[name_end..].trim_start().strip_prefix('{') else {
+            continue;
+        };
+        let mut depth = 1;
+        let Some((end, _)) = inside.char_indices().find(|&(_, letter)| {
+            depth += if letter == '{' { 1 } else if letter == '}' { -1 } else { 0 };
+            depth == 0
+        }) else {
+            return found;
+        };
+        found.push((word, &rest[..name_end], &inside[..end]));
+        // Behind the clause: a word inside of it is none of the header's.
+        from = header.len() - inside.len() + end;
+    }
+}
+
+/// Whether the part is a count of steps, which is no answer.
+fn is_count(signature: &str, part: &str) -> bool {
+    let Some((_, returned)) = signature.rsplit_once("->") else {
+        return false;
+    };
+    let returned = returned.trim();
+    let kind = match part.strip_prefix("result.").and_then(|number| number.parse::<usize>().ok()) {
+        Some(number) => split(returned.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).unwrap_or(""), ',')
+            .get(number).copied().unwrap_or(""),
+        None if part == "result" => returned,
+        None => "",
+    };
+    kind == "Steps"
+}
+
+/// The parts that the promise of the function with this header states, each as `bugs` names it. None if nothing can call
+/// the function, since its `requires` is false.
+fn parts_of(header: &str) -> Vec<String> {
+    let clauses = clauses(header);
+    if clauses.iter().any(|(word, _, inside)| *word == "requires" && ["false", "False", "⊥"].contains(&bare(inside))) {
+        return Vec::new();
+    }
+    let signature = header.find("requires").into_iter().chain(header.find("ensures")).min()
+        .map_or(header, |at| &header[..at]);
+    let mut stated: Vec<(String, String)> = Vec::new();
+    for (word, name, inside) in clauses {
+        if word != "ensures" {
+            continue;
+        }
+        let mut found = Vec::new();
+        equations(inside, &mut found);
+        let clause = if name.is_empty() { String::from("ensures") } else { format!("ensures {name}") };
+        for part in found {
+            if !is_count(signature, &part) && !stated.iter().any(|(known, _)| *known == part) {
+                stated.push((part, clause.clone()));
+            }
+        }
+    }
+    stated.iter().map(|(part, clause)| format!("`{part}` ({clause})")).collect()
+}
+
+/// The line for the bug of this file that replaces `old` by `new`, if all that it changes stands in the body of a
+/// function whose promise states a part of the answer. `rule` is the crate's `BUILD.bazel`: a module that it leaves
+/// unproved states nothing.
+pub fn line(rule: &str, file: &str, text: &str, old: &str, new: &str) -> Option<String> {
+    if lazy::is_unproved(rule, &lazy::module_of(file)) {
+        return None;
+    }
+    let text = text.replace("\r\n", "\n");
+    let at = text.find(old)?;
+    let same_before = old.bytes().zip(new.bytes()).take_while(|(one, other)| one == other).count();
+    let same_behind = old.bytes().rev().zip(new.bytes().rev()).take_while(|(one, other)| one == other).count()
+        .min(old.len().min(new.len()) - same_before);
+    let line_of = |byte: usize| text.as_bytes()[..byte].iter().filter(|&&one| one == b'\n').count();
+    let first = line_of(at + same_before);
+    let end = at + old.len() - same_behind;
+    let last = if end > at + same_before { line_of(end - 1) } else { first };
+    // The innermost function whose braces hold the whole change: a change of a header changes the promise itself.
+    let body = lazy::bodies_of(file, &text).into_iter()
+        .filter(|body| body.braces.is_some_and(|(open, close)| open < first && last < close))
+        .max_by_key(|body| body.head)?;
+    let (open, _) = body.braces?;
+    let lines: Vec<&str> = text.lines().collect();
+    let header: Vec<&str> = lines.get(body.head..open)?.iter()
+        .map(|line| without_comment(line).split("--").next().unwrap_or("").trim()).collect();
+    let parts = parts_of(&header.join(" "));
+    if parts.is_empty() {
+        return None;
+    }
+    let them = if parts.len() == 1 { "it" } else { "one of them" };
+    Some(format!("the promise states {}: a change of {them} is forbidden", parts.join(", ")))
+}

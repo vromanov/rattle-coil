@@ -106,7 +106,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
    A bug whose `old` isn't in the file exactly once ends `bugs` and `all` with 1, before anything is proved.
    Run `bugs` whole each time. It runs again only what your change can reach: the bugs of the function whose body you changed, or all of them after a changed promise.
    Spread the bugs over the functions. Two bugs of one function never share a run, and each run costs as much as a trial.
-   `only NAME` and "the proof doesn't fit" mean that an invariant or a proof broke, and no clause of the promise was seen to fail. For a bug in a loop that is usual. It can hide a hole: show that the promise itself forbids the bug.
+   `only NAME` and "the proof doesn't fit" mean that an invariant or a proof broke, and no clause of the promise was seen to fail. For a bug in a loop that is usual. It can hide a hole: show that the promise itself forbids the bug. If a line under the bug says that the promise states `result` or a part, check only that the bug changes it.
    A bug that adds a loop, or that breaks an `omega` inside an answer, is refused that way, so look whether `ensures fast` forbids it.
    Run `lazy` until it finds no hole: it asks of each contract whether it [forbids a lazy answer](references/practices.md#how-to-state-a-promise).
    Model the function and its bugs in a few lines of Python, and test them against the contract on all small inputs.

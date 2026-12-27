@@ -10,6 +10,7 @@ use crate::variants::{self, Printed, Reuse, Variant};
 use crate::answers::{Answer, Question, Reading};
 use crate::kept::Spare;
 use crate::share::{Change, File, Sharing};
+use crate::stated;
 use crate::store::{self, Store};
 use crate::trial::{self, RESTS_ON, Run, chosen_lines, cut, show, text, texts};
 use judge::answers::{self, Found};
@@ -138,13 +139,25 @@ fn goal_of(output: &str, line: usize) -> Option<&str> {
     Some(goal.split_once(',').map_or(goal, |(name, _)| name))
 }
 
-/// Prints a line for each bug. The answer is whether each of them is refused.
-fn judged(bugs: &[Bug], said: &[Printed], total: usize, known: usize, full: bool, answer: &mut Answer) -> bool {
+/// For each bug, the line that says what its function's promise states, if it states a part of the answer. `folder` is
+/// the library's, and `files` are those of the healthy one.
+fn stated_for(folder: &str, files: &[File], bugs: &[Bug]) -> Vec<Option<String>> {
+    let rule = store::read(&format!("{folder}/BUILD.bazel")).map(|rule| String::from_utf8_lossy(&rule).into_owned());
+    bugs.iter().map(|bug| {
+        let file = files.iter().find(|file| file.path == bug.file)?;
+        stated::line(rule.as_ref().ok()?, &bug.file, &String::from_utf8_lossy(&file.text), &bug.old, &bug.new)
+    }).collect()
+}
+
+/// Prints a line for each bug. The answer is whether each of them is refused. `stated` is what `stated_for` gave.
+fn judged(bugs: &[Bug], said: &[Printed], stated: &[Option<String>], total: usize, known: usize, full: bool,
+    answer: &mut Answer) -> bool {
     let width = bugs.iter().map(|bug| bug.name.chars().count()).max().unwrap_or(0) + 2;
     let mut verdicts = Vec::new();
     // The bugs that no promise is named for: the reader has to look at them.
     let mut by_proof_only = Vec::new();
-    for (bug, printed) in bugs.iter().zip(said) {
+    let mut with_stated = 0;
+    for ((bug, printed), stated) in bugs.iter().zip(said).zip(stated) {
         let part = &printed.said;
         let lines: Vec<Vec<u8>> = part.lines().map(|line| line.as_bytes().to_vec()).collect();
         // What says nothing of the library never counts as a refusal, whatever the judge would make of its words.
@@ -172,6 +185,11 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, known: usize, full: bool
                 answer.say(&format!("    {values}"));
             }
         }
+        // No promise refused it, and one may forbid it all the same.
+        if let Some(stated) = stated.as_ref().filter(|_| matches!(verdict, Verdict::Invariant(_) | Verdict::OtherCode)) {
+            answer.say(&format!("    {stated}"));
+            with_stated += 1;
+        }
         // What the compiler said first, so that the bug can be fixed without `--full`.
         let first = match verdict {
             Verdict::Broken(line) => part.lines().nth(line),
@@ -196,6 +214,11 @@ fn judged(bugs: &[Bug], said: &[Printed], total: usize, known: usize, full: bool
     ));
     if !by_proof_only.is_empty() {
         answer.say(&format!("an invariant and a proof are no promise. Read whether one forbids: {}", by_proof_only.join(", ")));
+    }
+    if with_stated > 0 {
+        answer.say(&format!(
+            "for {with_stated} of them a line says what the promise states: if the bug changes that, the promise forbids it"
+        ));
     }
     if tally.broken > 0 {
         answer.say(&format!("broken: {}. The changed crate doesn't compile, so the bug tests nothing: fix its `new`", tally.broken));
@@ -467,6 +490,7 @@ fn run_rounds(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], rounds: &mut
 /// which `bugs` has something to tell is left to it.
 pub struct Judging {
     bugs: Vec<Bug>,
+    stated: Vec<Option<String>>,
     rounds: Rounds,
     question: Option<Question>,
     full: bool,
@@ -483,8 +507,9 @@ impl Judging {
         let flag = if full { " --full" } else { "" };
         let question = Question::of_step(folder, format!("bugs{flag} "), trial, store).ok();
         let files = files_of(store, name, &inputs)?;
+        let stated = stated_for(folder, &files, &bugs);
         let rounds = Rounds::of(name, files, &bugs, false);
-        Ok(Some(Judging { bugs, rounds, question, full }))
+        Ok(Some(Judging { bugs, stated, rounds, question, full }))
     }
 
     /// Says where each bug's refusal is kept, and with `recall`, takes those that are there.
@@ -521,7 +546,7 @@ impl Judging {
             return Ok(None);
         }
         let mut answer = Answer::quiet();
-        let all_refused = judged(&self.bugs, &said, self.bugs.len(), known, self.full, &mut answer);
+        let all_refused = judged(&self.bugs, &said, &self.stated, self.bugs.len(), known, self.full, &mut answer);
         if let Some(question) = self.question.filter(|_| all_refused && is_unchanged) {
             question.keep(&answer)?;
         }
@@ -583,6 +608,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
         show(&printed, full);
         return Err(String::from("the unbroken crate doesn't pass, so the bugs say nothing"));
     }
+    let stated = stated_for(&opened.folder, &files, &bugs);
     let mut rounds = Rounds::of(&opened.name, files, &bugs, alone);
     let trial_step = &opened.planned.steps[at];
     // `--full` shows what the compiler says of the lines of today, and `--alone` asks whether sharing told the truth.
@@ -612,7 +638,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
     }
     opened.close()?;
     let mut answer = Answer::new();
-    let all_refused = judged(&bugs, &said, total, known, full, &mut answer);
+    let all_refused = judged(&bugs, &said, &stated, total, known, full, &mut answer);
     if let Some(question) = &question {
         if all_refused && lost.is_empty() && is_unchanged {
             question.keep(&answer)?;

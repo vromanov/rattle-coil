@@ -48,6 +48,7 @@ mod search;
 mod sha;
 mod share;
 mod slots;
+mod stated;
 mod store;
 mod threads;
 mod tidy;
