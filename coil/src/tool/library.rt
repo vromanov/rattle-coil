@@ -276,9 +276,27 @@ fn definition(line: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// Each statement of the file whose name has the word, and in `near` each that has all the parts of the word somewhere.
-fn statements_in(module: &str, text: &str, word: &str, parts: &[String], found: &mut Vec<String>, near: &mut Vec<String>) {
+/// A lemma that `look` found.
+struct Hit {
+    module: String,
+    line: usize,
+    name: String,
+    /// Its statement on one line.
+    text: String,
+}
+
+/// The lemmas that `look` found for a word: by their names, by all the parts of the word, and by a statement that says
+/// the word itself.
+#[derive(Default)]
+struct Hits {
+    named: Vec<Hit>,
+    near: Vec<Hit>,
+    stating: Vec<Hit>,
+}
+
+fn statements_in(module: &str, text: &str, word: &str, parts: &[String], hits: &mut Hits) {
     let lines: Vec<&str> = text.split('\n').collect();
+    let asked = word;
     let word = word.to_lowercase();
     for at in 0..lines.len() {
         let Some((name, rest)) = definition(lines[at]) else {
@@ -294,13 +312,56 @@ fn statements_in(module: &str, text: &str, word: &str, parts: &[String], found: 
             let all = format!("{name} {whole}").to_lowercase();
             parts.iter().all(|part| all.contains(part.as_str()))
         };
-        if is_named || is_near {
+        let is_stated = !is_named && whole.split(|letter: char| !in_word(letter)).any(|said| said == asked);
+        if is_named || is_near || is_stated {
             let words: Vec<&str> = whole.split_whitespace().collect();
-            let line = format!("{module}:{}  {name} {}", at + 1, words.join(" "));
-            let line = String::from(cut(&line, 260));
-            if is_named { found.push(line) } else { near.push(line) }
+            let hit = || Hit { module: String::from(module), line: at + 1, name: String::from(name), text: words.join(" ") };
+            if is_named {
+                hits.named.push(hit());
+            }
+            if is_near {
+                hits.near.push(hit());
+            }
+            if is_stated {
+                hits.stating.push(hit());
+            }
         }
     }
+}
+
+/// The first module below `top` that defines `name`.
+fn defined_in<'a>(lemmas: &'a [(String, String)], top: &str, name: &str) -> Option<&'a str> {
+    lemmas.iter().filter(|(module, _)| module.starts_with(top))
+        .find(|(_, text)| text.lines().any(|line| definition(line).is_some_and(|(known, _)| known == name)))
+        .map(|(module, _)| module.as_str())
+}
+
+/// A line for each lemma. Lemmas with the same statement say it of names that can differ, so each of them also gets the
+/// line that imports it, and which of the names are not those that a proof has by itself. Past `most`, a line is left
+/// empty: it is only counted.
+fn lines_for(hits: &[Hit], lemmas: &[(String, String)], most: usize) -> Vec<String> {
+    hits.iter().enumerate().map(|(at, hit)| {
+        if at >= most {
+            return String::new();
+        }
+        let mut line = String::from(cut(&format!("{}:{}  {} {}", hit.module, hit.line, hit.name, hit.text), 260));
+        if hits.iter().filter(|other| other.text == hit.text).count() > 1 {
+            line.push_str(&format!("\n      from {} use {}", hit.module, hit.name));
+            // What `std` defines anew beside the `native` that a crate's specs speak of, such as `length`.
+            let mut words: Vec<&str> = hit.text.split(|letter: char| !in_word(letter)).filter(|word| word.len() > 1).collect();
+            words.sort();
+            words.dedup();
+            let others: Vec<String> = words.iter().filter(|word| defined_in(lemmas, "native.", word).is_some())
+                .filter_map(|word| defined_in(lemmas, "std.", word).map(|module| format!("`{module}.{word}`")))
+                .collect();
+            if !others.is_empty() && hit.module.starts_with("std.") {
+                line.push_str(&format!("   -- its names include {}, not the prelude's", others.join(", ")));
+            } else if !others.is_empty() && hit.module.starts_with("native.") {
+                line.push_str("   -- its names are the prelude's, as in specs");
+            }
+        }
+        line
+    }).collect()
 }
 
 /// A public statement of a lemma file.
@@ -594,10 +655,12 @@ pub fn look(asked: &[&str]) {
     for file in found.iter().filter(|file| file.ends_with(".antt") && folder_of(file) == native) {
         lemmas.push((format!("native.{}", dotted(file, &native)), read(file)));
     }
-    let mut found = Vec::new();
-    walk(&format!("{library}/core/specs/Lemmas"), &mut found);
-    for file in found.iter().filter(|file| file.ends_with(".antt")) {
-        lemmas.push((format!("Rattle.core.{}", dotted(file, &format!("{library}/core"))), read(file)));
+    for below in ["core", "std", "alloc", "os"] {
+        let mut found = Vec::new();
+        walk(&format!("{library}/{below}/specs/Lemmas"), &mut found);
+        for file in found.iter().filter(|file| file.ends_with(".antt")) {
+            lemmas.push((format!("Rattle.{below}.{}", dotted(file, &format!("{library}/{below}"))), read(file)));
+        }
     }
     let mut found = Vec::new();
     walk(&plain, &mut found);
@@ -613,20 +676,25 @@ pub fn look(asked: &[&str]) {
         }
         let parts: Vec<String> =
             word.split(['-', '_']).filter(|part| !part.is_empty()).map(|part| part.to_lowercase()).collect();
-        let (mut statements, mut near) = (Vec::new(), Vec::new());
+        let mut hits = Hits::default();
         if kind.is_empty() {
             for (module, text) in &lemmas {
-                statements_in(module, text, word, &parts, &mut statements, &mut near);
+                statements_in(module, text, word, &parts, &mut hits);
             }
         }
-        let mut out = format!("== {asked}: {} functions, {} lemmas", heads.len(), statements.len());
-        if heads.is_empty() && statements.is_empty() {
-            out.push_str(&format!(", and {} whose statement has all its parts", near.len()));
-            statements = near;
+        let mut shown = hits.named;
+        let mut out = format!("== {asked}: {} functions, {} lemmas", heads.len(), shown.len());
+        // Without a lemma of that name: those that say something of it.
+        if shown.is_empty() && !hits.stating.is_empty() {
+            out.push_str(&format!(" by name, and {} that state it", hits.stating.len()));
+            shown = hits.stating;
+        } else if shown.is_empty() && heads.is_empty() {
+            out.push_str(&format!(", and {} whose statement has all its parts", hits.near.len()));
+            shown = hits.near;
         }
         out.push('\n');
         out.push_str(&first_of(&heads, 8, "functions"));
-        out.push_str(&first_of(&statements, 25, "lemmas"));
+        out.push_str(&first_of(&lines_for(&shown, &lemmas, 25), 25, "lemmas"));
         say(&out);
     }
 }

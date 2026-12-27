@@ -97,7 +97,7 @@ count  (0, Steps::none())  refused: returns-clause-right
 
 | Command | What it does |
 |---|---|
-| `coil look WORD...` | what a library function promises, and lemmas with the word |
+| `coil look WORD...` | what a library function promises, and lemmas with the word in their name, or else those that state it. Lemmas that read the same each get their import line |
 | `coil examples PATTERN...` | lines that a regular expression finds in how the authors of Rattle write |
 | `coil docs [NAME...]` | the documents about the language, with `coil`'s commands in them |
 | `coil docs NAME parts` | the headings of a document |
