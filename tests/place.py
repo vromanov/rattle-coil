@@ -88,6 +88,8 @@ check("and it passes: the prover reads the proofs", code == 0 and "verdict: the 
 check("nothing of the shared part is proved again", "the program of core." not in said and "the program of std." not in said, said[-900:])
 code, said = run(unpacked, "build", str(scratch / "project/steps"), "--again")
 check("the next run doesn't look again", code == 0 and "new at its place" not in said, said[-600:])
+code, said = run(noted, "build", str(scratch / "project/steps"))
+check("an answer kept with a copy of the toolchain counts here", code == 0 and "Known since" in said, said[-600:])
 code, said = run(unpacked, "prepare")
 check("a prepare finds it prepared", code == 0 and "prepared already" in said, said[-600:])
 if (toolchain / "proved" / key / "pack/external.pack.kept").is_file():

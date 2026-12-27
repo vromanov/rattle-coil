@@ -175,7 +175,8 @@ Known since DATE TIME: the text, coil and the toolchain are the same. --again ch
 ```
 
 The question is the command, what `coil.exe` was built from, the toolchain and the files. Files count by their path
-below the folder that holds the crates, so each copy of a repository asks the same question.
+below the folder that holds the crates, so each copy of a repository asks the same question. The toolchain counts by
+what its files hold, so a copy of it, on this drive or another computer, asks the same question too.
 
 | Command | Files of the question |
 |---|---|
@@ -194,7 +195,8 @@ question is all that the compile reads:
 - the C files of the stand-in, what they include with `#include "..."`, and `gcc.exe` by its size and time;
 - without a stand-in, the Windows DLLs that the crates name.
 
-A header that a C file names in another way, such as by a macro, is not seen. `--again` compiles and runs anew.
+The C files and `gcc.exe` count by their full paths, so a moved project asks this question anew. A header that a C
+file names in another way, such as by a macro, is not seen. `--again` compiles and runs anew.
 
 What `coil.exe` was built from is each source of its crates, and the toolchain that built it. A source that says
 `Not part of the key of kept answers` in its first lines doesn't count, so a change of it keeps all answers. A new

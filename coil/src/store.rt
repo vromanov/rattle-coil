@@ -197,6 +197,21 @@ fn sealed(toolchain: &str) -> BTreeMap<String, ((u64, u64, u64), String)> {
     lines.collect()
 }
 
+/// `toolchain.txt`, and the name and digest of each file of the toolchain: the same for a copy of it. A file whose size,
+/// time of last write and number are those that `seal` noted isn't read again.
+pub fn contents_key(api: &Api, toolchain: &str) -> Result<String, String> {
+    let sealed = sealed(toolchain);
+    let mut listing = String::from_utf8_lossy(&read(&format!("{toolchain}/toolchain.txt"))?).into_owned();
+    for (name, size, written, file) in toolchain_files(api, toolchain)? {
+        let digest = match sealed.get(&name) {
+            Some((noted, digest)) if *noted == (size, written, file) => digest.clone(),
+            _ => hex_digest(api, &read(&format!("{toolchain}/{name}"))?)?,
+        };
+        listing.push_str(&format!("{name} {digest}\n"));
+    }
+    hex_digest(api, listing.as_bytes())
+}
+
 /// Reads each file of the toolchain and notes its digest there, so that no later run of any project has to read them all.
 /// Only `prepare` writes this: a toolchain that others use isn't written by anyone else.
 pub fn seal(api: &Api, toolchain: &str) -> Result<(), String> {

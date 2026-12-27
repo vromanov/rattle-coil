@@ -51,21 +51,24 @@ const SOURCES: &str = include_str!("sources.digest");
 
 /// What one run reads once for all its questions, as `all` asks many: the toolchain's digest and each file's.
 pub struct Reading {
-    compiler: Option<String>,
+    toolchain: Option<String>,
     files: BTreeMap<String, String>,
 }
 
 impl Reading {
     pub fn new() -> Reading {
-        Reading { compiler: None, files: BTreeMap::new() }
+        Reading { toolchain: None, files: BTreeMap::new() }
     }
 
-    fn compiler(&mut self, api: &Api, toolchain: &str) -> Result<String, String> {
-        if let Some(known) = &self.compiler {
+    /// What the toolchain holds, not where it lies: an answer counts for a copy of it too.
+    fn toolchain(&mut self, api: &Api, toolchain: &str) -> Result<String, String> {
+        if let Some(known) = &self.toolchain {
             return Ok(known.clone());
         }
-        let found = compiler(api, toolchain)?;
-        self.compiler = Some(found.clone());
+        // One that is new at its place is taken over first, so that its files are read once.
+        crate::place::settle(api, toolchain)?;
+        let found = store::contents_key(api, toolchain)?;
+        self.toolchain = Some(found.clone());
         Ok(found)
     }
 
@@ -154,8 +157,8 @@ impl Question {
             "unset" => hex_digest(&self.api, &store::read(&program_path(&self.api)?)?)?,
             sources => String::from(sources),
         };
-        let compiler = reading.compiler(&self.api, toolchain)?;
-        let mut all = format!("coil {sources}\ncompiler {compiler}\nwords {}\n", self.words);
+        let held = reading.toolchain(&self.api, toolchain)?;
+        let mut all = format!("coil {sources}\ntoolchain {held}\nwords {}\n", self.words);
         // `find` takes the authors' lemmas from their pack, which is no part of the toolchain's key.
         if self.words.starts_with("find") {
             let pack = format!("{toolchain}/authors.pack");
