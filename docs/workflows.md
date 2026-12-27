@@ -1,7 +1,7 @@
 # Workflows on GitHub
 
 They are for public repositories, where GitHub's standard runners cost nothing. While a repository is private, every
-job is skipped. None has run on GitHub yet.
+job is skipped.
 
 | File | Runs on | What it does |
 |---|---|---|
@@ -28,16 +28,16 @@ GitHub keeps up to 10 GB of caches for a repository, and drops one that nothing 
 
 | Step | Needs | On a public runner |
 |---|---|---|
-| unpack Coil's zip | about 600 MB to download, 3.3 GB unpacked (an estimate) | fits |
-| `coil all` | 16 GB of memory, as the README asks | should fit, not tried |
-| `coil prepare` | 12 GB of free memory, not timed on a runner | close to 16 GB, not tried: the zip holds the proved standard library |
+| get and unpack Coil's zip | 647 MB to download, 3.2 GB unpacked | 27 s |
+| `coil all --again`, 9 libraries of this repository with their planted bugs | 16 GB of memory, as the README asks | 6.6 minutes |
+| `coil prepare` | 12 GB of free memory | close to 16 GB, not tried: the zip holds the proved standard library |
 | `coil dll` | 10 GB of memory, 25 minutes, Rust nightly | not set up here |
 | `coil rattle` | 17 GB of memory | **does not fit** |
 
 So a runner can't make these, and they come from the maintainer's computer: `rattle.exe`, the `antt.dll` that it is
 built with, the proved toolchain and the folder `licenses`.
 
-Coil is made for Windows 11. The runner is Windows Server 2025, where Coil has not been tried.
+Coil is made for Windows 11. The runner is Windows Server 2025, where the checks run too.
 
 ## The check
 
