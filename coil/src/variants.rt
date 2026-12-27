@@ -3,11 +3,14 @@
 //! library's cache of AnTT, so only its own trial runs, and neither the project nor what the state keeps of the healthy
 //! library changes. Nothing here is promised.
 
+use crate::calls::{self, Answered};
 use crate::sandbox::Running;
+use crate::sha::hex_digest;
 use crate::store;
 use crate::trial::{self, Run, conclude, no_answer, said_in, texts};
 use crate::win::{BUSY, BUSY_TRIES, is_error_console, wait_busy};
 use crate::slots::Slots;
+use keep::Read;
 use plan::Step;
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -37,6 +40,25 @@ pub struct Printed {
     pub millis: u64,
 }
 
+/// Whether the prover's answers of the copies are kept, which is done for planted bugs alone.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Reuse {
+    /// Neither kept nor taken: what a copy costs is a part of what is asked.
+    Never,
+    /// Kept, and none is taken: `--again`.
+    Keep,
+    /// Kept, and taken where the same call was made before: that copy doesn't start.
+    Take,
+}
+
+/// What a call's answer says, as this `coil` reads it.
+fn read_answer(answered: Answered, name: &str, millis: u64) -> Printed {
+    let Answered { code, has_theorem, mut log } = answered;
+    let no_answer = no_answer(&log, code);
+    conclude(&mut log, code, has_theorem, name);
+    Printed { said: log, no_answer, millis }
+}
+
 /// A copy that runs: which, in which worker's stage, and since when.
 pub struct Trying {
     pub running: Running,
@@ -56,9 +78,10 @@ pub struct Batch {
     made: store::Twinned,
     said: Vec<Printed>,
     tries: Vec<u32>,
-    next: usize,
-    /// The copies that found a file held by another program, to run again.
-    again: Vec<usize>,
+    /// The copies that are still to start, the next one last.
+    waiting: Vec<usize>,
+    /// The record of each copy's call, if its answer is kept.
+    records: Vec<Vec<u8>>,
     done: usize,
     workers: BTreeSet<usize>,
 }
@@ -81,16 +104,59 @@ impl Batch {
             made: store::Twinned { linked: 0, copied: 0, bytes: 0 },
             said: (0..count).map(|_| Printed { said: String::new(), no_answer: None, millis: 0 }).collect(),
             tries: vec![0; count],
-            next: 0,
-            again: Vec::new(),
+            waiting: (0..count).rev().collect(),
+            records: Vec::new(),
             done: 0,
             workers: BTreeSet::new(),
         })
     }
 
+    /// Makes the record of each copy's call, and with `Take` answers those that were made before. Before any starts.
+    pub fn reuse(&mut self, run: &mut Run, name: &str, step: &Step, variants: &[Variant], reuse: Reuse)
+        -> Result<(), String> {
+        if reuse == Reuse::Never {
+            return Ok(());
+        }
+        let healthy = run.call_inputs(step, name)?;
+        for variant in variants {
+            let mut inputs: Vec<Read> =
+                healthy.iter().map(|one| Read { name: one.name.clone(), digest: one.digest.clone() }).collect();
+            for (file, text) in &variant.files {
+                let input = format!("crates/{name}/{file}").into_bytes();
+                let digest = hex_digest(&run.store.api, text)?.into_bytes();
+                match inputs.iter_mut().find(|one| one.name == input) {
+                    Some(one) => one.digest = digest,
+                    None => inputs.push(Read { name: input, digest }),
+                }
+            }
+            let mut words = step.words.clone();
+            words.extend(variant.words.iter().map(|word| word.clone().into_bytes()));
+            self.records.push(run.call_record(&words, &inputs));
+        }
+        if reuse == Reuse::Take {
+            let mut is_answered = vec![false; variants.len()];
+            for (number, record) in self.records.iter().enumerate() {
+                let Some(answered) = calls::recall(&run.store.api, &run.state, record) else {
+                    continue;
+                };
+                let printed = read_answer(answered, name, 0);
+                // What this `coil` reads as no answer runs again.
+                if printed.no_answer.is_none() {
+                    self.said[number] = printed;
+                    is_answered[number] = true;
+                    self.done += 1;
+                }
+            }
+            self.waiting.retain(|&number| !is_answered[number]);
+            let kept = is_answered.iter().filter(|&&is| is).count();
+            run.clock.say(&format!("  {kept} of {} calls of copies were made before", variants.len()));
+        }
+        Ok(())
+    }
+
     /// Whether a copy is still to start.
     pub fn has_waiting(&self) -> bool {
-        self.next < self.said.len() || !self.again.is_empty()
+        !self.waiting.is_empty()
     }
 
     pub fn is_done(&self) -> bool {
@@ -104,12 +170,8 @@ impl Batch {
     /// Starts the next copy that waits, in the stage of this worker and in the job `job`.
     pub fn start(&mut self, run: &mut Run, name: &str, step: &Step, variants: &[Variant], worker: usize, job: usize)
         -> Result<Trying, String> {
-        let number = match self.again.pop() {
-            Some(number) => number,
-            None => {
-                self.next += 1;
-                self.next - 1
-            }
+        let Some(number) = self.waiting.pop() else {
+            return Err(String::from("no copy waits"));
         };
         let variant = &variants[number];
         let since = Instant::now();
@@ -143,22 +205,27 @@ impl Batch {
     pub fn take(&mut self, run: &mut Run, name: &str, variants: &[Variant], trying: (usize, usize, Instant), code: u32, busy: f64)
         -> Result<(), String> {
         let (variant, worker, since) = trying;
-        let mut printed = said_in(&run.log(&format!("bug{worker}")))?;
-        if code != 0 && self.tries[variant] < BUSY_TRIES && printed.contains(BUSY) {
+        let log = said_in(&run.log(&format!("bug{worker}")))?;
+        if code != 0 && self.tries[variant] < BUSY_TRIES && log.contains(BUSY) {
             self.tries[variant] += 1;
             wait_busy(&run.store.api, self.tries[variant]);
-            self.again.push(variant);
+            self.waiting.push(variant);
             return Ok(());
         }
         let has_theorem = run.store.exists(&format!("{}/{}", run.store.stage_of(&format!("bug{worker}")), self.theorem));
-        let lost = no_answer(&printed, code);
-        conclude(&mut printed, code, has_theorem, name);
+        let answered = Answered { code, has_theorem, log };
+        // Only a call that ended by itself and met no busy file is kept.
+        if let Some(record) = self.records.get(variant) {
+            if code <= 1 && !answered.log.contains(BUSY) && no_answer(&answered.log, code).is_none() {
+                calls::keep(&run.store.api, &run.state, record, &answered)?;
+            }
+        }
         let took = since.elapsed();
         run.clock.say(&format!(
             "  the copy {}: {:.2} s, {busy:.2} s on a processor, ended with {code}",
             variants[variant].label, took.as_secs_f64()
         ));
-        self.said[variant] = Printed { said: printed, no_answer: lost, millis: took.as_millis() as u64 };
+        self.said[variant] = read_answer(answered, name, took.as_millis() as u64);
         self.done += 1;
         Ok(())
     }
@@ -173,6 +240,9 @@ impl Batch {
             run.store.remove(&self.healthy)?;
             let why = "a copy changed the healthy library's cache of AnTT: there is no answer";
             return Err(format!("{why}. {}", crate::win::RUN_AGAIN));
+        }
+        if !self.records.is_empty() {
+            calls::forget_old(&run.store.api, &run.state)?;
         }
         // The copies of the cache are of no use to another run, and a large library's takes 100 MB.
         for worker in &self.workers {
@@ -191,9 +261,10 @@ impl Trying {
 
 /// Runs each copy's trial. It gives what each printed, in the order of the copies. `step` is the step of the healthy
 /// library's trial, which has run. `what` names the copies on the line of progress.
-pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what: &str)
+pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what: &str, reuse: Reuse)
     -> Result<Vec<Printed>, String> {
     let mut batch = Batch::open(run, step, variants.len())?;
+    batch.reuse(run, name, step, variants, reuse)?;
     let Some(sandbox) = &run.sandbox else {
         return Err(String::from("there is no sandbox"));
     };

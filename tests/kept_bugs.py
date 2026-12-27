@@ -5,11 +5,15 @@
 COIL is a `coil.exe` of this repository. SCRATCH is an empty folder: a library of three functions is made under it,
 with a bug in each. `twice` and `next` have promises that refuse theirs, `loose` has none, so its bug is missed. After
 each change the test reads from the log of times which bugs got a run.
+
+The prover's answer of each copy's call is kept too, apart from the refusal of a bug. So the same call never starts the
+prover again, even for a `coil` that has no kept answer at all, as a new build of it has none.
 """
 
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 
@@ -126,7 +130,7 @@ for name, content in FILES.items():
     write(name, content)
 
 bugs("a first run", ALL)
-# Its own function changed: that bug runs, and the missed one, which is never kept.
+# Its own function changed: that bug runs, and the missed one, whose refusal is never kept.
 changed("a body", "src/lib.rt", "    n + STEP\n", "    prove! { n < 200 };\n    n + STEP\n", {"next-same", "loose-zero"})
 changed("a contract", "src/lib.rt", "requires { n < 200 }", "requires { n < 199 }", ALL)
 changed("a constant", "src/lib.rt", "const STEP: u8 = 1;\n", "const STEP: u8 = 1;\nconst SPARE: u8 = 2;\n", ALL)
@@ -140,6 +144,26 @@ bugs("--again", ALL, "--again")
 # `all` judges the bugs of its libraries in a pool of its own.
 write("src/lib.rt", FILES["src/lib.rt"].replace("    n + n\n", "    prove! { n < 100 };\n    n + n\n"))
 bugs("a body, with all", {"twice-once", "loose-zero"}, command=("all", str(crate.parent)))
+
+
+def as_new_coil(what: str, expected: set[str], command: tuple[str, ...] = ("bugs", str(crate))) -> None:
+    """Deletes every kept answer, which a new build of `coil` doesn't read, and runs."""
+    shutil.rmtree(scratch / "home/answers")
+    before = len(logged())
+    bugs(what, expected, command=command)
+    said = logged()[before:]
+    if not expected:
+        counts = re.findall(r"(\d+) of (\d+) calls of copies were made before", said)
+        check(f"{what}: each call was made before", bool(counts) and all(a == b for a, b in counts), str(counts))
+
+
+write("src/lib.rt", FILES["src/lib.rt"])
+as_new_coil("another coil", set())
+as_new_coil("another coil, with all", set(), command=("all", str(crate.parent)))
+# Another prover: its digest is a part of each call's record. The stand-in answers as it did.
+with (toolchain / "external/rattle+/antt.dll").open("ab") as prover:
+    prover.write(b"changed")
+as_new_coil("another prover", ALL)
 
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)

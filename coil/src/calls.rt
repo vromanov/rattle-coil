@@ -1,0 +1,72 @@
+//! The prover's answer of the trial of a copy with a planted bug: its exit code, whether it wrote its theorem, and its
+//! whole log. It is kept under the record that a build's steps have: the program's digests, all words, and the name and
+//! digest of each input. `coil`'s own sources aren't in it, so a new `coil` starts no prover for a call that an older one
+//! made, and reads the log with its own code. The cache of AnTT that a copy starts from only saves time and isn't in the
+//! record. Nothing here is promised.
+
+use crate::sha::hex_digest;
+use crate::store;
+use crate::win::{Api, list, stat};
+
+/// A call that no run made in so many days is forgotten.
+const KEPT_DAYS: u64 = 14;
+/// A day, as the times of files count.
+const A_DAY: u64 = 864_000_000_000;
+
+/// What a call's program answered.
+pub struct Answered {
+    pub code: u32,
+    pub has_theorem: bool,
+    pub log: String,
+}
+
+fn file_of(api: &Api, state: &str, record: &[u8]) -> Result<String, String> {
+    let digest = hex_digest(api, record)?;
+    Ok(format!("{state}/calls/{}", &digest[..32]))
+}
+
+/// The answer of an earlier call with this record, if it is kept. Its file is a line `code theorem length`, the record
+/// of that length, and the log.
+pub fn recall(api: &Api, state: &str, record: &[u8]) -> Option<Answered> {
+    let file = file_of(api, state, record).ok()?;
+    let kept = store::read(&file).ok()?;
+    let end = kept.iter().position(|&byte| byte == b'\n')?;
+    let head = core::str::from_utf8(&kept[..end]).ok()?;
+    let mut head = head.split(' ');
+    let code: u32 = head.next()?.parse().ok()?;
+    let has_theorem = head.next()? == "1";
+    let length: usize = head.next()?.parse().ok()?;
+    let after = (end + 1).checked_add(length)?;
+    if after > kept.len() || keep::has_to_run(&kept[end + 1..after], record) {
+        return None;
+    }
+    let log = String::from_utf8(kept[after..].to_vec()).ok()?;
+    // Written anew, so that what is used isn't forgotten.
+    store::write(&file, &kept).ok()?;
+    Some(Answered { code, has_theorem, log })
+}
+
+/// Keeps what a call answered that ended by itself.
+pub fn keep(api: &Api, state: &str, record: &[u8], answered: &Answered) -> Result<(), String> {
+    let file = file_of(api, state, record)?;
+    let head = format!("{} {} {}\n", answered.code, u8::from(answered.has_theorem), record.len());
+    let mut kept = head.into_bytes();
+    kept.extend_from_slice(record);
+    kept.extend_from_slice(answered.log.as_bytes());
+    store::write(&file, &kept)
+}
+
+/// Deletes the calls that no run made or took for a long time.
+pub fn forget_old(api: &Api, state: &str) -> Result<(), String> {
+    let marker = format!("{state}/calls/looked");
+    store::write(&marker, b"")?;
+    let now = stat(api, &marker).map_or(0, |(_, _, written)| written);
+    for entry in list(api, &format!("{state}/calls"))? {
+        let file = format!("{state}/calls/{}", entry.name);
+        let used = stat(api, &file).map_or(now, |(_, _, written)| written);
+        if now.saturating_sub(used) > KEPT_DAYS * A_DAY {
+            store::remove(api, &file)?;
+        }
+    }
+    Ok(())
+}

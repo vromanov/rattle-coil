@@ -128,6 +128,8 @@ pub struct Run {
     /// The trial runs even if its answer is kept, when its stage has no cache of AnTT: what is checked after it starts
     /// from that cache.
     pub needs_cache: bool,
+    /// `--again`: no answer that the prover gave before is taken.
+    pub is_again: bool,
     /// A walk of the steps wrote new digests of the logic. It stays for the run: the walk that reaches the trial can be a
     /// later one, after `steps_below`.
     logic_changed: bool,
@@ -302,6 +304,21 @@ impl Run {
         let read = self.store.files_read - read_before;
         self.clock.phase(&format!("the digests of the inputs of {name}, {read} files read"), started);
         Ok(inputs)
+    }
+
+    /// What a trial's call is made from: the step's inputs, and the pack that its program is given.
+    pub fn call_inputs(&mut self, step: &Step, name: &str) -> Result<Vec<Read>, String> {
+        let mut inputs = self.inputs_of(step, name)?;
+        // A step that is given a pack can read what it doesn't declare. No input's name has a `:`.
+        if let Some((_, digest)) = &self.pack {
+            inputs.push(Read { name: b"pack:external".to_vec(), digest: digest.clone().into_bytes() });
+        }
+        Ok(inputs)
+    }
+
+    /// The record of a trial's call with these words and inputs.
+    pub fn call_record(&self, words: &[Vec<u8>], inputs: &[Read]) -> Vec<u8> {
+        keep::text(&self.program, words, inputs)
     }
 
     /// The record of a step that wrote these files: what it was made from, and what each of them holds now. So a file
@@ -560,30 +577,30 @@ impl Run {
         };
         // Named for the cache, which no step of a build has: a trial leaves a build's record of the theorem.
         let kept = format!("{}/kept/{cache}", self.state);
-        let said_before = format!("{}/said/{theorem}", self.state);
-        let mut inputs = self.inputs_of(step, name)?;
-        // A step that is given a pack can read what it doesn't declare. No input's name has a `:`.
-        if let Some((_, digest)) = &self.pack {
-            inputs.push(Read { name: b"pack:external".to_vec(), digest: digest.clone().into_bytes() });
-        }
-        let now = keep::text(&self.program, &step.words, &inputs);
+        let said_before = format!("{}/log/{theorem}", self.state);
+        let mut inputs = self.call_inputs(step, name)?;
+        // What is kept is the program's log as it was, which each run reads anew.
+        inputs.push(Read { name: b"log:".to_vec(), digest: Vec::new() });
+        let now = self.call_record(&step.words, &inputs);
         let is_answered = !self.needs_cache || {
             self.open_stage(crate::kind_name(&step.kind))?;
             self.store.exists(&format!("{}/{cache}", self.store.stage))
         };
-        if is_answered && self.store.exists(&kept) && self.store.exists(&said_before)
+        if !self.is_again && is_answered && self.store.exists(&kept) && self.store.exists(&said_before)
             && !keep::has_to_run(&store::read(&kept)?, &now)
         {
-            return Ok(Checked::Kept(String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
+            return Ok(Checked::Kept(self.read_again(&said_before, name)?));
         }
         self.store.remove(&kept)?;
         let earlier = self.earlier(cache, &now)?;
         let its_record = format!("{earlier}/text");
         let is_whole = self.store.exists(&format!("{earlier}/0"));
-        if is_answered && is_whole && self.store.exists(&its_record) && !keep::has_to_run(&store::read(&its_record)?, &now) {
+        if !self.is_again && is_answered && is_whole && self.store.exists(&its_record)
+            && !keep::has_to_run(&store::read(&its_record)?, &now)
+        {
             self.store.name_again(&format!("{earlier}/0"), &said_before)?;
             store::write(&kept, &now)?;
-            return Ok(Checked::Kept(String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));
+            return Ok(Checked::Kept(self.read_again(&said_before, name)?));
         }
         // The cache is a folder, which the step changes. It stays in the stage: a copy of it each way would cost more
         // than the step's proofs. A mark says that a step is at it, so that one that didn't end leaves no cache.
@@ -597,15 +614,24 @@ impl Run {
         Ok(Checked::Open(Unchecked { theorem, cache, mark, kept, said_before, earlier, now }))
     }
 
+    /// What the kept log of a trial that passed says, as it is read now.
+    fn read_again(&mut self, log: &str, name: &str) -> Result<String, String> {
+        let mut said = String::from_utf8_lossy(&store::read(log)?).into_owned();
+        conclude(&mut said, 0, false, name);
+        self.times = cost::take(&mut said);
+        Ok(said)
+    }
+
     /// Takes over what the trial's program printed. Its stage is the one that `store` names.
     pub fn checked(&mut self, open: Unchecked, name: &str, code: u32, mut said: String) -> Result<(u32, String), String> {
         let Unchecked { theorem, mark, kept, said_before, earlier, now, .. } = open;
         self.store.remove(&mark)?;
         let has_theorem = self.store.exists(&format!("{}/{theorem}", self.store.stage));
+        let log = said.clone();
         conclude(&mut said, code, has_theorem, name);
         self.times = cost::take(&mut said);
         if code == 0 && !has_theorem {
-            store::write(&said_before, said.as_bytes())?;
+            store::write(&said_before, log.as_bytes())?;
             store::write(&kept, &now)?;
             self.remember(&earlier, &kept, &[said_before.clone()])?;
         }
@@ -947,7 +973,7 @@ fn open_named(
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let state = state.clone();
-    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new() };
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new() };
     open_shared(&mut run, anew)?;
     if pack::IS_USED && !is_build {
         if let Some(found) = pack::load(&api, &format!("{}/{}", run.store.shared, pack::FILE)) {

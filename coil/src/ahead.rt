@@ -14,7 +14,7 @@ use crate::sandbox::Running;
 use crate::slots::{self, Memory, Slots};
 use crate::store;
 use crate::trial::{self, Call, Checked, Opened, Unchecked, Unmade, is_shared, said_in, texts};
-use crate::variants::{Batch, Variant};
+use crate::variants::{Batch, Reuse, Variant};
 use crate::win::{Api, BUSY, BUSY_TRIES, close, is_error_console, wait_busy};
 use plan::{Kind, Step};
 use std::collections::{BTreeMap, BTreeSet};
@@ -572,26 +572,36 @@ fn judge(project: &mut Project, number: usize, full: bool, again: bool, answers:
     let mut judging = judging;
     judging.record(&library.folder, step, &mut run.store, !again);
     library.judging = Some(judging);
-    next_round(project, number, answers)
+    next_round(project, number, again, answers)
 }
 
 /// The next copies of a library's bugs, or its answer once each bug has one.
-fn next_round(project: &mut Project, number: usize, answers: &mut Answers) -> Result<(), String> {
+fn next_round(project: &mut Project, number: usize, again: bool, answers: &mut Answers) -> Result<(), String> {
     let run = &mut project.opened.run;
     let library = &mut project.bugged[number];
     library.phase = Phase::Done;
     let Some(mut judging) = library.judging.take() else {
         return Ok(());
     };
-    library.copies = judging.copies();
-    if library.copies.is_empty() {
-        if let Some(said) = judging.answer(&run.store.store)? {
-            answers.bugs.insert(library.folder.clone(), said);
+    // A round whose calls were all made before is taken at once, and the next one follows.
+    loop {
+        library.copies = judging.copies();
+        if library.copies.is_empty() {
+            if let Some(said) = judging.answer(&run.store.store)? {
+                answers.bugs.insert(library.folder.clone(), said);
+            }
+            return Ok(());
         }
-        return Ok(());
+        run.store.for_library(&run.state, &library.name);
+        let step = &library.plan.steps[library.trial];
+        let mut batch = Batch::open(run, step, library.copies.len())?;
+        batch.reuse(run, &library.name, step, &library.copies, if again { Reuse::Keep } else { Reuse::Take })?;
+        if !batch.is_done() {
+            library.batch = Some(batch);
+            break;
+        }
+        judging.take(batch.close(run)?);
     }
-    run.store.for_library(&run.state, &library.name);
-    library.batch = Some(Batch::open(run, &library.plan.steps[library.trial], library.copies.len())?);
     library.judging = Some(judging);
     library.phase = Phase::Copying;
     Ok(())
@@ -642,6 +652,7 @@ fn start_trials(
         run.store.for_library(&run.state, &library.name);
         let step = &library.plan.steps[library.trial];
         run.needs_cache = true;
+        run.is_again = again;
         if project.logic_changed {
             // A step with an axiom refuses its own file of a module that the logic has now.
             run.open_stage(crate::kind_name(&step.kind))?;
@@ -804,7 +815,7 @@ fn ended(
                 if let (Some(batch), Some(judging)) = (library.batch.take(), library.judging.as_mut()) {
                     judging.take(batch.close(run)?);
                 }
-                next_round(project, at, answers)?;
+                next_round(project, at, again, answers)?;
             }
         }
     }

@@ -206,6 +206,12 @@ proof names. With a `macro_rules` in the library nothing is left out. Only a ref
 proofs of the bug's own function is kept: a missed bug, a broken one and a bug outside every body run each time.
 `--again`, `--full` and `--alone` run all.
 
+Apart from that, what the prover said of each copy with planted bugs is kept, refused or not: its exit code and its
+whole log. So is the log of the healthy library's trial. Each call is known by the digests of the prover, its words and
+the name and digest of each input, and not by what `coil` is made of. So a new `coil` starts no prover for a call that
+an older one made, and reads the log with its own code. A call that didn't end by itself, lacked memory or found a file
+held by another program is not kept. `--again` runs all.
+
 A program with foreign code, or whose rule says `proved = False`, gets no verdict. Its `build` is kept too, if the
 program compiled, and ran with its stand-in without a fault. It says the same words as before and ends with 1. Its
 question is all that the compile reads:

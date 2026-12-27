@@ -56,7 +56,8 @@ and beside is a place like the listed ones. A crate found there looks for its ow
 `build`, `bugs`, `lazy`, `needless` and `find` keep each answer that is as wanted, for all worktrees, and the last line says since when
 it is known. A `build` rests on each file of the crate and of all below it. The others rest on the crate's files and on what a trial reads
 of those below, so a changed body there keeps their answer and a changed contract drops it. So never leave a check out to save time.
-`bugs` also keeps each refused bug: after a change inside one function only its bugs run again.
+`bugs` also keeps each refused bug: after a change inside one function only its bugs run again. What the prover said of a
+copy is kept too, so a new `coil` starts no prover for an unchanged one.
 A `build` without a verdict, for foreign code or `proved = False`, is kept when it ended as wanted. It stays a no: exit 1.
 `--again` checks anew.
 Run a long one in the background, not under `timeout`.

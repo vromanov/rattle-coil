@@ -4,7 +4,7 @@
 //! copy that the stage of its worker holds, so neither the project nor the state of the healthy library changes. What
 //! each says is judged by `judge`. Nothing here is promised.
 
-use crate::variants::{self, Printed, Variant};
+use crate::variants::{self, Printed, Reuse, Variant};
 use crate::answers::{Answer, Question, Reading};
 use crate::kept::Spare;
 use crate::share::{Change, File, Sharing};
@@ -409,14 +409,15 @@ impl Rounds {
 }
 
 /// Runs the trials of the bugs that have no answer yet, round by round.
-fn run_rounds(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], rounds: &mut Rounds) -> Result<(), String> {
+fn run_rounds(run: &mut Run, name: &str, step: &Step, bugs: &[Bug], rounds: &mut Rounds, reuse: Reuse)
+    -> Result<(), String> {
     let what = if rounds.is_shared() { "runs" } else { "bugs" };
     loop {
         let copies = rounds.copies(bugs);
         if copies.is_empty() {
             return Ok(());
         }
-        let printed = variants::tried(run, name, step, &copies, what)?;
+        let printed = variants::tried(run, name, step, &copies, what, reuse)?;
         rounds.take(bugs, printed);
     }
 }
@@ -496,6 +497,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
     }
     let mut opened = trial::open(folder, "bugs", false)?;
     opened.run.needs_cache = true;
+    opened.run.is_again = again;
     let all = listed(&opened.folder)?;
     let total = all.len();
     let bugs = chosen(all, asked)?;
@@ -538,7 +540,7 @@ pub fn bugs(folder: &str, asked: &[String], full: bool, again: bool, alone: bool
     let trial_step = &opened.planned.steps[at];
     // `--full` shows what the compiler says of the lines of today, and `--alone` asks whether sharing told the truth.
     rounds.record(folder, trial_step, &mut opened.run.store, &bugs, !again && !full && !alone);
-    if let Err(problem) = run_rounds(&mut opened.run, &opened.name, trial_step, &bugs, &mut rounds) {
+    if let Err(problem) = run_rounds(&mut opened.run, &opened.name, trial_step, &bugs, &mut rounds, if again { Reuse::Keep } else { Reuse::Take }) {
         opened.close()?;
         return Err(problem);
     }

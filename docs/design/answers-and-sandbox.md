@@ -42,6 +42,11 @@ of opening thousands of them. A build reads the files themselves.
 - What is kept twice is one file with two names, so an earlier text's outputs take room only where they differ. No kept
   file is written in place. A byte that changes on the disk changes under both names: the step then runs again.
 - A new compiler or prover empties the state.
+- The logs of the trials of copies with planted bugs are kept, one file a call, under the record that a step has: the
+  program's digests, its words, and the name and digest of each input. A step runs in a container that reads the
+  toolchain, the shared parts and its own stage, and the stage is made to hold the inputs of the step and nothing else.
+  Besides them a trial reads the prover's cache, which lets it skip a proof that it checked before and so saves time
+  alone. A call that no run made or took for 14 days is forgotten.
 
 The states and the shared parts take at most 40 GB of the disk together, counted in the clusters that it gave each file
 and folder, and one that no run used for 14 days is deleted. `coil`

@@ -18,6 +18,7 @@ The first version that others can use.
 - A file with CR LF line ends is refused before anything is proved, with the cure.
 - `examples/longest`: a small program with a proved library.
 - `trial --cost`: the declarations whose check takes most steps, with an `antt.dll` that reports them.
+- What the prover said of each copy with planted bugs is kept: a new `coil` starts no prover for the same call.
 - `trial`, `build` and `all` say it when a verdict is less than it reads for Windows: a library that names Windows
   alone, and a `cfg` on the target in a `.rs` file.
 - `lay`, `prepare` and `authors`: a toolchain built from its sources.

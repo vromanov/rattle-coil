@@ -7,7 +7,7 @@ use crate::store;
 use crate::tool::files::{full, is_dir, make_dir, read, remove, walk, write};
 use crate::tool::{find, lazy, needless, outcome};
 use crate::trial::{self, Opened, Run, show};
-use crate::variants::{self, Variant};
+use crate::variants::{self, Reuse, Variant};
 use plan::{Kind, Step};
 use std::time::Instant;
 
@@ -117,7 +117,7 @@ fn tried_copies(run: &mut Run, step: &Step, work: &str, kind: &str, name: &str, 
         let files = changed(&format!("{work}/{kind}-{name}/{id}"), &format!("{work}/crates/{name}"))?;
         copies.push(Variant { label: id.clone(), files, words: words.clone() });
     }
-    let said = variants::tried(run, name, step, &copies, "copies")?;
+    let said = variants::tried(run, name, step, &copies, "copies", Reuse::Never)?;
     for ((id, _), printed) in ids.iter().zip(said) {
         if let Some(why) = printed.no_answer {
             return Err(format!("no answer for a copy: {why}. {}", crate::win::RUN_AGAIN));
@@ -275,7 +275,7 @@ pub fn lazy_answers(folder: &str, words: &[String]) -> Result<bool, String> {
         let files = changed(&format!("{work}/{package}"), &format!("{work}/crates/{name}"))?;
         copies.push(Variant { label: id.clone(), files, words: only.split_whitespace().map(String::from).collect() });
     }
-    let said = match variants::tried(&mut opened.run, &name, step, &copies, "lazy answers") {
+    let said = match variants::tried(&mut opened.run, &name, step, &copies, "lazy answers", Reuse::Never) {
         Ok(said) => said,
         Err(problem) => {
             opened.close()?;
