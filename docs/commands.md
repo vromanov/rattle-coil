@@ -59,7 +59,8 @@ bugs: 2 of 2 as wanted, 0 of them known before
   it. A clause under a condition, an inequality or a count of steps states none, and neither does an unproved module.
 - `trial`, `build`, `all` and the healthy crate of `bugs` keep the proofs that they find, and the next run of the
   library takes them. The kernel checks each against today's statement, so one that no longer fits is only searched
-  again. A line says how many were taken. `--again`, `trial --cost` and the copies with planted bugs take none. This
+  again. A line for each library that was proved says how many were taken, also when none was. `--again`, `trial --cost`
+  and the copies with planted bugs take none and get no line, as a step that was made before gets none. This
   needs an `antt.dll` that knows `RATTLE_FOUND`.
 - Where checked values refute a goal, the short output of `trial` and `bugs` ends it with `fails at name = value`.
   It names what the prover's message names, and that list can be cut: `--full` shows the message.

@@ -197,6 +197,9 @@ struct Project {
     workers: BTreeSet<usize>,
     /// The first step that failed, with how its program ended and what it said.
     failed: Option<(String, u32, String)>,
+    /// How many proofs each step and trial took, by its place in the plan. They are said when all have ended: the order in
+    /// which they end is by chance.
+    counts: BTreeMap<usize, String>,
 }
 
 /// A program that runs, and what to do when it ends.
@@ -295,6 +298,7 @@ fn open_project(wanted: &Wanted, full: bool, again: bool, once: &mut Once) -> Re
     let mut project = Project {
         opened, state: vec![State::Waiting; count], is_wanted: vec![false; count], needed: Vec::new(),
         logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(), failed: None,
+        counts: BTreeMap::new(),
     };
     std::mem::swap(once, &mut project.opened.run.store.once);
     let hashed = project.opened.hash_shared(again);
@@ -421,6 +425,7 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
     let noted = pool.needs.save();
     let dropped = drop_copies(&mut projects);
     for project in projects {
+        project.counts.values().for_each(|told| print!("{told}"));
         project.opened.close()?;
     }
     count(&mut answers.took, String::from("the copies dropped and the states closed"), since);
@@ -864,7 +869,7 @@ fn step_ended(
     // A program that ended at a stored proof leaves its step to `build`, which runs it again without them.
     if let Some(kept) = kept {
         found::take(&stage, &kept)?;
-        found::say(&mut said, &name);
+        project.counts.insert(at, found::counted(&mut said, &name));
     }
     let run = &mut project.opened.run;
     run.clock.say(&format!("  {name}: proved {how} on a processor"));
@@ -888,6 +893,7 @@ pub fn every_step(opened: Opened) -> (Opened, Result<(bool, String), String>) {
     let mut project = Project {
         opened, state: vec![State::Waiting; count], is_wanted: vec![true; count], needed: Vec::new(),
         logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(), failed: None,
+        counts: BTreeMap::new(),
     };
     let done = all_made(&mut project);
     (project.opened, done)
@@ -920,6 +926,7 @@ fn all_made(project: &mut Project) -> Result<(bool, String), String> {
     };
     let walked = steps_side_by_side(&api, &mut pool, project);
     stop(&api, &mut pool, std::slice::from_mut(project));
+    project.counts.values().for_each(|told| print!("{told}"));
     let noted = pool.needs.save();
     walked.and(noted)?;
     let Some((name, code, said)) = project.failed.take() else {
@@ -1033,7 +1040,7 @@ fn ended(
             }
             if let Some(file) = kept.take() {
                 found::take(&call.stage, &file)?;
-                found::say(&mut said, &library.name);
+                project.counts.insert(project.opened.planned.steps.len() + at, found::counted(&mut said, &library.name));
                 // A program that died with the stored proofs, or ended at one, runs once more without them.
                 if code > 1 || (code != 0 && said.contains(found::GAVE_UP)) {
                     run.clock.say(&format!(

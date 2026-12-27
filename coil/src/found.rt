@@ -58,9 +58,10 @@ fn number(field: &str) -> u64 {
     field.parse().unwrap_or(0)
 }
 
-/// Takes the line of the counts out of what the program printed, and says them in words.
-pub fn say(said: &mut String, name: &str) {
-    let mut rest = String::new();
+/// Takes the line of the counts out of what the program printed, and gives them in words, each line with its end. A step
+/// with proofs says how many it took, also none: so a line that isn't there is never one that was lost.
+pub fn counted(said: &mut String, name: &str) -> String {
+    let (mut rest, mut told) = (String::new(), String::new());
     for line in said.split_inclusive('\n') {
         if !line.starts_with(COUNTS) {
             rest.push_str(line);
@@ -69,22 +70,25 @@ pub fn say(said: &mut String, name: &str) {
         let fields: Vec<&str> = line.trim_end().split('\t').collect();
         if fields.len() == 4 {
             let (used, refused, asked) = (number(fields[1]), number(fields[2]), number(fields[3]));
-            // A step that took none says nothing of the store.
-            if used > 0 {
-                println!("coil: {name}: {used} of {asked} proofs taken from an earlier trial or build, each checked by the kernel now");
-                // A line of its own: with the one above it would be wider than 120 columns.
-                let searched = asked.saturating_sub(used);
-                if searched > 0 {
-                    let were = if searched == 1 { "was" } else { "were" };
-                    let why = if refused == 0 {
-                        String::new()
-                    } else {
-                        format!(", {refused} of them because the earlier proof no longer fitted")
-                    };
-                    println!("coil: {name}: {searched} {were} searched{why}");
-                }
+            if asked == 0 {
+                continue;
+            }
+            let of = if used == 0 { String::from("none") } else { used.to_string() };
+            let how = if used == 0 { "each was searched now" } else { "each checked by the kernel now" };
+            told.push_str(&format!("coil: {name}: {of} of {asked} proofs taken from an earlier trial or build, {how}\n"));
+            // A line of its own: with the one above it would be wider than 120 columns.
+            let searched = asked.saturating_sub(used);
+            if used > 0 && searched > 0 || refused > 0 {
+                let were = if searched == 1 { "was" } else { "were" };
+                let why = if refused == 0 {
+                    String::new()
+                } else {
+                    format!(", {refused} of them because the earlier proof no longer fitted")
+                };
+                told.push_str(&format!("coil: {name}: {searched} {were} searched{why}\n"));
             }
         }
     }
     *said = rest;
+    told
 }

@@ -423,7 +423,7 @@ impl Run {
         let mut said = said;
         if let Some(kept) = kept {
             found::take(&call.stage, &kept)?;
-            found::say(&mut said, name);
+            print!("{}", found::counted(&mut said, name));
             // A program that died with the stored proofs, or ended at one, runs once more without them.
             if code > 1 || (code != 0 && said.contains(found::GAVE_UP)) {
                 self.clock.say(&format!("  {name}: the program died with the stored proofs, and runs again without them"));
