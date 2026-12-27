@@ -60,10 +60,13 @@ time.sleep(1)
 second = start("two", "together")
 said = [run.communicate()[0] for run in (first, second)]
 check("two runs at once both pass", first.returncode == 0 and second.returncode == 0, said[0][-300:] + said[1][-300:])
-check("one of them waits, and says so", sum("waiting for another run" in output for output in said) == 1, said[1][-600:])
-check("the first proves what they share", len(steps_run(said[0])) > 5, str(steps_run(said[0])))
-check("and the other takes all of it", not steps_run(said[1]), str(steps_run(said[1])))
-everything = steps_run(said[0])
+# The lock is held to prove one step. So either run can prove a step and the other waits, but none is proved twice.
+check("they meet, and the one that waits says so", any("waiting for another run" in output for output in said),
+      said[0][-600:] + said[1][-600:])
+both = steps_run(said[0]) & steps_run(said[1])
+check("no shared step is proved by both", not both, str(both))
+everything = steps_run(said[0]) | steps_run(said[1])
+check("and between them they prove what they share", len(everything) > 5, str(everything))
 
 # A run that is killed while a shared step's program runs.
 killed = start("one", "killed")
