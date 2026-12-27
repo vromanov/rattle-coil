@@ -1,0 +1,2 @@
+# The program that `coil extremes` runs. It has no proofs. Name your library in `deps`.
+rattle_binary(name = "sample", deps = ["//crates/probe", "@rattle//library/std"])

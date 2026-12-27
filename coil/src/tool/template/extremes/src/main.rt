@@ -1,0 +1,33 @@
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+//! The worst inputs for `coil extremes`. Replace the cases and the work with your own, and name your library in the
+//! `deps` of WINDOWS.bazel.
+//!
+//! Without arguments it prints one line for each case, `NAME TIME MEMORY`. TIME is how the time may grow with the items:
+//! 1, log, n or nlog. MEMORY is how the memory may grow: 0, 1 or n.
+//! With `NAME ITEMS` it builds that input and measures the work alone.
+
+use std::hint::black_box;
+
+fn main() -> u8 {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let [name, items] = words.as_slice() else {
+        println!("sum:zeros n 0");
+        println!("sum:largest n 0");
+        return 0;
+    };
+    let Ok(items) = items.parse::<usize>() else {
+        return 2;
+    };
+    let input: Vec<u8> = match name.as_str() {
+        "sum:zeros" => vec![0; items],
+        "sum:largest" => vec![u8::MAX; items],
+        _ => return 2,
+    };
+    probe::measure(1, || {
+        let sum: u64 = black_box(&input).iter().map(|&byte| u64::from(byte)).sum();
+        black_box(sum);
+    });
+    0
+}

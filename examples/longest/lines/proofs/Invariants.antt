@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, List, [], cond, length, take, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.lines.crate.given use longest-given
+from Rattle.lines.specs use all_lines, listed, ranked, walk
+
+-- What is done and what is left make the whole.
+abbrev pub longest {𝓁} : longest-given {𝓁, _}
+longest = record {
+  loop-byte = λ now.
+    (take 3 (ranked (listed now.top) (walk now.number now.start now.at now.cr now.byte-iterator))
+        ≡ take 3 (ranked [] (all_lines now.text.now)))
+      × (now.at + length now.byte-iterator ≡ length now.text.now)
+      × (now.steps ≡ now.at)
+      × (now.start ≤ now.at)
+      × (now.number ≤ now.at + 1)
+      × (now.cr ≡ true → now.start < now.at);
+}

@@ -14,16 +14,22 @@ lines/BUILD.bazel
 lines/bugs.toml
 lines/proofs/Invariants.antt
 lines/proofs/Lib.antt
+lines/specs/Lib.antt
 lines/src/lib.rt
+lines/.gitattributes
 steps/BUILD.bazel
 steps/bugs.toml
 steps/proofs/Invariants.antt
 steps/proofs/Lib.antt
 steps/src/lib.rt
+steps/.gitattributes
 ```
 
-It makes two crates, each in its folder: `lines`, an example to replace, with its `BUILD.bazel` and `bugs.toml`, and
-`steps`, which counts the rounds of loops.
+It makes two crates, each in its folder: `lines`, an example to replace, with its `BUILD.bazel`, `specs/` and
+`bugs.toml`, and `steps`, which counts the rounds of loops. Each gets a `.gitattributes` too: `coil` reads LF line
+ends only, and git on Windows often writes CR LF.
+
+A second, larger example stands in [examples/longest](../examples/longest).
 
 ## 2. The promise first
 
@@ -70,6 +76,9 @@ pub fn count(text: &[u8]) -> (usize, Steps)
 
 The clauses say: the whole answer, at most one step for each byte, and no memory, file or printing. `#![total]` adds
 that the function ends and never panics.
+
+The first line stays `x86_64-linux`, though the program is for Windows: a proof is about the Linux build whatever
+the line says, see [from a proof to an .exe](proof-and-exe.md).
 
 ## 4. What is true in each round
 
@@ -233,7 +242,8 @@ rattle_binary(
 )
 ```
 
-`//crates/lines` is the crate `lines` beside this one.
+`//crates/lines` is the crate `lines` beside this one. The file is `WINDOWS.bazel`, not `BUILD.bazel`, because the
+program has no proofs: `coil all` and `build` take a folder with a `BUILD.bazel` for a crate to prove.
 
 ```
 > coil exe lines_exe lines.exe
@@ -245,3 +255,13 @@ missing.txt: No such file or directory (os error 2)
 
 No proof covers `main` or the `.exe`: test them as any program. See
 [from a proof to an .exe](proof-and-exe.md).
+
+A proof bounds steps, not seconds, stack or memory. Those are measured:
+
+```
+> coil new --extremes lines_extremes
+> coil extremes lines_extremes
+```
+
+The first command makes a program with the worst inputs, to fill in, and the library `probe` beside it, which
+measures. [examples/longest](../examples/longest) has a filled one.

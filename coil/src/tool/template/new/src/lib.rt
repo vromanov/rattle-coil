@@ -3,6 +3,11 @@
 
 //! Replace this crate. It shows a type with an invariant, a loop, a change in place and a counted number of steps.
 //! `Steps` exists only in the proof. It comes from the library `steps` beside this crate.
+//!
+//! Keep the first line also for a program for Windows: a proof is about the Linux build, whatever that line says, and
+//! `coil exe` makes the Windows program from the same sources.
+//!
+//! What a promise speaks of stands in `specs/`, and a clause names it `specs.NAME`.
 
 ghost { from native.List use get_elem? as item_at, set };
 
@@ -49,7 +54,7 @@ impl Recent {
 /// Where a number is first, and the steps that the search took.
 pub fn find(items: &[u32], number: u32) -> (Option<usize>, Steps)
     ensures hit { (i : ℕ) → result.0 ≡ Some i → item_at items.now i ≡ Some number }
-    ensures miss { (i : ℕ) → result.0 ≡ None → item_at items.now i ≡ Some number → ⊥ }
+    ensures miss { result.0 ≡ None → specs.Absent items.now number }
     ensures fast { result.1 ≤ length items.now }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {

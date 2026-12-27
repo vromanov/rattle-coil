@@ -1,0 +1,2 @@
+# What `coil extremes` runs. It has no proofs.
+rattle_binary(name = "longest_extremes", deps = ["//crates/lines", "//crates/probe", "@rattle//library/std"])

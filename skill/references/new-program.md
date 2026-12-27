@@ -21,7 +21,8 @@ Its library has no proof by hand. Every time below was measured on one desktop c
 | a library, `lines` | all that decides: counting, sorting, layout, what a click does | yes |
 | a program, `lines_exe` | `main`: reads, calls the library, prints. As thin as it can be | no, it is in `#![dialect(Rust)]`, and is tested |
 
-`coil new lines` makes a library that passes, with an example to replace, and `steps` beside it.
+`coil new lines` makes a library that passes, with an example to replace, and `steps` beside it. A whole program with
+a proved library, `examples/longest` in Coil's repository, shows a `struct` and an `enum` of the crate in `specs/`.
 One library has one task and at most about 1,000 lines: a build proves the whole of an edited library again.
 Look first whether the work is done already. `coil look WORD` searches Rattle's own library. More proved libraries are in
 [rattle-base](https://github.com/vromanov/rattle-base) (steps, words, buffer, tree, search, measure, patterns) and
@@ -40,6 +41,12 @@ abbrev pub line_ends : List ℕ → ℕ
 line_ends [] = 0
 line_ends (byte ∷ rest) = cond (eqb byte 10) 1 0 + line_ends rest
 ```
+
+A clause and `specs/` can use the crate's own types: see
+[your types in specs](practices.md#your-types-in-specs).
+
+The first line of the library is `#![targets("x86_64-linux")]`, also for a program for Windows. A proof is about the
+Linux build whatever that line says, so `x86_64-windows` there would only read as more than was proved.
 
 Then the function's head. Its clauses say: the whole answer, the most steps, and no memory. `#![total]` at the top adds that it ends and never panics.
 Ask: what could a lazy program return and still keep this?
@@ -103,7 +110,9 @@ Take the first that works. Each step is dearer than the one before.
 2. **A stronger invariant**, or a promise of the function that is called. This closes most goals.
 3. **`prove! { FACT };` in the body** for a fact that two goals need, see [proofs.md](proofs.md#the-steps). It is proved once, and Rattle uses it for all goals behind it.
 4. **`coil find lines`**: is there a lemma that closes the goal? It prints the line to write. About a function of your own `specs/` nobody has a lemma yet: go to 5.
-5. **A lemma of your own** about plain lists and numbers, by cases and a call of itself, in `proofs/Lib.antt` above the rule set. In the set, Rattle uses it from then on:
+5. **A lemma of your own** about plain lists and numbers, by cases and a call of itself, in `proofs/Lib.antt` above the rule set. Look first whether
+   the library has it: `find` sees only open goals, not the small facts that your lemma needs. `coil look take` lists
+   `take-take`, for example. In the set, Rattle uses your lemma from then on:
 
    ```antt
    pub grows : (current : ℕ) (text : List ℕ) → current ≤ largest (line_lengths current text)
@@ -132,7 +141,9 @@ A bug that passes is a gap in the promise, not in the proof.
 
 `coil build lines` (14 s, 0.7 s if nothing changed) gives the verdict. Only then say "proved". `coil all .` does build and bugs of every library.
 
-`main` in `lines_exe/src/main.rt`, with `lines_exe/WINDOWS.bazel` that names it and its libraries:
+`main` in `lines_exe/src/main.rt`, with `lines_exe/WINDOWS.bazel` that names it and its libraries. A program without
+proofs stands in `WINDOWS.bazel`, so that `coil all` doesn't take its folder for a crate to prove. It takes the lines
+of a `BUILD.bazel`, with or without `load(...)`:
 
 ```rattle
 #![dialect(Rust)]
@@ -167,7 +178,8 @@ rattle_binary(
 ```
 
 `coil exe lines_exe lines.exe` makes the Windows program in 1 s (188 KB). It counted a file of 100 MB in 62 ms, as many lines as `wc -l`.
-Test `main` as any program: a missing file, an empty one, a large one. No theorem covers it.
+Test `main` as any program: a missing file, an empty one, a large one. No theorem covers it. For the worst inputs,
+`coil new --extremes lines_extremes` makes a program to fill in, and `coil extremes lines_extremes` runs it.
 
 ## Rules that save the most time
 

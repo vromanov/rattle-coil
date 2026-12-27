@@ -1,0 +1,88 @@
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+//! Measures one piece of work for `coil extremes`: its time, the memory it takes, and the memory it keeps. For Windows:
+//! memory is what the process has committed. Nothing here has a proof.
+
+use std::time::Instant;
+
+const ROUNDS: usize = 5;
+
+/// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` as 18 numbers of 64 bits. The 17th is `PeakProcessMemoryUsed`.
+#[repr(C)]
+#[derive(Drop)]
+struct Job {
+    numbers: [u64; 18],
+}
+
+/// `PROCESS_MEMORY_COUNTERS_EX` as 10 numbers of 64 bits. The low half of the first is its size, and the last is
+/// `PrivateUsage`.
+#[repr(C)]
+#[derive(Drop)]
+struct Counters {
+    numbers: [u64; 10],
+}
+
+unsafe extern "C" {
+    safe fn GetCurrentProcess() -> usize;
+    safe fn CreateJobObjectW(attributes: usize, name: usize) -> usize;
+    safe fn AssignProcessToJobObject(job: usize, process: usize) -> u32;
+    safe fn QueryInformationJobObject(job: usize, class: u32, information: &mut Job, length: u32, returned: usize) -> u32;
+    safe fn K32GetProcessMemoryInfo(process: usize, counters: &mut Counters, size: u32) -> u32;
+}
+
+/// What the process has committed once the allocator has given back its reserve, in KB.
+#[unconfined]
+#[partial]
+fn held() -> u64 {
+    std::alloc::release_kept();
+    let mut counters = Counters { numbers: [0; 10] };
+    counters.numbers[0] = 80;
+    assert!(K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, 80) != 0);
+    counters.numbers[9] / 1024
+}
+
+/// Joins a new job, whose peak of this process's memory starts with what is committed now. So an earlier peak, such as
+/// that of building the input, doesn't hide what the work takes.
+#[unconfined]
+#[partial]
+fn new_peak() -> usize {
+    let job = CreateJobObjectW(0, 0);
+    assert!(job != 0);
+    assert!(AssignProcessToJobObject(job, GetCurrentProcess()) != 0);
+    job
+}
+
+/// The most that the process had committed since it joined the job, in KB.
+#[unconfined]
+#[partial]
+fn peak_of(job: usize) -> u64 {
+    let mut information = Job { numbers: [0; 18] };
+    // 9 is `JobObjectExtendedLimitInformation`.
+    assert!(QueryInformationJobObject(job, 9, &mut information, 144, 0) != 0);
+    information.numbers[16] / 1024
+}
+
+/// Does the work five times. Prints what `coil extremes` reads: the median time of one of its `parts` in ns, how far
+/// the committed memory rose during the work in KB, and how much more the process has after the last round than after
+/// the middle one. A leak grows with each round.
+#[unconfined]
+#[partial]
+pub fn measure<F: FnMut() + Drop>(parts: u128, mut work: F) {
+    let mut times: Vec<u128> = Vec::with_capacity(ROUNDS);
+    let before = held();
+    let job = new_peak();
+    let mut after_middle = 0;
+    for round in 0..ROUNDS {
+        let start = Instant::now();
+        work();
+        times.push(start.elapsed().as_nanos() / parts);
+        if round == ROUNDS / 2 {
+            after_middle = held();
+        }
+    }
+    let peak = peak_of(job);
+    let after_last = held();
+    times.sort();
+    println!("{} {} {}", times[ROUNDS / 2], peak.saturating_sub(before), after_last.saturating_sub(after_middle));
+}

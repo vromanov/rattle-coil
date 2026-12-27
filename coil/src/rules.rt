@@ -36,12 +36,20 @@ enum Token {
     Mark(char),
 }
 
-fn tokens(text: &str) -> Vec<Token> {
+/// The words of the file, and the line that each one begins in.
+fn tokens(text: &str) -> (Vec<Token>, Vec<usize>) {
     let letters: Vec<char> = text.chars().collect();
     let mut tokens = Vec::new();
+    let mut lines = Vec::new();
+    let (mut line, mut counted) = (1, 0);
     let mut i = 0;
     while i < letters.len() {
         let letter = letters[i];
+        while counted < i {
+            line += usize::from(letters[counted] == '\n');
+            counted += 1;
+        }
+        let known = tokens.len();
         if letter == '#' {
             while i < letters.len() && letters[i] != '\n' {
                 i += 1;
@@ -71,8 +79,11 @@ fn tokens(text: &str) -> Vec<Token> {
             }
             i += 1;
         }
+        if tokens.len() > known {
+            lines.push(line);
+        }
     }
-    tokens
+    (tokens, lines)
 }
 
 /// The value that begins at `tokens[at]`, and where it ends.
@@ -101,8 +112,8 @@ fn value(tokens: &[Token], at: usize) -> Option<(Value, usize)> {
     }
 }
 
-/// The attributes of the call whose `(` is before `tokens[at]`.
-fn attributes(tokens: &[Token], at: usize) -> Result<BTreeMap<String, Value>, String> {
+/// The attributes of the call whose `(` is before `tokens[at]`. A problem names the line that it stands in.
+fn attributes(tokens: &[Token], lines: &[usize], at: usize) -> Result<BTreeMap<String, Value>, String> {
     let mut found = BTreeMap::new();
     let mut i = at;
     loop {
@@ -111,12 +122,17 @@ fn attributes(tokens: &[Token], at: usize) -> Result<BTreeMap<String, Value>, St
             Some(Token::Mark(',')) => i += 1,
             Some(Token::Name(key)) if tokens.get(i + 1) == Some(&Token::Mark('=')) => {
                 let Some((parsed, next)) = value(tokens, i + 2) else {
-                    return Err(format!("the value of `{key}` is more than a text, a list of texts, True, False or a number"));
+                    return Err(format!(
+                        "line {}: the value of `{key}` is more than a text, a list of texts, True, False or a number", lines[i]
+                    ));
                 };
                 found.insert(key.clone(), parsed);
                 i = next;
             }
-            _ => return Err(String::from("the rule has something that isn't `name = value`")),
+            _ => {
+                let line = lines.get(i).or(lines.last()).copied().unwrap_or(1);
+                return Err(format!("line {line}: the rule has something that isn't `name = value`"));
+            }
         }
     }
 }
@@ -125,11 +141,11 @@ fn attributes(tokens: &[Token], at: usize) -> Result<BTreeMap<String, Value>, St
 /// calls of the file, such as `load`, aren't read.
 pub fn c_sources(build: &str, wanted: &[String]) -> Result<Vec<String>, String> {
     let text = fs::read_to_string(build).map_err(|error| format!("{build} can't be read: {error}"))?;
-    let tokens = tokens(&text);
+    let (tokens, lines) = tokens(&text);
     let mut libraries = Vec::new();
     for (at, token) in tokens.iter().enumerate() {
         if matches!(token, Token::Name(name) if name == "cc_library") && tokens.get(at + 1) == Some(&Token::Mark('(')) {
-            let mut found = attributes(&tokens, at + 2).map_err(|problem| format!("{build}: {problem}"))?;
+            let mut found = attributes(&tokens, &lines, at + 2).map_err(|problem| format!("{build}: {problem}"))?;
             if let (Some(Value::Text(name)), Some(Value::List(sources))) = (found.remove("name"), found.remove("srcs")) {
                 libraries.push((format!(":{name}"), sources));
             }
@@ -145,17 +161,22 @@ pub fn c_sources(build: &str, wanted: &[String]) -> Result<Vec<String>, String> 
     Ok(sources)
 }
 
-/// Each call of the file, such as `windows_dlls(names = [...])`, with its attributes, in the order of the file.
+/// Each call of the file, such as `windows_dlls(names = [...])`, with its attributes, in the order of the file. A
+/// `load(...)`, which Bazel asks for, says nothing to `coil` and is passed over.
 pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{file} can't be read: {error}"))?;
-    let tokens = tokens(&text);
+    let (tokens, lines) = tokens(&text);
     let mut found = Vec::new();
     let mut at = 0;
     while at < tokens.len() {
         let (Some(Token::Name(function)), Some(Token::Mark('('))) = (tokens.get(at), tokens.get(at + 1)) else {
-            return Err(format!("{file}: only calls such as `rattle_binary(...)` can stand in it"));
+            return Err(format!("{file}: line {}: only calls such as `rattle_binary(...)` can stand in it", lines[at]));
         };
-        let attributes = attributes(&tokens, at + 2).map_err(|problem| format!("{file}: {problem}"))?;
+        let attributes = if function == "load" {
+            BTreeMap::new()
+        } else {
+            attributes(&tokens, &lines, at + 2).map_err(|problem| format!("{file}: {problem}"))?
+        };
         // The call ends at the `)` after its attributes.
         let mut depth = 1;
         at += 2;
@@ -167,7 +188,9 @@ pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, Strin
             }
             at += 1;
         }
-        found.push((function.clone(), attributes));
+        if function != "load" {
+            found.push((function.clone(), attributes));
+        }
     }
     Ok(found)
 }
@@ -175,7 +198,7 @@ pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, Strin
 /// The rule of the file: its first `rattle_library` or `rattle_binary`.
 pub fn rule(build: &str) -> Result<Rule, String> {
     let text = fs::read_to_string(build).map_err(|error| format!("{build} can't be read: {error}"))?;
-    let tokens = tokens(&text);
+    let (tokens, lines) = tokens(&text);
     let start = tokens.iter().enumerate().find_map(|(i, token)| match token {
         Token::Name(name) if (name == "rattle_library" || name == "rattle_binary") && tokens.get(i + 1) == Some(&Token::Mark('(')) => {
             Some((i + 2, name == "rattle_binary"))
@@ -189,7 +212,7 @@ pub fn rule(build: &str) -> Result<Rule, String> {
         program, name: String::new(), deps: Vec::new(), depth: String::new(), unproved: Vec::new(),
         const_eval: false, sliced: false, uses_core: true, proved: true, foreign: Vec::new(),
     };
-    let found = attributes(&tokens, at).map_err(|problem| format!("{build}: {problem}"))?;
+    let found = attributes(&tokens, &lines, at).map_err(|problem| format!("{build}: {problem}"))?;
     // How to compile a program that isn't proved. A proved one gets its code from its verdict, which these would change.
     let is_unproved = program && matches!(found.get("proved"), Some(Value::Flag(false)));
     // A program with foreign code has no verdict here, so what its verdict may take as given isn't read.

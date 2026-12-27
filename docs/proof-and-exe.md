@@ -3,7 +3,7 @@
 Two commands read the same sources:
 
 ```
-coil build CRATE          # proves. Its verdict is about the Linux build of the code
+coil build CRATE          # proves. Its verdict is about the Linux build of the code, whatever `targets` says
 coil exe CRATE FILE.exe   # compiles a Windows program. It proves nothing
 ```
 
@@ -14,6 +14,37 @@ So `coil build` comes first, and `coil exe` says each time: `this build checks n
 The compiler turns the source into a middle form, MIR, and the promises are proved about that form. A verdict is
 about `x86_64-linux`. A crate says that with `#![targets("x86_64-linux")]`, and the same source compiles for
 Windows.
+
+## The `targets` line doesn't choose what is proved
+
+| A crate says | `coil build` |
+|---|---|
+| `#![targets("x86_64-linux")]` | proves the Linux MIR |
+| `#![targets("x86_64-windows")]`, a library | takes it, and proves the **Linux** MIR |
+| `#![targets("x86_64-linux", "x86_64-windows")]` | takes it, and proves the Linux MIR only |
+| nothing | proves the Linux MIR |
+| `#![targets("x86_64-windows")]`, a program | refuses: `this crate doesn't support x86_64-linux` |
+
+This was tried with each of these lines. A `.rs` module of the crate holds a constant that the two builds see
+differently:
+
+```rust
+#[cfg(target_os = "windows")]
+pub const FOUND: u8 = 1;
+#[cfg(not(target_os = "windows"))]
+pub const FOUND: u8 = 2;
+```
+
+A function returns it. For each library above, `ensures { result ≡ 1 }` was refused with `where result = 2`, and
+`ensures { result ≡ 2 }` gave `verdict: the whole crate is proved`. A Windows program of the crate that says
+`x86_64-windows` then printed 1: the `.exe` broke a proved promise.
+
+So:
+
+- A crate that you prove says `x86_64-linux`, also in a program for Windows. `x86_64-windows` alone proves nothing
+  about Windows, and reads as if it did.
+- What `#[cfg(target_os = "windows")]` selects isn't proved. Keep it out of what a promise speaks of. A `.rt` file
+  refuses such a `cfg`: only a `.rs` file can have one.
 
 ## What it doesn't cover
 

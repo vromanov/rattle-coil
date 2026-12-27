@@ -226,7 +226,11 @@ pub fn tidy(
         let path = format!("{}/earlier", used.state);
         if stat(api, &path).is_some() {
             store::remove(api, &path)?;
-            said.push(format!("coil: deleted {path}: the states took more than {}", gigabytes(limits.bytes)));
+            said.push(format!(
+                "coil: deleted {path}: the states took more than {}. It held only what was made from earlier texts: your \
+                sources and the kept answers stay, and a later run makes it again if it needs it. COIL_LIMIT_GB sets the limit",
+                gigabytes(limits.bytes)
+            ));
         }
         if shared + own > limits.bytes {
             said.push(format!(

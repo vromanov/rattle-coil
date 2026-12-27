@@ -1,0 +1,96 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Which three lines of a text are the longest.
+
+ghost { from native.List use length, take };
+
+use steps::Steps;
+
+const LF: u8 = b'\n';
+const CR: u8 = b'\r';
+
+/// A line of a text: its number from 1, the place of its first byte, and its length in bytes without the line end.
+#[derive(Clone, Copy, Drop)]
+pub struct Line {
+    pub number: usize,
+    pub start: usize,
+    pub len: usize,
+}
+
+/// At most three lines, the longest first.
+#[derive(Clone, Copy, Drop)]
+pub enum Top {
+    NoLine,
+    OneLine(Line),
+    TwoLines(Line, Line),
+    ThreeLines(Line, Line, Line),
+}
+
+/// Puts a later line into the three. It goes behind each line that is as long or longer, and the fourth falls out.
+pub fn keep(top: Top, line: Line) -> Top
+    ensures right { specs.listed result ≡ take 3 (specs.insert line (specs.listed top)) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match top {
+        Top::NoLine => Top::OneLine(line),
+        Top::OneLine(a) => {
+            if a.len < line.len {
+                Top::TwoLines(line, a)
+            } else {
+                Top::TwoLines(a, line)
+            }
+        }
+        Top::TwoLines(a, b) => {
+            if a.len < line.len {
+                Top::ThreeLines(line, a, b)
+            } else if b.len < line.len {
+                Top::ThreeLines(a, line, b)
+            } else {
+                Top::ThreeLines(a, b, line)
+            }
+        }
+        Top::ThreeLines(a, b, c) => {
+            if a.len < line.len {
+                Top::ThreeLines(line, a, b)
+            } else if b.len < line.len {
+                Top::ThreeLines(a, line, b)
+            } else if c.len < line.len {
+                Top::ThreeLines(a, b, line)
+            } else {
+                Top::ThreeLines(a, b, c)
+            }
+        }
+    }
+}
+
+/// The three longest lines of a text, longest first, the earlier of two equal ones first. It reads each byte once.
+pub fn longest(text: &[u8]) -> (Top, Steps)
+    ensures right { specs.listed result.0 ≡ take 3 (specs.ranked [] (specs.all_lines text.now)) }
+    ensures fast { result.1 ≡ length text.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut top = Top::NoLine;
+    let mut number = 1;
+    let mut start = 0;
+    let mut at = 0;
+    let mut cr = false;
+    for &byte in text {
+        steps.one();
+        if byte == LF {
+            let end = if cr { at - 1 } else { at };
+            top = keep(top, Line { number, start, len: end - start });
+            number += 1;
+            start = at + 1;
+            cr = false;
+        } else {
+            cr = byte == CR;
+        }
+        at += 1;
+    }
+    if start < at {
+        top = keep(top, Line { number, start, len: at - start });
+    }
+    (top, steps)
+}

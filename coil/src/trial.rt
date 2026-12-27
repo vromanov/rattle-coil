@@ -10,6 +10,7 @@ use crate::project::{self, Places};
 use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
+use crate::tool::files::shown_line;
 use crate::win::{Api, close, full_path, list, program_path, stat, wait_lock};
 use keep::Read;
 use plan::{Kind, Step, Tools};
@@ -50,8 +51,15 @@ pub fn show(output: &str, full: bool) {
 pub fn chosen_lines(output: &str, full: bool) -> String {
     let lines: Vec<Vec<u8>> = output.lines().map(|line| line.as_bytes().to_vec()).collect();
     let chosen = judge::report::choose(&lines, full);
-    let shown: Vec<&str> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
-        .map(|(line, _)| if full { line } else { cut(line, 400) }).collect();
+    let mut shown: Vec<String> = output.lines().zip(&chosen).filter(|(_, is_shown)| **is_shown)
+        .map(|(line, _)| shown_line(line, full)).collect();
+    // A program that names Windows alone gets only the compiler's four words, which don't say what to write.
+    if shown.iter().any(|line| line.contains("this crate doesn't support `x86_64-linux`")) {
+        shown.push(String::from(
+            "coil: a verdict is about the Linux build, so a crate that is proved names \"x86_64-linux\" in \
+            `#![targets(...)]`. `coil exe` makes the Windows program from the same sources.",
+        ));
+    }
     shown.join("\n")
 }
 

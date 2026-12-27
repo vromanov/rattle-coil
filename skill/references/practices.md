@@ -60,6 +60,36 @@ so put `#![total]` at the top of the crate. `no_effects` bans panics, system cal
 - **Promise what each event does, not only what stays valid.** "Only an active element is pressed" let Enter do nothing at all.
   One notion in `specs/` with a line for each event closed it: `Does Press old new pressed = (pressed ≡ old.focus) × (new ≡ old)`.
 
+## Your types in specs
+
+A `struct` or an `enum` of the crate is in `specs/` under its name, from `Rattle.CRATE.types`. Each variant is a
+name of its own, so name the variants apart from the prelude's `None` and `Some`.
+
+```rattle
+#[derive(Clone, Copy, Drop)]
+pub struct Line { pub number: usize, pub len: usize }
+
+#[derive(Clone, Copy, Drop)]
+pub enum Top { NoLine, OneLine(Line) }
+```
+
+```antt
+from Rattle.lines.types use Line, Top, NoLine, OneLine
+
+-- A record is built field by field, and a field is read with the type's name.
+abbrev pub line : ℕ → ℕ → Line
+line number len = record { number = number; len = len; }
+
+abbrev pub longer : Line → Line → Bool
+longer one other = ltb (Line.len other) (Line.len one)
+
+abbrev pub listed : Top → List ℕ
+listed NoLine = []
+listed (OneLine first) = [ Line.number first ]
+```
+
+A clause then reads `specs.listed result ≡ ...`.
+
 ## How to shape the code
 
 - **Give the body of a hard loop its own small function with a contract.** The default tactic then proved the step and most of the loop.
@@ -148,9 +178,9 @@ Measured against the same program in Rust with `-O3` and AVX2 on one desktop com
 | memory of the disk map | 34 MB | 68 MB |
 
 - **Run the worst inputs for real, with `coil extremes CRATE`.** Proofs say nothing about the stack or the seconds.
-  The crate is a `rattle_binary`. Without arguments it prints one line for each case, with how its time and its
-  memory may grow: `tile:zeros nlog 0`. Time is `1`, `log`, `n` or `nlog`, memory is `0`, `1` or `n`. With `CASE N` it builds that
-  input and calls `probe::measure` of `measure` in rattle-base. An example is `crates/extremes` of the disk map.
+  `coil new --extremes FOLDER` makes such a program, and the library `probe` beside it. Without arguments the program
+  prints one line for each case, with how its time and its memory may grow: `tile:zeros nlog 0`. Time is `1`, `log`,
+  `n` or `nlog`, memory is `0`, `1` or `n`. With `CASE N` it builds that input and gives the work to `probe::measure`.
   - A Windows program built by `coil` has about 63 MiB of stack: its start takes 64 MiB, and the 1 MB in the `.exe` header isn't used.
     `extremes` tries each case with 1 MB, in a copy of the program that it patches, and says so. With 63 MiB a recursion of 100,000
     levels with 256-byte frames passes, and it fails only later, on larger data or on a thread, which has 2 MiB. Each case is a

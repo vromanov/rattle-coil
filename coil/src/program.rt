@@ -122,12 +122,39 @@ fn limit_stack(path: &str) -> Result<(), String> {
     store::write(path, &program)
 }
 
+/// How the time or the memory of a case may grow.
+const GROWTHS: [&str; 5] = ["0", "1", "log", "n", "nlog"];
+
+/// Why these lines, which a program printed without arguments, don't list its cases, or nothing if they do.
+fn not_cases(listed: &[&str]) -> Option<String> {
+    let is_case = |line: &&str| {
+        matches!(line.split_whitespace().collect::<Vec<_>>().as_slice(),
+            [_, time, memory] if GROWTHS.contains(time) && GROWTHS.contains(memory))
+    };
+    let printed = match listed.iter().find(|line| !is_case(line)) {
+        Some(line) => format!("it printed `{line}`"),
+        None if listed.is_empty() => String::from("it printed nothing"),
+        None => return None,
+    };
+    Some(format!(
+        "this program lists no cases for `extremes`: {printed}. Without arguments it has to print one line for each case, \
+        `NAME TIME MEMORY`, such as `read:zeros n 0`. TIME is how the time may grow with the items: 1, log, n or nlog. \
+        MEMORY is how the memory may grow: 0, 1 or n. With `NAME ITEMS` it builds that input and gives the work to \
+        `probe::measure`. `coil new --extremes FOLDER` makes such a program"
+    ))
+}
+
 /// The text that `judge_extremes` reads: each case of the program with how each of its sizes ended.
 fn cases(api: &Api, folder: &str, program: &str) -> Result<String, String> {
     let (code, listed) = ran(api, folder, program, &[], CASE_MILLIS)?;
+    let listed = String::from_utf8_lossy(&listed);
+    let listed: Vec<&str> = listed.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if let Some(problem) = not_cases(&listed) {
+        return Err(problem);
+    }
     let mut text = String::new();
-    for case in String::from_utf8_lossy(&listed).lines().filter(|line| !line.trim().is_empty()) {
-        text.push_str(&format!("{PART}case {}\n", case.trim()));
+    for case in listed {
+        text.push_str(&format!("{PART}case {case}\n"));
         let name = String::from(case.split_whitespace().next().unwrap_or(""));
         for size in SIZES {
             let words = [name.clone(), String::from(size)];

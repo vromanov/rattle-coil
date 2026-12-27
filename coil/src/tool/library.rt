@@ -66,6 +66,93 @@ fn authors() -> Vec<(String, String)> {
 
 const PROMISES: [&str; 5] = ["ensures", "requires", "spec", "total_if", "panics_only_if"];
 
+/// The authors' sentences that name Bazel's commands, each with what `coil` has for it. `tests/first_user.py` finds one
+/// that a new toolchain words another way.
+const IN_COIL: [(&str, &str); 10] = [
+    ("In this module, `bazel build @antt_src//:antt` builds the `antt` command. ", ""),
+    ("From another Bazel module, the `local_path_override` in `MODULE.bazel` names the `rattle/` folder.",
+     "`coil show PATH:FROM-TO` prints their lines."),
+    ("Read `rattle/docs/GUIDE.md` once", "Read `coil docs guide` once"),
+    ("use the `antt` skill", "read `coil docs antt`"),
+    ("2. From your Bazel module's root, run `bazel run //PACKAGE:NAME.dev`, adding `-- --only PREFIX` for some functions.",
+     "2. Run `coil trial CRATE`."),
+    ("when `bazel build` exits with 0. `.dev` gives no verdict, and leaves tests to `NAME.tests.dev`.",
+     "when `coil build CRATE` gives its verdict. `coil trial` gives none."),
+    ("`bazel run //PACKAGE:NAME.dev` stands for `antt check --allow-holes`",
+     "`coil trial CRATE` stands for `antt check --allow-holes`"),
+    ("`bazel run //PACKAGE:NAME.dev` only rechecks what changed, and adding `-- --only PREFIX` narrows it to specific \
+      functions. You still need a normal build",
+     "`coil trial CRATE` only rechecks what changed. You still need `coil build CRATE`"),
+    (" `rattle build --unproved` also skips proofs, works without Bazel, and supports `--incremental` and `--watch`. \
+      Rattle makes no guarantees for these builds, even for safe code.",
+     " `coil exe CRATE FILE.exe` makes a program and checks no proof."),
+    ("`bazel run //PACKAGE:NAME.dev` stands for the primer's", "`coil trial CRATE` stands for the primer's"),
+];
+
+/// What the reference says of Bazel's two ways to check a large crate, from its first words to the next paragraph.
+const IN_COIL_WHOLE: [(&str, &str); 2] = [
+    ("A build proves a crate afresh after any edit.",
+     "`coil build CRATE` proves a crate afresh after any edit. While you work on a large one, `coil trial CRATE` rechecks \
+      only what changed. It gives no verdict."),
+    ("`rattle build --unproved` skips them too",
+     "`coil exe CRATE FILE.exe` makes a program and checks no proof."),
+];
+
+/// The authors' text with the commands that work here.
+fn in_coil(text: &str) -> String {
+    let mut out = IN_COIL.iter().fold(String::from(text), |out, (theirs, ours)| out.replace(theirs, ours));
+    for (first, ours) in IN_COIL_WHOLE {
+        if let Some(at) = out.find(first) {
+            let end = out[at..].find("\n\n").map_or(out.len(), |length| at + length);
+            out.replace_range(at..end, ours);
+        }
+    }
+    out
+}
+
+/// A document longer than this many tokens says first how to read it by part.
+const LONG: usize = 3000;
+
+/// A heading and what stands below it, up to the next heading that is as high.
+struct Section {
+    level: usize,
+    title: String,
+    text: String,
+}
+
+/// The parts of a document. A `#` in a block of code is no heading.
+fn sections(text: &str) -> Vec<Section> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut heads = Vec::new();
+    let mut is_code = false;
+    for (at, line) in lines.iter().enumerate() {
+        if line.trim_start().starts_with("```") {
+            is_code = !is_code;
+            continue;
+        }
+        let level = line.len() - line.trim_start_matches('#').len();
+        if !is_code && level > 0 && line[level..].starts_with(' ') {
+            heads.push((at, level, String::from(line[level..].trim())));
+        }
+    }
+    (0..heads.len())
+        .map(|i| {
+            let (start, level, title) = heads[i].clone();
+            let end = heads[i + 1..].iter().find(|(_, other, _)| *other <= level).map_or(lines.len(), |next| next.0);
+            Section { level, title, text: lines[start..end].join("\n") }
+        })
+        .collect()
+}
+
+fn headings(name: &str, parts: &[Section]) -> String {
+    let mut out = format!("The parts of {name}: `coil docs {name} NUMBER`, or some words of the heading.\n");
+    for (at, part) in parts.iter().enumerate() {
+        let indent = "  ".repeat(part.level.saturating_sub(1));
+        out.push_str(&format!("{}  {indent}{}  ({} tokens)\n", pad_left(&format!("{}", at + 1), 3), part.title, part.text.len() / 4));
+    }
+    out
+}
+
 pub fn docs(names: &[&str]) {
     let all = authors();
     let text_of = |path: &str| all.iter().find(|(name, _)| name == path).map(|(_, text)| text.as_str());
@@ -74,21 +161,47 @@ pub fn docs(names: &[&str]) {
             let size = text_of(path).map_or(0, |text| text.len());
             println!("{}{} tokens  {path}", pad(name, 11), pad_left(&format!("{}", size / 4), 6));
         }
+        println!("A long one by part: `coil docs NAME parts` lists its headings.");
+        return;
     }
-    for name in names {
-        let Some((known, path)) = DOCS.iter().find(|(known, _)| known == name) else {
+    let document = |name: &str| {
+        let Some((known, path)) = DOCS.iter().find(|(known, _)| *known == name) else {
             let known: Vec<&str> = DOCS.iter().map(|(known, _)| *known).collect();
             fail(&format!("no document {name}, there are: {}", known.join(", ")))
         };
         let Some(text) = text_of(path) else {
             fail(&format!("authors.pack has no {path}"))
         };
-        // Their guide says how they check, with tools that aren't here.
-        if *known == "rattle" {
-            say("Here: `coil trial` and `coil build` check, where this text says `bazel run`, and `coil docs antt` shows \
-                its skill `antt`.\n\n");
+        (*known, in_coil(text))
+    };
+    // Words behind a document's name that aren't all names of documents ask for a part of it.
+    let is_part = names.len() > 1 && !names[1..].iter().all(|word| DOCS.iter().any(|(known, _)| known == word));
+    if !is_part {
+        for name in names {
+            let (known, text) = document(name);
+            if text.len() / 4 > LONG {
+                say(&format!("({} tokens. By part: `coil docs {known} parts`, then `coil docs {known} NUMBER`.)\n\n", text.len() / 4));
+            }
+            say(&format!("{text}\n"));
         }
-        say(&format!("{text}\n"));
+        return;
+    }
+    let (known, text) = document(names[0]);
+    let parts = sections(&text);
+    let asked = names[1..].join(" ").to_lowercase();
+    if asked == "parts" {
+        say(&headings(known, &parts));
+        return;
+    }
+    let found: Vec<&Section> = match asked.parse::<usize>() {
+        Ok(number) => parts.iter().skip(number.wrapping_sub(1)).take(1).collect(),
+        Err(_) => parts.iter().filter(|part| part.title.to_lowercase().contains(&asked)).collect(),
+    };
+    if found.is_empty() {
+        fail(&format!("{known} has no part `{asked}`.\n{}", headings(known, &parts)))
+    }
+    for part in found {
+        say(&format!("{}\n", part.text));
     }
 }
 

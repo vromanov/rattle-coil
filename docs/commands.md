@@ -9,6 +9,7 @@ below the current one, such as `lines`. The crates that they depend on are found
 | Command | What it does |
 |---|---|
 | `coil new FOLDER` | makes a crate that passes, to replace, with the crate `steps` beside it |
+| `coil new --extremes FOLDER` | makes a program for `extremes`, to fill in, with the library `probe` beside it |
 | `coil trial FOLDER [--full]` | shows the open goals of one crate. `--full` shows what is known at each |
 | `coil build FOLDER [--full] [--again]` | gives the verdict: proves the crate and all below it |
 | `coil bugs FOLDER [NAME...] [--full] [--again] [--alone]` | says which planted bugs of `bugs.toml` are refused |
@@ -71,7 +72,9 @@ holes: 0. Of 1 lazy answers 1 are refused and 0 not tried. Functions without one
 |---|---|
 | `coil look WORD...` | what a library function promises, and lemmas with the word |
 | `coil examples PATTERN...` | lines that a regular expression finds in how the authors of Rattle write |
-| `coil docs [NAME...]` | the documents about the language |
+| `coil docs [NAME...]` | the documents about the language, with `coil`'s commands in them |
+| `coil docs NAME parts` | the headings of a document |
+| `coil docs NAME PART` | one part: its number, or words of its heading |
 | `coil show FILE:FROM-TO...` | lines of a file that `look` or a document named |
 
 ```
@@ -117,7 +120,12 @@ rattle_library(name = "driver", deps = [...])                       # a library 
 windows_dlls(names = ["kernel32.dll"])                              # the DLLs that its `extern` blocks name
 ```
 
-A dependency is `//crates/NAME`, `@rattle//library/NAME` of the standard library, or `@kit//windows`.
+A dependency is `//crates/NAME`, `@rattle//library/NAME` of the standard library, or `@kit//windows`. A
+`load(...)` line may stand in the file: `coil` passes over it.
+
+`trial`, `build`, `find`, `lazy`, `needless`, `bugs` and `all` refuse a proof file with CR LF line ends before they
+prove anything, and `bugs` and `all` also a source or a `bugs.toml`. Git on Windows often writes them. The line
+`* text=auto eol=lf` in `.gitattributes`, which `new` writes, keeps them away.
 
 - A program is made for Windows unless `--target x86_64-linux` is given. A crate that needs Windows is refused for
   Linux.
