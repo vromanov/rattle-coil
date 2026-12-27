@@ -51,12 +51,34 @@ py -I tests/sweep.py out/coil.exe EMPTY TOOLCHAIN                # no run waits 
 py -I tests/blocked.py out/coil.exe EMPTY TOOLCHAIN SHARED       # a run that nobody reads holds up no other
 py -I tests/drive.py out/coil.exe EMPTY [EMPTY_ON_LARGE_CLUSTERS] # the note of a drive with large clusters
 py -I tests/beside.py out/coil.exe SCRATCH NEW TOOLCHAIN         # side by side, within the computer's limit
-py -I tests/pool.py out/coil.exe PROJECT NEW TOOLCHAIN           # no false verdict from the pool of `all`
+py -I tests/pool.py out/coil.exe NEW TOOLCHAIN                   # no false verdict from the pool of `all`
 ```
 
 The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of
 [rattle-base](https://github.com/vromanov/rattle-base). `PORT` and `PROGRAMS` are what
 [`coil lay`](docs/toolchain.md) takes.
+
+### Without the real prover
+
+For `pool.py` and `few_files.py` a stand-in can take the place of `rattle.exe`. It gives back what the real one
+answered, from `tests/replay/records`, and proves nothing. One test takes three commands:
+
+```
+coil exe tests/replay out/replay.exe                              # the stand-in
+py -I tests/replay.py make out/replay.exe TOOLCHAIN NEW           # a test toolchain around it, in a new folder
+py -I tests/pool.py out/coil.exe SCRATCH NEW                     # the test, on that toolchain
+```
+
+`py -I tests/run.py out/coil.exe out/replay.exe TOOLCHAIN SCRATCH` runs all such tests side by side.
+
+"No record of this call" means that the call differs from every recorded one: its words, or a file of a library.
+After such a change that you meant, record the test again through the real prover, and commit the records:
+
+```
+py -I tests/replay.py make out/replay.exe TOOLCHAIN NEW --record  # the real prover, watched
+py -I tests/pool.py out/coil.exe SCRATCH NEW
+py -I tests/replay.py keep NEW                                    # its records go into tests/replay/records
+```
 
 ## Rules
 

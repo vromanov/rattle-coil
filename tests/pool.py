@@ -1,9 +1,9 @@
 """`all` judges builds in its pool, so what could make `build` say no must make `all` say no.
 
-    py -I tests/pool.py COIL PROJECT SCRATCH TOOLCHAIN [--without-shared]
+    py -I tests/pool.py COIL SCRATCH TOOLCHAIN [--without-shared]
 
-PROJECT has `steps`, `buffer` and `words`. SCRATCH doesn't exist yet. TOOLCHAIN is a proved one that the test may
-damage: it changes a shared proof of the standard library and puts it back. That proof runs once more, which takes
+The project is a copy of `tests/libs`, whose libraries the test damages by name. SCRATCH doesn't exist yet.
+TOOLCHAIN is a proved one that the test may damage: it changes a shared proof of the standard library and puts it back. That proof runs once more, which takes
 minutes, and `--without-shared` leaves that case out. Each expected verdict is that of `build` alone, in a home of its own.
 """
 
@@ -14,8 +14,9 @@ import subprocess
 import sys
 import time
 
-coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:5])
-without_shared = sys.argv[5:] == ["--without-shared"]
+coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:4])
+without_shared = sys.argv[4:] == ["--without-shared"]
+project = pathlib.Path(__file__).resolve().parent / "libs"
 base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
 crates = scratch / "project"
 failed = []
