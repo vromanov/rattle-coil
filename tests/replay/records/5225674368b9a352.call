@@ -1,0 +1,7 @@
+code 0
+out crates/words/words.contracts 71f285698479721f
+out crates/words/words.contracts.below 8654e7ea797fa098
+out crates/words/words.contracts.layouts f7581ec768250b69
+out crates/words/words.contracts.records c35a889ca9f595e2
+cache crates/words/words.contracts.cache
+log

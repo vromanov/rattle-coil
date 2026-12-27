@@ -1,0 +1,57 @@
+code 1
+cache crates/words/words.trial.cache
+log
+error: as printed, the two types differ only where one has `49` (expected), right after `length (set known.loop-rest.digits known.at.result (`, and the other has `48` (found)
+  --> crates/words/proofs/Lib.antt:63:5
+   |
+63 |   , length-set known.loop-rest.digits known.at.result (48 + rest % 10) ∙ long
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      expected type `length (set known.loop-rest.digits known.at.result (49 + known.loop-rest.rest % 10)) ≡ 20`
+      but this has type `length (set known.loop-rest.digits known.at.result (48 + known.loop-rest.rest % 10)) ≡ 20`
+      `set known.loop-rest.digits known.at.result (49 + known.loop-rest.rest % 10)` computes no further: `set` matches on `known.loop-rest.digits`
+
+error: as printed, the two types differ only where one has `49` (expected), right after `… (drop known.at.result (set known.loop-rest.digits known.at.result (`, and the other has `48` (found)
+  --> crates/words/proofs/Lib.antt:64:5
+   |
+64 |   , ap (reads_from known.rest.result) front ∙ ap (λ n. reads_from n ((48 + rest % 10) ∷ drop at known.loop-rest.digits)) known.rest.is
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      `◌%◌`, `◌+◌` (of `Prim.Native.Nat`) do not unfold here: write `simp unary_clauses at h` to rewrite the type of a term `h`, or `simp unary_clauses t` to rewrite the goal for `t` to prove, with `from native.Numerals use unary_clauses`. A native operation computes only at literals. That set serves `a + suc n`. For `0 + n` and `suc a + n` put `zero-add` and `suc-add` of `native.Nat` beside
+        it, `simp (unary_clauses, zero-add, suc-add) t`, or rewrite by an equation that `omega` proves
+      expected type `reads_from known.rest.result (drop known.at.result (set known.loop-rest.digits known.at.result (49 + known.loop-rest.rest % 10))) ≡ known.args.number`
+      but this has type `reads_from known.rest.result (drop known.at.result (set known.loop-rest.digits known.at.result (48 + known.loop-rest.rest % 10))) ≡ known.args.number`
+
+error: as printed, the two types differ only where one has `49` (expected), right after `AreDigits (drop known.at.result (set known.loop-rest.digits known.at.result (`, and the other has `48` (found)
+  --> crates/words/proofs/Lib.antt:66:5
+   |
+66 |   , subst AreDigits (sym front) (digits.one_digit_more (48 + rest % 10) (drop at known.loop-rest.digits) omega omega are)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      `◌%◌`, `◌+◌` (of `Prim.Native.Nat`) do not unfold here: write `simp unary_clauses at h` to rewrite the type of a term `h`, or `simp unary_clauses t` to rewrite the goal for `t` to prove, with `from native.Numerals use unary_clauses`. A native operation computes only at literals. That set serves `a + suc n`. For `0 + n` and `suc a + n` put `zero-add` and `suc-add` of `native.Nat` beside
+        it, `simp (unary_clauses, zero-add, suc-add) t`, or rewrite by an equation that `omega` proves
+      expected type `AreDigits (drop known.at.result (set known.loop-rest.digits known.at.result (49 + known.loop-rest.rest % 10)))`
+      but this has type `AreDigits (drop known.at.result (set known.loop-rest.digits known.at.result (48 + known.loop-rest.rest % 10)))`
+
+error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
+  --> crates/words/proofs/Lib.antt:88:5
+   |
+88 |   , grind (default_tactic, known.extend_from_slice-copied.ensures.value, known.index.ensures.value, front)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      It did not look into `known.args.out.old.items ++ (48 + known.loop-rest.rest % 10) ∷ drop known.loop-rest.at known.loop-rest.digits`, `drop known.loop-rest.at known.loop-rest.digits`
+      whether `known.args.out.new.items` is `known.args.out.old.items ++ digit ∷ tail`, nor every instance of a hypothesis that holds for all values of a variable, so these may not break the goal: the goal fails, where it asks for `known.args.out.new.items ≡ known.args.out.old.items ++ digit ∷ tail`
+      at `known.loop-rest.at` = `20`, `known.loop-rest.rest` = `0`, `known.loop-rest.rest % 10` = `0`, `known.at.result` = `19`, `known.args.out.old.capacity` = `20`, `length known.loop-rest.digits` = `20`, `10 ^ known.loop-rest.at` = `1`, `known.borrow-add.new` = `2`, `known.borrow-one.new` = `1`, `known.extend_from_slice-copied.result` = `1`, `length_in {𝓁} ℕ known.index.result.now` = `1`,
+        `known.target.pointer_size` = `bits64`, and 16 more terms
+      the first search took no instance of `known.index.range-items`, `known.loop-rest.invariant.5` (if the goal needs one, list it with its arguments)
+      these don't unfold here, and an `unfolding` line may name them: `RattleSpecs.ThisTarget.usize_bits`, `native.List.replicate`, `std.List.zip_with`
+      (to paste this, add: from RattleLanguage.Target use bits64; from RattleTyping.Ranges use length_in)
+
+error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
+   --> crates/words/proofs/Lib.antt:111:5
+    |
+111 |     grind (default_tactic, known.extend_from_slice-copied.ensures.value, known.index.ensures.value, front, same_items) in
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      It did not look into `known.args.out.old.items ++ (48 + known.loop-rest.rest % 10) ∷ drop known.loop-rest.at known.loop-rest.digits`, `drop known.loop-rest.at known.loop-rest.digits`
+      whether `known.args.out.new.items` is `known.args.out.old.items ++ digit ∷ tail`, nor every instance of a hypothesis that holds for all values of a variable, so these may not break the goal: the goal fails, where it asks for `known.args.out.new.items ≡ known.args.out.old.items ++ digit ∷ tail`
+      at `known.loop-rest.at` = `20`, `known.loop-rest.rest` = `0`, `known.loop-rest.rest % 10` = `0`, `k` = `1`, `known.at.result` = `19`, `known.args.out.old.capacity` = `20`, `length known.loop-rest.digits` = `20`, `10 ^ known.loop-rest.at` = `1`, `10 ^ k` = `1`, `known.borrow-add.new` = `2`, `known.borrow-one.new` = `1`, `known.extend_from_slice-copied.result` = `1`, and 18 more terms
+      the first search took no instance of `known.index.range-items`, `known.loop-rest.invariant.5` (if the goal needs one, list it with its arguments)
+      these don't unfold here, and an `unfolding` line may name them: `RattleSpecs.ThisTarget.usize_bits`, `native.List.replicate`, `std.List.zip_with`
+
+found 5 errors

@@ -1,0 +1,93 @@
+code 1
+cache crates/steps/steps.trial.cache
+log
+error: `update-ghosts` is not a field of record `impl-Steps-add-given` — it has no fields
+ --> crates/steps/proofs/Invariants.antt:9:27
+  |
+9 | impl-Steps-add = record { update-ghosts = λ now. record { change = λ count. count + now.more }; }
+  |                           ^^^^^^^^^^^^^
+
+error: `impl-Steps-none` has goals that its tactic doesn't prove
+  --> crates/steps/src/lib.rt:33:5
+   |
+33 |     pub fn none() -> Steps
+   |     ^
+      this-call : ThisCall
+      pair-mine : { result : TupleOf (cons (algebra-Element-Value algebra-Halves-Value) (cons (algebra-Element-Value algebra-Halves-Value) nil)); ensures : ⟦names : result.0.name ≡ result.1.name; counts : (specs.halves.count result.0 ≡ 0) × (specs.halves.count result.1 ≡ 0)⟧ where result = pair-mine.result; }
+      borrow-advance : { new : algebra-Element-Value algebra-Halves-Value; }
+      borrow-advance-2 : { new : algebra-Element-Value algebra-Halves-Value; }
+      advance : { result : ⊤; ensures : { value : ⟦specs.halves.Updates (λ count. count + 1) self.old other.old self.new other.new⟧ where self = { old = pair-mine.result.0; new = borrow-advance-2.new; }, other = { old = pair-mine.result.1; new = borrow-advance.new; }; }; }
+      new : { result : mem-manually_drop-ManuallyDrop-Value (algebra-Element-Value algebra-Halves-Value); ensures : { value : ⟦result.value ≡ value⟧ where value = borrow-advance-2.new, result = new.result; }; }
+      new-2 : { result : mem-manually_drop-ManuallyDrop-Value (algebra-Element-Value algebra-Halves-Value); ensures : { value : ⟦result.value ≡ value⟧ where value = borrow-advance.new, result = new-2.result; }; }
+    goal returns, line 39 : ⟦result ≡ 0⟧ where result = Steps-make-Steps new.result new-2.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.steps.contracts.impl-Steps-none-ensures-as-written {𝓁} record {} known.this-call (Rattle.steps.crate.private.Steps-make-Steps {𝓁} known.new.result known.new-2.result)`
+      -- at `Prim.Native.Nat.◌-◌ (RattleOwnership.Model.number_of known.new.result.value.part) 1` = `1`, `RattleOwnership.Model.number_of known.new.result.value.part` = `2`, `known.new.result.value.part`
+      -- = `RattleOwnership.Model.number 2`, `known.pair-mine.result.0.part` = `RattleOwnership.Model.number 1`, `RattleOwnership.Model.number_of known.pair-mine.result.0.part` = `1`
+      -- `known.pair-mine.result.1.part` = `RattleOwnership.Model.number 1`, `RattleOwnership.Model.number_of known.pair-mine.result.1.part` = `1`, `known.borrow-advance-2.new.part`
+      -- = `RattleOwnership.Model.number 2`, `RattleOwnership.Model.number_of known.borrow-advance-2.new.part` = `2`
+      -- `Prim.Native.Nat.◌-◌ (RattleOwnership.Model.number_of known.borrow-advance-2.new.part) 1` = `1`, `known.borrow-advance.new.part` = `RattleOwnership.Model.number 2`
+      -- `RattleOwnership.Model.number_of known.borrow-advance.new.part` = `2`, and 3 more terms
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.steps.crate.needs use impl-Steps-none-returns-goal
+      pub impl-Steps-none-returns {𝓁} : impl-Steps-none-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-Steps-none-returns known = grind_qf
+
+error: `impl-Steps-one` has goals that its tactic doesn't prove
+  --> crates/steps/src/lib.rt:44:5
+   |
+44 |     pub fn one(&mut self)
+   |     ^
+      this-call : ThisCall
+      args : { self : MutValue Steps-Value; }
+      end-self : args.self.new ≡ args.self.old
+    goal returns, line 47 : ⟦self.new ≡ self.old + 1⟧ where self = args.self
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.steps.contracts.impl-Steps-one-ensures-as-written {𝓁} record {} known.this-call known.args.self record {}`
+      -- at `known.args.self.new` = `2`, `known.args.self.old` = `2`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.steps.crate.needs use impl-Steps-one-returns-goal
+      pub impl-Steps-one-returns {𝓁} : impl-Steps-one-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-Steps-one-returns known = grind_qf
+
+error: `impl-Steps-add` has goals that its tactic doesn't prove
+  --> crates/steps/src/lib.rt:53:5
+   |
+53 |     pub fn add(&mut self, more: Steps)
+   |     ^
+      this-call : ThisCall
+      args : { self : MutValue Steps-Value; more : Steps-Value; }
+      fields_of-self : { mine : mem-manually_drop-ManuallyDrop-Value (algebra-Element-Value algebra-Halves-Value); other : mem-manually_drop-ManuallyDrop-Value (algebra-Element-Value algebra-Halves-Value); is : args.self.old ≡ Steps-make-Steps fields_of-self.mine fields_of-self.other; }
+      invariant_of-self : Steps-invariant-Steps-as-written fields_of-self.mine fields_of-self.other
+      borrow-deref_mut : { new : mem-manually_drop-ManuallyDrop-Value (algebra-Element-Value algebra-Halves-Value); }
+      deref_mut-mine : { result : MutValue (algebra-Element-Value algebra-Halves-Value); ensures : ⟦value : deref_mut_gives self.old result.old; writes_back self.old result.new self.new⟧ where self = { old = fields_of-self.mine; new = borrow-deref_mut.new; }, result = deref_mut-mine.result; }
+      borrow-deref_mut-2 : { new : mem-manually_drop-ManuallyDrop-Value (algebra-Element-Value algebra-Halves-Value); }
+      deref_mut-other : { result : MutValue (algebra-Element-Value algebra-Halves-Value); ensures : ⟦value : deref_mut_gives self.old result.old; writes_back self.old result.new self.new⟧ where self = { old = fields_of-self.other; new = borrow-deref_mut-2.new; }, result = deref_mut-other.result; }
+      advance : { result : ⊤; ensures : { value : ⟦specs.halves.Updates (λ count. count + 1) self.old other.old self.new other.new⟧ where self = deref_mut-mine.result, other = deref_mut-other.result; }; }
+      end-self : args.self.new ≡ Steps-make-Steps borrow-deref_mut.new borrow-deref_mut-2.new
+    goal returns, line 58 : ⟦self.new ≡ self.old + more⟧ where self = args.self, more = args.more
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.steps.contracts.impl-Steps-add-ensures-as-written {𝓁} record {} known.this-call known.args.self known.args.more record {}`
+      -- at `known.args.self.new` = `1`, `known.args.self.old` = `0`, `known.args.more` = `0`, `known.borrow-deref_mut.new.value.part` = `RattleOwnership.Model.number 2`, `RattleOwnership.Model.number_of known.borrow-deref_mut.new.value.part`
+      -- = `2`, `Prim.Native.Nat.◌-◌ (RattleOwnership.Model.number_of known.borrow-deref_mut.new.value.part) 1` = `1`, `known.deref_mut-mine.result.old.part` = `RattleOwnership.Model.number 1`
+      -- `RattleOwnership.Model.number_of known.deref_mut-mine.result.old.part` = `1`, `known.deref_mut-other.result.old.part` = `RattleOwnership.Model.number 1`
+      -- `RattleOwnership.Model.number_of known.deref_mut-other.result.old.part` = `1`, `known.deref_mut-mine.result.new.part` = `RattleOwnership.Model.number 2`
+      -- `RattleOwnership.Model.number_of known.deref_mut-mine.result.new.part` = `2`, and 12 more terms
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.steps.crate.needs use impl-Steps-add-returns-goal
+      pub impl-Steps-add-returns {𝓁} : impl-Steps-add-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-Steps-add-returns known = grind_qf
+
+found 4 errors

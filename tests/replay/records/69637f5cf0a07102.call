@@ -1,0 +1,86 @@
+code 1
+cache crates/words/words.trial.cache
+log
+error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
+  --> crates/words/proofs/Lib.antt:88:5
+   |
+88 |   , grind (default_tactic, known.extend_from_slice-copied.ensures.value, known.index.ensures.value, front)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      It did not look into `known.args.out.old.items ++ (48 + known.loop-rest.rest % 10) ∷ drop known.loop-rest.at known.loop-rest.digits`, `drop known.loop-rest.at known.loop-rest.digits`
+      whether `known.args.out.new.items` is `known.args.out.old.items ++ (48 + known.loop-rest.rest % 10) ∷ tail`
+      nor every instance of a hypothesis that holds for all values of a variable, so these may not break the goal: the goal fails, where it asks for `known.args.out.new.items ≡ known.args.out.old.items ++ (48 + known.loop-rest.rest % 10) ∷ tail`
+      at `known.loop-rest.at` = `20`, `known.loop-rest.rest` = `0`, `known.loop-rest.rest % 10` = `0`, `known.at.result` = `19`, `20 - known.at.result` = `1`, `known.args.out.old.capacity` = `20`, `length known.loop-rest.digits` = `20`, `10 ^ known.loop-rest.at` = `1`, `length_in {𝓁} ℕ known.index.result.now` = `1`, `known.target.pointer_size` = `bits64`, `word_bytes known.target` = `8`,
+        `256 ^ word_bytes known.target` = `18446744073709551616`, and 18 more terms
+      the first search took no instance of `known.index.range-items`, `known.ranges-returned-digits.digits-items`, `known.loop-rest.invariant.5` (if the goal needs one, list it with its arguments)
+      these don't unfold here, and an `unfolding` line may name them: `RattleSpecs.ThisTarget.usize_bits`, `native.List.replicate`, `std.List.zip_with`
+      (to paste this, add: from RattleLanguage.Target use bits64, word_bytes; from RattleTyping.Ranges use length_in)
+
+error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
+   --> crates/words/proofs/Lib.antt:111:5
+    |
+111 |     grind (default_tactic, known.extend_from_slice-copied.ensures.value, known.index.ensures.value, front, same_items) in
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      It did not look into `known.args.out.old.items ++ (48 + known.loop-rest.rest % 10) ∷ drop known.loop-rest.at known.loop-rest.digits`, `drop known.loop-rest.at known.loop-rest.digits`
+      whether `known.args.out.new.items` is `known.args.out.old.items ++ (48 + known.loop-rest.rest % 10) ∷ tail`
+      nor every instance of a hypothesis that holds for all values of a variable, so these may not break the goal: the goal fails, where it asks for `known.args.out.new.items ≡ known.args.out.old.items ++ (48 + known.loop-rest.rest % 10) ∷ tail`
+      at `known.loop-rest.at` = `20`, `known.loop-rest.rest` = `0`, `known.loop-rest.rest % 10` = `0`, `k` = `1`, `known.at.result` = `19`, `20 - known.at.result` = `1`, `known.args.out.old.capacity` = `20`, `length known.loop-rest.digits` = `20`, `10 ^ known.loop-rest.at` = `1`, `10 ^ k` = `1`, `length_in {𝓁} ℕ known.index.result.now` = `1`, `known.target.pointer_size` = `bits64`, and 20 more
+        terms
+      the first search took no instance of `known.index.range-items`, `known.ranges-returned-digits.digits-items`, `known.loop-rest.invariant.5` (if the goal needs one, list it with its arguments)
+      these don't unfold here, and an `unfolding` line may name them: `RattleSpecs.ThisTarget.usize_bits`, `native.List.replicate`, `std.List.zip_with`
+      (to paste this, add: from RattleLanguage.Target use bits64; from RattleTyping.Ranges use length_in)
+
+error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `known.borrow-add-3.new` = 24, `known.borrow-add.new` = 17, `known.measured-size.result.1` = 3, `known.push_number-numbered.result` = 14, `known.borrow-add-2.new` = 20, `known.match-unit.named` = 3, `length known.borrow-push_number.new.items` = 7, `known.measured-size.result.0.unit` = 3, and others: 7 in all, 3 of them at 0. It read 40 hypotheses about numbers, 30 of them from the fields of hypotheses that are records. 15 of them have no atom in common with the goal, directly or through others, and are not absurd by themselves. It passed over 4 in reach that it does not read. A lemma of the list, or a hypothesis that is a function, fits an atom and was not taken there, since `omega` did not prove its premise: `known.measured-size.result.0.unit < 4`, `0 < known.measured-size.result.0.unit`, `known.measured-size.result.0.unit < 4`, and 3 more. A fact that it needs may stand in no hypothesis: hand it over in the list, `omega h`
+   --> crates/words/proofs/Lib.antt:134:3
+    |
+134 |   omega (known.add.ensures.value, known.add-2.ensures.value, known.push_number-numbered.ensures.fast, digits_short, named_short,
+    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      `grind` with the same list may prove it: it also splits on the premise of a hypothesis, opens more records and compares products by their factors; if `RattleTyping.Proofs.Citations.Equal {𝓁} RattleLanguage.Target.PointerSize known.target.pointer_size RattleLanguage.Ta…` is needed, list by its name a lemma from such an equation to `≤`, `<`, `≡` or `≢` between numbers: `omega` does not
+        read the equation, and takes such a lemma as a rule
+
+error: `measured` has goals that its tactic doesn't prove
+  --> crates/words/src/lib.rt:64:1
+   |
+64 | fn measured(bytes: u64) -> (Measured, Steps)
+   | ^
+    given loop-tenths : measured-loop-tenths → Type κ
+    given loop-tenths-measure : measured-loop-tenths-measure → ℕ
+      -- measured-loop-tenths is { this-call : ThisCall; args : { bytes : ℕ; }; bytes : ℕ; steps : Steps-Value; steps-initial : Steps-Value; tenths : ℕ; tenths-initial : ℕ; unit : ℕ; unit-initial : ℕ; }
+      -- measured-loop-tenths-measure is { args : { bytes : ℕ; }; steps : Steps-Value; tenths : ℕ; unit : ℕ; }
+      this-call : ThisCall
+      args : { bytes : ℕ; }
+      ranges : { bytes : args.bytes < (2 ^ 64); }
+      none-steps : { result : Steps-Value; ensures : { value : ⟦result ≡ 0⟧ where result = none-steps.result; }; }
+      tenths : { result : ℕ; is : tenths.result ≡ args.bytes * 10; range : tenths.result < (2 ^ 128); }
+      loop-tenths : { steps : Steps-Value; tenths : ℕ; unit : ℕ; invariant : measured.loop-tenths { this-call = this-call; args = args; bytes = args.bytes; steps = loop-tenths.steps; tenths = loop-tenths.tenths; unit = loop-tenths.unit; steps-initial = none-steps.result; tenths-initial = tenths.result; unit-initial = 0; }; }
+      ranges-loop-tenths : { tenths : loop-tenths.tenths < (2 ^ 128); unit : loop-tenths.unit < (2 ^ 32); }
+      if-tenths-ge10240 : { is : 10240 ≤ loop-tenths.tenths; }
+      if-unit-lt3 : { is : loop-tenths.unit < 3; }
+      borrow-one : { new : Steps-Value; }
+      one : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old + 1⟧ where self = { old = loop-tenths.steps; new = borrow-one.new; }; }; }
+      tenths-2 : { result : ℕ; is : tenths-2.result ≡ loop-tenths.tenths / 1024; range : tenths-2.result < (2 ^ 128); }
+      unit : { result : ℕ; is : unit.result ≡ loop-tenths.unit + 1; range : unit.result < (2 ^ 32); }
+      -- no longer known: if-tenths-ge10240, if-unit-lt3, borrow-one, one, tenths-2, unit
+      not-then-tenths-ge10240 : { branch :
+      | inl way
+        if-tenths-ge10240 : { is : loop-tenths.tenths < 10240; }
+      | inr way
+        if-tenths-ge10240 : { is : 10240 ≤ loop-tenths.tenths; }
+        if-unit-lt3 : { is : 3 ≤ loop-tenths.unit; }
+      }
+    goal returns, line 77 : ⟦specs.Measures bytes result.0.tenths result.0.unit⟧ where bytes = args.bytes, result = ({ tenths = loop-tenths.tenths; unit = loop-tenths.unit; }, loop-tenths.steps)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ known.loop-tenths.tenths 10240`, at `known.loop-tenths.tenths` = `10240`, `known.loop-tenths.unit` = `3`, `known.tenths.result` = `10995116277760`, `known.args.bytes` = `1099511627776`, `Prim.Native.Nat.◌^◌ 1024 known.loop-tenths.unit` = `1073741824`,
+      -- `Prim.Native.Nat.◌/◌ (Prim.Native.Nat.◌*◌ known.args.bytes 10) (Prim.Native.Nat.◌^◌ 1024 known.loop-tenths.unit)`
+      -- = `10240`, `known.loop-tenths.steps` = `3`, `Prim.Native.Nat.◌/◌ (Prim.Native.Nat.◌*◌ known.args.bytes 10) 1073741824` = `10240`
+      -- `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌*◌ known.args.bytes 10) (Prim.Native.Nat.◌^◌ 1024 known.loop-tenths.unit)` = `0`, `known.none-steps.result` = `0`
+      -- `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌*◌ known.args.bytes 10) 1073741824` = `0`, and 1 more terms
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.words.crate.needs use measured-returns-goal
+      pub measured-returns {𝓁} : measured-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      measured-returns known = grind_qf
+
+found 4 errors

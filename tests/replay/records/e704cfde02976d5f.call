@@ -1,0 +1,27 @@
+code 1
+cache crates/buffer/buffer.trial.cache
+log
+error: `impl-FrameList-T-new` has goals that its tactic doesn't prove
+  --> crates/buffer/src/lib.rt:28:5
+   |
+28 |     pub fn new(value: T, capacity: usize) -> FrameList<T>
+   |     ^
+      this-call : ThisCall
+      args : { value : generics.T.Value; capacity : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { capacity : args.capacity < (address_space target); }
+      new : { result : vec-Vec-Value generics.T.Value alloc-Global-Value; ensures : { value : ⟦result ≡ []⟧ where result = new.result; }; range-facts : vec-Vec-facts generics.T.Value alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) new.result; }
+    goal invariant_of-result, line 31 : FrameList-invariant-FrameList-as-written generics.T.Value new.result 0 args.capacity
+      -- the invariant of `FrameList` is ⟦fits : len ≤ length items; room : length items ≡ capacity⟧
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.buffer.crate.needs use impl-FrameList-T-new-invariant_of-result-goal
+      pub impl-FrameList-T-new-invariant_of-result {𝓁} : impl-FrameList-T-new-invariant_of-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-FrameList-T-new-invariant_of-result generics known = grind_qf
+
+found 1 error

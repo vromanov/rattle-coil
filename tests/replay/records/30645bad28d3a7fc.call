@@ -1,0 +1,60 @@
+code 1
+cache crates/words/words.trial.cache
+log
+error: `loop-rest` is not a field of record `push_number-given` — its fields are `loop-at`, `loop-at-measure`
+  --> crates/words/proofs/Invariants.antt:23:3
+   |
+23 |   loop-rest = λ now. (now.at ≤ 20) × (1 ≤ now.at) × (now.rest < 10 ^ now.at) × (length now.digits ≡ 20)
+   |   ^^^^^^^^^
+
+error: module `Rattle.words.crate.needs` has no `push_number-loop-rest-preserved-goal` that can be named from here (names in it that begin alike: `push_number-loop-at-init-goal`, `push_number-loop-at-preserved-goal`, `push_number-loop-at-settled-goal`, `push_number-loop-at-size`, `push_number-loop-at-smaller-goal`, `push_number-lemma`, `push_number-at-cast-digits`, `push_number-at-extend_from_slice-copied-requires-clause-room`)
+ --> crates/words/proofs/Lib.antt:7:97
+  |
+7 | from Rattle.words.crate.needs use push_ascii-loop-byte-preserved-goal, push_ascii-returns-goal, push_number-loop-rest-preserved-goal,
+  |                                                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: record `Rattle.words.crate.needs.push_size-known-14` has no field `if-unit-ne0` (did you mean `if-unit-ne9`?)
+   --> crates/words/proofs/Lib.antt:144:21
+    |
+144 |   let is_out : known.if-unit-ne0.out.items ≡ front ++ cond (eqb size.unit 0) [] [ 46, tenth ] = elim known.if-unit-ne0.branch [
+    |                     ^^^^^^^^^^^^
+      the fields that can be named here are `before`, `borrow-add-2`, `add-2`, `match-unit`, `if-unit-ne9`, `add`, `at-push_number-numbered-requires-clause-room`, `push_number-numbered`, `borrow-add`, `measured-size`, `borrow-push_number`, `this-call`, `args`, `requires`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: `measured` has goals that its tactic doesn't prove
+  --> crates/words/src/lib.rt:63:1
+   |
+63 | fn measured(bytes: u64) -> (Measured, Steps)
+   | ^
+    given loop-tenths : measured-loop-tenths → Type κ
+    given loop-tenths-measure : measured-loop-tenths-measure → ℕ
+      -- measured-loop-tenths is { this-call : ThisCall; args : { bytes : ℕ; }; bytes : ℕ; steps : Steps-Value; steps-initial : Steps-Value; tenths : ℕ; tenths-initial : ℕ; unit : ℕ; unit-initial : ℕ; }
+      -- measured-loop-tenths-measure is { args : { bytes : ℕ; }; steps : Steps-Value; tenths : ℕ; unit : ℕ; }
+      this-call : ThisCall
+      args : { bytes : ℕ; }
+      ranges : { bytes : args.bytes < (2 ^ 64); }
+      none-steps : { result : Steps-Value; ensures : { value : ⟦result ≡ 0⟧ where result = none-steps.result; }; }
+      tenths : { result : ℕ; is : tenths.result ≡ args.bytes * 10; range : tenths.result < (2 ^ 128); }
+      loop-tenths : { steps : Steps-Value; tenths : ℕ; unit : ℕ; invariant : measured.loop-tenths { this-call = this-call; args = args; bytes = args.bytes; steps = loop-tenths.steps; tenths = loop-tenths.tenths; unit = loop-tenths.unit; steps-initial = none-steps.result; tenths-initial = tenths.result; unit-initial = 0; }; }
+      ranges-loop-tenths : { tenths : loop-tenths.tenths < (2 ^ 128); unit : loop-tenths.unit < (2 ^ 32); }
+      if-tenths-ge10000 : { is : 10000 ≤ loop-tenths.tenths; }
+      if-unit-lt4 : { is : loop-tenths.unit < 4; }
+      borrow-one : { new : Steps-Value; }
+      one : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old + 1⟧ where self = { old = loop-tenths.steps; new = borrow-one.new; }; }; }
+      tenths-2 : { result : ℕ; is : tenths-2.result ≡ loop-tenths.tenths / 1024; range : tenths-2.result < (2 ^ 128); }
+      unit : { result : ℕ; is : unit.result ≡ loop-tenths.unit + 1; range : unit.result < (2 ^ 32); }
+    goal loop-tenths-preserved, line 71 : measured.loop-tenths { this-call = this-call; args = args; bytes = args.bytes; steps = borrow-one.new; tenths = tenths-2.result; unit = unit.result; steps-initial = none-steps.result; tenths-initial = tenths.result; unit-initial = 0; }
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌≤◌ 10 known.tenths-2.result`, at `known.tenths-2.result` = `9`, `known.unit.result` = `1`, `known.loop-tenths.tenths` = `10000`, `Prim.Native.Nat.◌/◌ known.loop-tenths.tenths 1024` = `9`, `Prim.Native.Nat.◌%◌ known.loop-tenths.tenths 1024` = `784`, `known.borrow-one.new` = `1`, `known.args.bytes` =
+      -- `1000`, `known.tenths.result` = `10000`, `Prim.Native.Nat.◌^◌ 1024 known.loop-tenths.unit` = `1`, `Prim.Native.Nat.◌/◌ (Prim.Native.Nat.◌*◌ known.args.bytes 10) (Prim.Native.Nat.◌^◌ 1024 known.loop-tenths.unit)`
+      -- = `10000`, `Prim.Native.Nat.◌*◌ (Prim.Native.Nat.◌%◌ known.loop-tenths.tenths 1024) (Prim.Native.Nat.◌^◌ 1024 known.loop-tenths.unit)` = `784`
+      -- `Prim.Native.Nat.◌*◌ (Prim.Native.Nat.◌/◌ known.loop-tenths.tenths 1024) (Prim.Native.Nat.◌^◌ 1024 known.loop-tenths.unit)` = `9`, and 6 more terms
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.words.crate.needs use measured-loop-tenths-preserved-goal
+      pub measured-loop-tenths-preserved {𝓁} : measured-loop-tenths-preserved-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      measured-loop-tenths-preserved known = grind_qf
+
+found 4 errors

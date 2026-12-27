@@ -1,0 +1,117 @@
+code 1
+cache crates/buffer/buffer.trial.cache
+log
+error: as printed, the two types differ only where one has `1` (expected), right after `known.args.out.new.items ≡ take (known.fields_of-out.len +`, and the other has `2` (found)
+  --> crates/buffer/proofs/Lib.antt:30:5
+   |
+30 |     ap (λ view. view.items) known.end-out in
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      computed as far as they go, the two types differ only where one has `1` (expected) and the other has `2` (found)
+      expected type `known.args.out.new.items ≡ take (known.fields_of-out.len + 1) known.borrow-deref_mut.new`
+      but this has type `known.args.out.new.items ≡ take (known.fields_of-out.len + 2) known.borrow-deref_mut.new`
+      one side (found) is shown computed, as a hole's goal is
+      `take (known.fields_of-out.len + 1) known.borrow-deref_mut.new` computes no further: `take` matches on `known.fields_of-out.len + 1`
+
+error: `impl-FrameList-T-new` has goals that its tactic doesn't prove
+  --> crates/buffer/src/lib.rt:28:5
+   |
+28 |     pub fn new(value: T, capacity: usize) -> FrameList<T>
+   |     ^
+      this-call : ThisCall
+      args : { value : generics.T.Value; capacity : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { capacity : args.capacity < (address_space target); }
+    goal vec!overflow_sub-result, line 31 : 1 ≤ args.capacity
+      vec!from_elem : { result : vec-Vec-Value generics.T.Value alloc-Global-Value; ensures : ⟦elements : specs.clone.AreClones (specs.clone.or_itself T-Clone.is_clone) (specs.vec.replicate len value) result; len : length result ≡ len⟧ where value = args.value, len = args.capacity - 1, result = vec!from_elem.result; range-facts : vec-Vec-facts generics.T.Value alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) vec!from_elem.result; }
+    goal invariant_of-result, line 31 : FrameList-invariant-FrameList-as-written generics.T.Value vec!from_elem.result 0 args.capacity
+      -- the invariant of `FrameList` is ⟦fits : len ≤ length items; room : length items ≡ capacity⟧
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.buffer.crate.needs use impl-FrameList-T-new-vec!overflow_sub-result-goal
+      pub impl-FrameList-T-new-vec!overflow_sub-result {𝓁} : impl-FrameList-T-new-vec!overflow_sub-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-FrameList-T-new-vec!overflow_sub-result generics known = grind_qf
+
+error: `impl-FrameList-T-as_slice` has goals that its tactic doesn't prove
+  --> crates/buffer/src/lib.rt:51:5
+   |
+51 |     pub fn as_slice(&self) -> &[T]
+   |     ^
+      this-call : ThisCall
+      args : { self : RefValue (FrameList-Value generics.T.Value); }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      fields_of-self : { items : vec-Vec-Value generics.T.Value alloc-Global-Value; len : ℕ; capacity : ℕ; is : args.self.now ≡ FrameList-make-FrameList generics.T.Value fields_of-self.items fields_of-self.len fields_of-self.capacity; }
+      ranges-fields_of-self : { self-items-facts : vec-Vec-facts generics.T.Value alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) fields_of-self.items; self-len : fields_of-self.len < (address_space target); self-capacity : fields_of-self.capacity < (address_space target); }
+      invariant_of-self : FrameList-invariant-FrameList-as-written generics.T.Value fields_of-self.items fields_of-self.len fields_of-self.capacity
+      deref : { result : slice-RefSlice-Value generics.T.Value; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = fields_of-self.items; }, result = deref.result; }; range-length : (length deref.result.now) < (address_space target); }
+    goal returns, line 55 : ⟦result.now ≡ self.now.items⟧ where self = args.self, result = deref.result
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.buffer.crate.needs use impl-FrameList-T-as_slice-returns-goal
+      pub impl-FrameList-T-as_slice-returns {𝓁} : impl-FrameList-T-as_slice-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-FrameList-T-as_slice-returns generics known = grind_qf
+
+error: `push` has goals that its tactic doesn't prove
+  --> crates/buffer/src/lib.rt:90:1
+   |
+90 | pub fn push<T: Clone + Copy>(out: &mut FrameList<T>, value: T)
+   | ^
+      this-call : ThisCall
+      args : { out : MutValue (FrameList-Value generics.T.Value); value : generics.T.Value; }
+      requires : ⟦room : length out.old.items < out.old.capacity⟧ where out = args.out
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      fields_of-out : { items : vec-Vec-Value generics.T.Value alloc-Global-Value; len : ℕ; capacity : ℕ; is : args.out.old ≡ FrameList-make-FrameList generics.T.Value fields_of-out.items fields_of-out.len fields_of-out.capacity; }
+      ranges-fields_of-out : { out-items-facts : vec-Vec-facts generics.T.Value alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) fields_of-out.items; out-len : fields_of-out.len < (address_space target); out-capacity : fields_of-out.capacity < (address_space target); }
+      invariant_of-out : FrameList-invariant-FrameList-as-written generics.T.Value fields_of-out.items fields_of-out.len fields_of-out.capacity
+      borrow-deref_mut : { new : vec-Vec-Value generics.T.Value alloc-Global-Value; }
+      deref_mut : { result : slice-MutSlice-Value generics.T.Value; ensures : ⟦before : Self-DerefSlice.has_elements self.old result.old; after : Self-DerefSlice.has_elements self.new result.new⟧ where self = { old = fields_of-out.items; new = borrow-deref_mut.new; }, result = deref_mut.result; range-last_length : length deref_mut.result.new ≡ length deref_mut.result.old; range-length : (length deref_mut.result.old) < (address_space target); }
+      element-value : { value : generics.T.Value; is : get_elem? deref_mut.result.old fields_of-out.len ≡ Some element-value.value; }
+      end-value : deref_mut.result.new ≡ set deref_mut.result.old fields_of-out.len args.value
+      ranges-returned-out-items : { out-items-facts; }
+    goal invariant_of-out, line 98 : FrameList-invariant-FrameList-as-written generics.T.Value borrow-deref_mut.new (fields_of-out.len + 2) fields_of-out.capacity
+      -- the invariant of `FrameList` is ⟦fits : len ≤ length items; room : length items ≡ capacity⟧
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.buffer.crate.needs use push-invariant_of-out-goal
+      pub push-invariant_of-out {𝓁} : push-invariant_of-out-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      push-invariant_of-out generics known = grind_qf
+
+error: `clear` has goals that its tactic doesn't prove
+   --> crates/buffer/src/lib.rt:102:1
+    |
+102 | pub fn clear<T: Clone + Copy>(out: &mut FrameList<T>)
+    | ^
+      this-call : ThisCall
+      args : { out : MutValue (FrameList-Value generics.T.Value); }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      fields_of-out : { items : vec-Vec-Value generics.T.Value alloc-Global-Value; len : ℕ; capacity : ℕ; is : args.out.old ≡ FrameList-make-FrameList generics.T.Value fields_of-out.items fields_of-out.len fields_of-out.capacity; }
+      ranges-fields_of-out : { out-items-facts : vec-Vec-facts generics.T.Value alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) fields_of-out.items; out-len : fields_of-out.len < (address_space target); out-capacity : fields_of-out.capacity < (address_space target); }
+      invariant_of-out : FrameList-invariant-FrameList-as-written generics.T.Value fields_of-out.items fields_of-out.len fields_of-out.capacity
+      end-out : args.out.new ≡ FrameList-make-FrameList generics.T.Value fields_of-out.items fields_of-out.len fields_of-out.capacity
+    goal returns-clause-empty, line 106 : ⟦(out.new.items ≡ []) × (out.new.capacity ≡ out.old.capacity)⟧ where out = args.out
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.buffer.crate.needs use clear-returns-clause-empty-goal
+      pub clear-returns-clause-empty {𝓁} : clear-returns-clause-empty-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      clear-returns-clause-empty generics known = grind_qf
+
+found 5 errors

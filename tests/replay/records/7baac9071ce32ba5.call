@@ -1,0 +1,7 @@
+code 0
+out external/rattle+/library/os/os.contracts f316cb7aa8099507
+out external/rattle+/library/os/os.contracts.below c926b3377f0cb235
+out external/rattle+/library/os/os.contracts.layouts 85733c94e573a9b2
+out external/rattle+/library/os/os.contracts.records 15482ae9706a66bf
+cache external/rattle+/library/os/os.contracts.cache
+log

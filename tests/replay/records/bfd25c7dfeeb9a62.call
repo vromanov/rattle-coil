@@ -1,0 +1,22 @@
+code 1
+cache crates/words/words.tests.theorem.cache
+log
+error: `wrong-is_false` has goals that its tactic doesn't prove
+   --> crates/words/src/lib.rt:110:5
+    |
+110 |     fn is_false() {
+    |     ^
+      this-call : ThisCall
+      assert!if-eq2 : { is : ¬ (pos 1 ≡ pos 2); }
+    goal assert!abort-else-eq2-allowed, line 111 : (⟦⊤⟧) → (wrong-is_false-panics_only_if this-call)
+      -- `grind`: the goal does not follow. The hypotheses hold, and the goal fails, where it asks for `⊥`; change the statement, or bring in a hypothesis that makes it hold
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.words.crate.needs use wrong-is_false-assert!abort-else-eq2-allowed-goal
+      pub wrong-is_false-assert!abort-else-eq2-allowed {𝓁} : wrong-is_false-assert!abort-else-eq2-allowed-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      wrong-is_false-assert!abort-else-eq2-allowed known = grind_qf
+
+found 1 error

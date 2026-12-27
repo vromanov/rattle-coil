@@ -1,0 +1,82 @@
+code 1
+cache crates/words/words.trial.cache
+log
+error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
+  --> crates/words/proofs/Lib.antt:26:5
+   |
+26 |     grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      It did not look into `known.borrow-next.new ++ known.in-Some.field-0.now ∷ []`, `known.loop-byte.out.items ++ known.in-Some.field-0.now ∷ []`, whether `known.loop-byte.byte-iterator`
+      is `known.in-Some.field-0.now ∷ known.borrow-next.new`, nor every instance of a hypothesis that holds for all values of a variable, so these may not break the goal: the goal fails, where it asks for `known.loop-byte.byte-iterator ≡ byte ∷ known.borrow-next.new`
+      at `known.in-Some.field-0.now` = `0`, `known.next.result` = `some known.in-Some.field-0`, `known.borrow-push.new.capacity` = `1`, `known.loop-byte.out.capacity` = `1`, `known.borrow-one.new` = `1`, `known.args.out.old.capacity` = `1`, `length known.loop-byte.byte-iterator` = `1`, `length known.args.text.now` = `1`, `known.target.pointer_size` = `bits64`, `word_bytes known.target` = `8`,
+        `256 ^ word_bytes known.target` = `18446744073709551616`, `2 ^ usize_bits` = `18446744073709551616`, and 5 more terms
+      the first search took no instance of `known.ranges.text-items` (if the goal needs one, list it with its arguments)
+      these don't unfold here, and an `unfolding` line may name them: `RattleSpecs.ThisTarget.usize_bits`, `native.List.replicate`, `std.List.zip_with`
+      (to paste this, add: from RattleGenerated.Prelude use usize_bits; from RattleLanguage.Target use bits64, word_bytes)
+
+error: record `Rattle.words.crate.needs.push_number-known-7` has no field `if-rest-eq0`
+  --> crates/words/proofs/Lib.antt:59:45
+   |
+59 |       | inl none_left ↦ absurd (omega (known.if-rest-eq0.is, subst (λ n. known.rest.result < 10 ^ n) none_left less))
+   |                                             ^^^^^^^^^^^^
+      the fields that can be named here are `before`, `if-rest-lt10`, `rest`, `at-cast-digits`, `element-digits`, `at-overflow_sub-at`, `at`, `ranges-loop-rest`, `borrow-one`, `one`, `at-loop-rest-init`, `loop-rest`, `none-steps`, `this-call`, `args`, `requires`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.words.crate.needs.push_number-known-7` has no field `if-rest-eq0`
+  --> crates/words/proofs/Lib.antt:67:22
+   |
+67 |   , (λ _. omega known.if-rest-eq0.is)
+   |                      ^^^^^^^^^^^^
+      the fields that can be named here are `before`, `if-rest-lt10`, `rest`, `at-cast-digits`, `element-digits`, `at-overflow_sub-at`, `at`, `ranges-loop-rest`, `borrow-one`, `one`, `at-loop-rest-init`, `loop-rest`, `none-steps`, `this-call`, `args`, `requires`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.words.crate.needs.push_number-known-11` has no field `if-rest-eq0`
+  --> crates/words/proofs/Lib.antt:86:55
+   |
+86 |   let last : rest / 10 ≡ 0 = sym known.rest.is ∙ known.if-rest-eq0.is in
+   |                                                       ^^^^^^^^^^^^
+      the fields that can be named here are `before`, `borrow-add`, `add`, `at-extend_from_slice-copied-requires-clause-room`, `extend_from_slice-copied`, `at-index-requires`, `index`, `if-rest-lt10`, `rest`, `at-cast-digits`, `element-digits`, `at-overflow_sub-at`, `at`, `ranges-loop-rest`, `borrow-one`, `one`, `at-loop-rest-init`, `loop-rest`, `none-steps`, `this-call`, `args`, `requires`,
+        `target`, `target-width`, `wide_words`, `ranges`
+
+error: as printed, the two types differ only where one has `32 ∷ 77 ∷ 66 ∷ [] ≡ ?1 this_target known way` (expected), right after `known.if-unit-ne0.out.items ++`
+   --> crates/words/proofs/Lib.antt:157:79
+    |
+157 |       | inr (inr (inr (inl way))) ↦ way.push_ascii-named-in_3.ensures.value ∙ ap (λ n. known.if-unit-ne0.out.items ++ unit_name n) (sym way.in_3.is)
+    |                                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      and the other has `unit_name 3 ≡ known.if-unit-ne0.out.items ++ unit_name known.measured-size.result.0.unit` (found)
+      expected type `known.if-unit-ne0.out.items ++ 32 ∷ 77 ∷ 66 ∷ [] ≡ ?1 this_target known way`
+      but this has type `known.if-unit-ne0.out.items ++ unit_name 3 ≡ known.if-unit-ne0.out.items ++ unit_name known.measured-size.result.0.unit`
+      here `?1` is the implicit argument {c} of `◌∙◌` (introduced at 157:37)
+      one side (expected) is shown computed, as a hole's goal is
+
+error: `measured` has goals that its tactic doesn't prove
+  --> crates/words/src/lib.rt:63:1
+   |
+63 | fn measured(bytes: u64) -> (Measured, Steps)
+   | ^
+    given loop-tenths : measured-loop-tenths → Type κ
+    given loop-tenths-measure : measured-loop-tenths-measure → ℕ
+      -- measured-loop-tenths is { this-call : ThisCall; args : { bytes : ℕ; }; bytes : ℕ; steps : Steps-Value; steps-initial : Steps-Value; tenths : ℕ; tenths-initial : ℕ; unit : ℕ; unit-initial : ℕ; }
+      -- measured-loop-tenths-measure is { args : { bytes : ℕ; }; steps : Steps-Value; tenths : ℕ; unit : ℕ; }
+      this-call : ThisCall
+      args : { bytes : ℕ; }
+      ranges : { bytes : args.bytes < (2 ^ 64); }
+      none-steps : { result : Steps-Value; ensures : { value : ⟦result ≡ 0⟧ where result = none-steps.result; }; }
+      tenths : { result : ℕ; is : tenths.result ≡ args.bytes * 10; range : tenths.result < (2 ^ 128); }
+      loop-tenths : { steps : Steps-Value; tenths : ℕ; unit : ℕ; invariant : measured.loop-tenths { this-call = this-call; args = args; bytes = args.bytes; steps = loop-tenths.steps; tenths = loop-tenths.tenths; unit = loop-tenths.unit; steps-initial = none-steps.result; tenths-initial = tenths.result; unit-initial = 0; }; }
+      ranges-loop-tenths : { tenths : loop-tenths.tenths < (2 ^ 128); unit : loop-tenths.unit < (2 ^ 32); }
+      if-tenths-ge10240 : { is : 10240 ≤ loop-tenths.tenths; }
+      if-unit-lt4 : { is : loop-tenths.unit < 4; }
+      borrow-one : { new : Steps-Value; }
+      one : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old + 1⟧ where self = { old = loop-tenths.steps; new = borrow-one.new; }; }; }
+      tenths-2 : { result : ℕ; is : tenths-2.result ≡ (loop-tenths.tenths + 1023) / 1024; range : tenths-2.result < (2 ^ 128); }
+      unit : { result : ℕ; is : unit.result ≡ loop-tenths.unit + 1; range : unit.result < (2 ^ 32); }
+    goal loop-tenths-preserved, line 71 : measured.loop-tenths { this-call = this-call; args = args; bytes = args.bytes; steps = borrow-one.new; tenths = tenths-2.result; unit = unit.result; steps-initial = none-steps.result; tenths-initial = tenths.result; unit-initial = 0; }
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.words.crate.needs use measured-loop-tenths-preserved-goal
+      pub measured-loop-tenths-preserved {𝓁} : measured-loop-tenths-preserved-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      measured-loop-tenths-preserved known = grind_qf
+
+found 6 errors
