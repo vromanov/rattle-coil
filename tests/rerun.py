@@ -1,8 +1,8 @@
 """`all` runs again only what can come out another way. What the files decide is said once, first, and with no rerun.
 
-    py -I tests/rerun.py COIL PROJECT SCRATCH TOOLCHAIN
+    py -I tests/rerun.py COIL SCRATCH TOOLCHAIN
 
-PROJECT has `steps`, `buffer` and `words`. SCRATCH doesn't exist yet. TOOLCHAIN is a proved one.
+The project is a copy of `tests/libs`. SCRATCH doesn't exist yet. TOOLCHAIN is a proved one.
 """
 
 import os
@@ -11,7 +11,11 @@ import shutil
 import subprocess
 import sys
 
-coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from stand_in import slow  # noqa: E402
+
+coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+project = pathlib.Path(__file__).resolve().parent / "libs"
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
     if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
@@ -96,6 +100,7 @@ written(source, healthy)
 
 # A prover that is ended by somebody. `all` starts its pool's provers itself: what one of those left is proved by the
 # command of its own that `all` starts next. That command's prover is ended too: that can pass, so it runs again.
+slow(toolchain, 3000)
 running = subprocess.Popen(
     [str(coil), "all", str(crates / "words"), "--again"], env=environment, stdout=subprocess.PIPE,
     stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
@@ -122,6 +127,7 @@ def end(find: str) -> bool:
 
 
 ended = [end(of_pool), end(of_command)]
+slow(toolchain, 0)
 said = running.communicate()[0].replace("\r\n", "\n")
 check("a prover of the pool was ended", ended[0], said[-600:])
 check("and then one of a command", ended[1], said[-600:])

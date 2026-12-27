@@ -43,7 +43,7 @@ py -I tests/forgets.py out/coil.exe EMPTY TOOLCHAIN CRATES       # a plan that f
 py -I tests/licenses.py SCRATCH                                  # a release's missing license is named
 py -I tests/archive.py EMPTY                                     # what the zip of a release holds
 py -I tests/misfit.py out/coil.exe SCRATCH NEW TOOLCHAIN         # a fault of bugs.toml is told first
-py -I tests/rerun.py out/coil.exe SCRATCH NEW TOOLCHAIN          # `all` reruns only what can pass
+py -I tests/rerun.py out/coil.exe NEW TOOLCHAIN                  # `all` reruns only what can pass
 py -I tests/held.py out/coil.exe SCRATCH NEW TOOLCHAIN          # a file held for a moment is waited for
 py -I tests/waits.py out/coil.exe EMPTY TOOLCHAIN                # every wait is said, and ends
 py -I tests/stages.py out/coil.exe EMPTY TOOLCHAIN               # a step sees its inputs alone in a shared stage
@@ -60,7 +60,7 @@ The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder w
 
 ### Without the real prover
 
-For `pool.py` and `few_files.py` a stand-in can take the place of `rattle.exe`. It gives back what the real one
+For the tests that `tests/run.py` lists, a stand-in can take the place of `rattle.exe`. It gives back what the real one
 answered, from `tests/replay/records`, and proves nothing. One test takes three commands:
 
 ```
