@@ -13,6 +13,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import own  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 PROJECT = HERE.parent
 # What a plan reads of a library.
@@ -85,7 +88,6 @@ def lay_root(root: pathlib.Path, toolchain: pathlib.Path, crates: pathlib.Path) 
 
 def build(coil: pathlib.Path, tree: pathlib.Path) -> subprocess.CompletedProcess[str]:
     (tree / "out").mkdir()
-    shutil.copytree(PROJECT / "judge", tree / "judge")
     words = ["exe", str(tree / "coil"), str(tree / "out" / "coil.exe")]
     return subprocess.run([str(coil), *words], capture_output=True, text=True)
 
@@ -117,7 +119,7 @@ def main() -> int:
         for name in names:
             meaning, old, new, command = MUTATIONS[name]
             tree = work / name
-            for part in ("plan", "keep", "link", "table", "coil"):
+            for part in own.crates():
                 shutil.copytree(PROJECT / part, tree / part)
             source = tree / "plan" / "src" / "make.rt"
             text = source.read_text(encoding="utf-8")

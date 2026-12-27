@@ -13,6 +13,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import own  # noqa: E402
+
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
 for given in (toolchain,):
@@ -40,7 +43,7 @@ def run(program: pathlib.Path, *words: str) -> tuple[int, str]:
 
 
 source = scratch / "source"
-for crate in ("coil", "plan", "keep", "link", "table", "judge"):
+for crate in own.crates():
     shutil.copytree(repository / crate, source / crate)
 shutil.copytree(project / "steps", scratch / "project/steps")
 

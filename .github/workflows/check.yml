@@ -104,7 +104,7 @@ jobs:
       - name: coil all
         working-directory: ${{ github.event.repository.name }}
         env:
-          FOLDERS: ${{ inputs.folders || 'judge keep link plan table' }}
+          FOLDERS: ${{ inputs.folders || 'judge keep link plan same table' }}
         run: |
           $words = @(-split $env:FOLDERS)
           if ($env:GITHUB_EVENT_NAME -eq 'push') { $words += '--again' }

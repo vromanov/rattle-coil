@@ -166,7 +166,7 @@ Not proved:
 
 ```
 coil exe coil out/coil.exe            # coil itself
-coil all judge keep link plan table   # the proof and the planted bugs of its libraries
+coil all judge keep link plan same table   # the proof and the planted bugs of its libraries
 ```
 
 [The toolchain](docs/toolchain.md) says how to make a toolchain from the sources.
