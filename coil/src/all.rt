@@ -8,7 +8,7 @@ use crate::store;
 use crate::win::{Api, RUN_AGAIN, WAITING, program_path};
 use crate::notes;
 use crate::tidy::DELETED;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 
@@ -128,9 +128,11 @@ struct Ahead {
 
 /// Proves side by side all that isn't known: the steps of the builds, which the builds then find made, and the bugs,
 /// whose answers it gives by folder. `left` are the libraries whose build is stopped, `unfit` those whose `bugs.toml`
-/// has a fault. A problem here stops nothing: each command goes on its own.
+/// has a fault, and `outside` those whose bugs aren't in the sample that was asked for. A problem here stops nothing:
+/// each command goes on its own.
 fn prove_ahead(
-    reading: &mut Reading, libraries: &[(String, String)], left: &[String], unfit: &[String], full: bool, again: bool,
+    reading: &mut Reading, libraries: &[(String, String)], left: &[String], unfit: &[String], outside: &[(String, String)],
+    full: bool, again: bool,
 ) -> (BTreeMap<String, String>, BTreeMap<String, Ahead>) {
     let flag: &[&str] = if full { &["--full"] } else { &[] };
     let build_words = [&["build"], flag].concat();
@@ -143,7 +145,8 @@ fn prove_ahead(
         }
         let asked = question(reading, folder, name, &build_words);
         let is_built = !again && asked.and_then(|question| question.recall()).is_some();
-        let mut has_bugs = !unfit.contains(name) && Path::new(&format!("{folder}/bugs.toml")).is_file();
+        let mut has_bugs = !unfit.contains(name) && !outside.iter().any(|(one, _)| one == folder)
+            && Path::new(&format!("{folder}/bugs.toml")).is_file();
         if has_bugs {
             let asked = question(reading, folder, name, &bugs_words);
             has_bugs = again || asked.as_ref().and_then(|question| question.recall()).is_none();
@@ -185,12 +188,41 @@ fn prove_ahead(
     (answers.builds, ahead)
 }
 
+/// Under `--sample`, the folders and names of the libraries whose bugs are not run: those whose `bugs.toml` doesn't say
+/// that they belong to the sample. A project with lists of bugs of which none does is refused: it would pass with
+/// nothing tried.
+fn outside_sample(libraries: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
+    let (mut listed, mut sampled, mut outside) = (BTreeSet::new(), BTreeSet::new(), Vec::new());
+    for (folder, name) in libraries {
+        if !Path::new(&format!("{folder}/bugs.toml")).is_file() {
+            continue;
+        }
+        let project = folder.rsplit_once('/').map_or(".", |(project, _)| project);
+        listed.insert(project);
+        if crate::bugs::is_sampled(folder) {
+            sampled.insert(project);
+        } else {
+            outside.push((folder.clone(), name.clone()));
+        }
+    }
+    if let Some(project) = listed.difference(&sampled).next() {
+        let line = crate::bugs::SAMPLE;
+        return Err(format!(
+            "--sample runs the bugs of the libraries whose bugs.toml begins with `{line}`, and none below {project} does. \
+             Write that line at the top of the bugs.toml of each library whose bugs are the sample"
+        ));
+    }
+    Ok(outside)
+}
+
 /// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted. What the files
 /// say against a library is told first and once. A run that ends with neither yes nor no is run once more if its failure
 /// can pass, and then told as that.
-pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
+pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bool, String> {
     let api = Api::open()?;
     let libraries = named(&api, words)?;
+    let outside = if sample { outside_sample(&libraries)? } else { Vec::new() };
+    let is_outside = |folder: &String| outside.iter().any(|(one, _)| one == folder);
     // The libraries that have a `cfg` on the target: not all of them is proved for Windows.
     let mut partly = Vec::new();
     let program = program_path(&api)?.replace('\\', "/");
@@ -209,7 +241,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     }
     let build_words: &[&str] = if full { &["build", "--full"] } else { &["build"] };
     let stopped = stopped(&mut reading, &libraries, build_words, again);
-    let (mut built, mut ahead) = prove_ahead(&mut reading, &libraries, &stopped, &unfit, full, again);
+    let (mut built, mut ahead) = prove_ahead(&mut reading, &libraries, &stopped, &unfit, &outside, full, again);
     for (folder, name) in &libraries {
         if unfit.contains(name) && !stopped.contains(name) {
             tallies[1][1] += 1;
@@ -218,12 +250,12 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     for (folder, name) in &libraries {
         if stopped.contains(name) {
             tallies[0][1] += 1;
-            tallies[1][1] += usize::from(Path::new(&format!("{folder}/bugs.toml")).is_file());
+            tallies[1][1] += usize::from(!is_outside(folder) && Path::new(&format!("{folder}/bugs.toml")).is_file());
             continue;
         }
         let has_bugs = Path::new(&format!("{folder}/bugs.toml")).is_file();
         for (number, action) in ["build", "bugs"].into_iter().enumerate() {
-            if number == 1 && (!has_bugs || unfit.contains(name)) {
+            if number == 1 && (!has_bugs || unfit.contains(name) || is_outside(folder)) {
                 continue;
             }
             let mut told = vec![program.clone(), String::from(action), folder.clone()];
@@ -328,6 +360,11 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     }
     for (what, [wanted, of, known]) in ["builds", "bugs"].into_iter().zip(tallies) {
         println!("{what}: {wanted} of {of} as wanted, {known} of them known before");
+    }
+    if !outside.is_empty() {
+        let names: Vec<&str> = outside.iter().map(|(_, name)| name.as_str()).collect();
+        let of = if names.len() == 1 { "1 library" } else { &format!("{} libraries", names.len()) };
+        println!("bugs of {of} were NOT run: {}. Run `coil all` without --sample before a release", names.join(" "));
     }
     if !nothing.is_empty() {
         println!("they compile, and prove nothing by their own rule: {}", nothing.join(" "));

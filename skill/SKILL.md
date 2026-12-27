@@ -19,7 +19,7 @@ One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://githu
 | `coil trial CRATE --cost` | the 10 declarations that take most checking steps, all checked anew | a cold trial |
 | `coil build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. `nothing is proved` and `none: built and tried, foreign code` are no proof | 15 s to 3 min |
 | `coil bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml` are refused, or only the named ones. Each bug says what broke. Bugs in different functions share a run | 1 s for each bug |
-| `coil all FOLDER...` | `build` and `bugs` of each crate in the folders: only what changed and what rests on it is checked. One summary, and what failed is printed whole | 2 s if all is known |
+| `coil all FOLDER...` | `build` and `bugs` of each crate in the folders: only what changed and what rests on it is checked. One summary, and what failed is printed whole. `--sample` runs the bugs only of libraries whose `bugs.toml` begins with `sample = true`, and names the rest: no release check | 2 s if all is known |
 | `coil exe CRATE FILE.exe` | the program, for Windows, or for Linux with `--target x86_64-linux`. This checks no proof | 1 to 20 s |
 
 Before you write, and to find what is there already:

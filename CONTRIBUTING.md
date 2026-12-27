@@ -16,6 +16,9 @@ coil exe coil out/coil.exe            # the changed coil
 coil all judge keep link plan table   # the proof and the planted bugs of its libraries
 ```
 
+While you work, `coil all ... --sample` is the quicker check: every library is built, and the bugs run of the libraries
+alone whose `bugs.toml` begins with `sample = true`. A pull request and a release take the whole `all`.
+
 The tests try `out/coil.exe` on folders that they make. They need Python. `SCRATCH` is a folder for their files,
 `EMPTY` one that doesn't exist yet, and `CRATES` the folder `crates` of rattle-base.
 `TOOLCHAIN` is a proved toolchain of the tests' own, with its shared part, never the installed one: every test refuses
@@ -42,6 +45,7 @@ py -I tests/edits.py out/coil.exe PROJECT EMPTY TOOLCHAIN        # a build sees 
 py -I tests/first_user.py out/coil.exe EMPTY TOOLCHAIN           # what a first user meets
 py -I tests/target_note.py out/coil.exe EMPTY TOOLCHAIN          # a verdict says what isn't proved for Windows
 py -I tests/forgets.py out/coil.exe EMPTY TOOLCHAIN CRATES       # a plan that forgets a step is refused
+py -I tests/sample.py out/coil.exe NEW TOOLCHAIN                 # `all --sample` runs the marked bugs alone
 py -I tests/licenses.py SCRATCH                                  # a release's missing license is named
 py -I tests/archive.py EMPTY                                     # what the zip of a release holds
 py -I tests/misfit.py out/coil.exe SCRATCH NEW TOOLCHAIN         # a fault of bugs.toml is told first
@@ -75,6 +79,10 @@ py -I tests/pool.py out/coil.exe SCRATCH NEW                     # the test, on 
 
 `py -I tests/run.py out/coil.exe out/replay.exe TOOLCHAIN SCRATCH` runs all such tests side by side.
 `closed_bodies.py` asks the prover itself what a goal reads, so it has no records and needs the real one.
+Two faults can pass on the stand-in, so after a change of what they touch, run the test on a real toolchain:
+
+- a program that a killed run leaves behind (`few_files.py`): the small stand-in starts too fast to be caught,
+- a build that reads a trial's damaged cache (`pool.py`): a recorded answer doesn't depend on any cache.
 
 "No record of this call" means that the call differs from every recorded one: its words, or a file of a library.
 "Names other library files than the recorded one" means that `coil` drops, doubles or adds a file of a library.

@@ -41,12 +41,38 @@ fn finished(mut fields: [Option<String>; 5]) -> Result<Bug, String> {
     })
 }
 
+/// The line by which a `bugs.toml` says that its bugs belong to the sample that `all --sample` runs.
+pub const SAMPLE: &str = "sample = true";
+
+/// The text without that line, if it begins with it: it is the first line that is no comment and not empty. The line
+/// is `coil`'s own, and the rest is a list of bugs as ever.
+fn without_sample(text: &str) -> Option<String> {
+    let mut at = 0;
+    for line in text.split('\n') {
+        let said = line.trim();
+        if said == SAMPLE {
+            return Some(format!("{}{}", &text[..at], &text[at + line.trim_end_matches('\r').len()..]));
+        }
+        if !said.is_empty() && !said.starts_with('#') {
+            return None;
+        }
+        at += line.len() + 1;
+    }
+    None
+}
+
+/// Whether the bugs of the folder's library belong to the sample.
+pub fn is_sampled(folder: &str) -> bool {
+    std::fs::read_to_string(format!("{folder}/bugs.toml")).is_ok_and(|text| without_sample(&text).is_some())
+}
+
 /// The bugs of the folder's `bugs.toml`, read and checked.
 fn listed(folder: &str) -> Result<Vec<Bug>, String> {
     let listed = format!("{folder}/bugs.toml");
     let text = std::fs::read_to_string(&listed).map_err(|_| {
         format!("{listed} is missing: it lists the bugs as [[bug]] tables with name, meaning, old and new")
     })?;
+    let text = without_sample(&text).unwrap_or(text);
     let items = judge::toml::read(text.as_bytes()).map_err(|at| {
         let line = text.as_bytes()[..at].iter().filter(|&&byte| byte == b'\n').count() + 1;
         format!("{listed}:{line}: only comments, [[bug]] and key = \"text\" can stand here")

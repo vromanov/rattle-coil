@@ -13,7 +13,7 @@ below the current one, such as `lines`. The crates that they depend on are found
 | `coil trial FOLDER [--full] [--cost]` | shows the open goals of one crate. `--full` shows what is known at each. `--cost` checks all of it anew and names the 10 declarations that take most checking steps |
 | `coil build FOLDER [--full] [--again]` | gives the verdict: proves the crate and all below it |
 | `coil bugs FOLDER [NAME...] [--full] [--again] [--alone]` | says which planted bugs of `bugs.toml` are refused |
-| `coil all FOLDER... [--full] [--again]` | `build` and `bugs` of each crate in the folders, and one summary |
+| `coil all FOLDER... [--full] [--again] [--sample]` | `build` and `bugs` of each crate in the folders, and one summary |
 
 ```
 > coil trial lines
@@ -32,6 +32,10 @@ bugs: 2 of 2 as wanted, 0 of them known before
   of their builds, their healthy trials and their bugs. Each starts as soon as what it reads is there. A library whose
   steps all pass is judged there, in the words of `build`, and its bugs are answered in the words of `bugs`. A step
   that fails is left to `build`, which runs it alone and tells why. The answers come in the order of the libraries.
+- `all --sample` builds every library, and runs the bugs only of those whose `bugs.toml` begins with `sample = true`,
+  after comments alone. Its end names the libraries whose bugs did not run. A project with lists of bugs of which none
+  has the line is refused, before anything is proved. What the sample refused is kept, so a whole `all` later doesn't
+  repeat it. A release takes a whole `all`.
 - `all` reads each shared proof once, after it opens, and judges every library from that. A `build` reads them each
   time it runs.
 - Each program that proves takes a place of the computer: one for each 2 processors and 4 GB of memory, at most 16, over
