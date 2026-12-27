@@ -33,7 +33,8 @@ def run(*words: str) -> tuple[int, str]:
 
 def table(said: str) -> list[str]:
     lines = said.splitlines()
-    return lines[lines.index(COLUMNS) + 1:] if COLUMNS in lines else []
+    # The rows are indented, and what follows the table is not.
+    return [line for line in lines[lines.index(COLUMNS) + 1:] if line.startswith("  ")] if COLUMNS in lines else []
 
 
 code, said = run("new", "crates/counter")
