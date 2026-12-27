@@ -349,9 +349,12 @@ impl Store {
     /// Deletes the stages of the copies that `bugs`, `needless`, `find` and `lazy` tried: no later run takes them, and
     /// each library would keep its own. So do the files that this run copied for its programs.
     pub fn drop_copies(&self) -> Result<(), String> {
+        // The list of the digests lies right in the state.
+        let state = self.cache.rsplit_once('/').map_or(".", |(state, _)| state);
         for entry in list(&self.api, &self.stages)? {
             if entry.name.starts_with("bug") {
-                self.remove(&format!("{}/{}", self.stages, entry.name))?;
+                // Thousands of names each: the sweeper deletes them, and no run waits for it.
+                crate::tidy::discard_folder(&self.api, state, &format!("{}/{}", self.stages, entry.name))?;
             }
         }
         self.drop_inputs()

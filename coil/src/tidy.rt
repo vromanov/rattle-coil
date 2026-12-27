@@ -190,10 +190,15 @@ fn moved(api: &Api, path: &str, trash: &str) -> Result<bool, String> {
 /// Discards these parts of a state, which `sweep` deletes after the run. A part that can't be moved is deleted now.
 pub fn discard(api: &Api, state: &str, parts: &[&str]) -> Result<(), String> {
     for part in parts {
-        let path = format!("{state}/{part}");
-        if !moved(api, &path, &format!("{state}/{GONE}"))? {
-            store::remove(api, &path)?;
-        }
+        discard_folder(api, state, &format!("{state}/{part}"))?;
+    }
+    Ok(())
+}
+
+/// Discards a file or folder of a state, as `discard` does: one rename, whatever it holds.
+pub fn discard_folder(api: &Api, state: &str, path: &str) -> Result<(), String> {
+    if !moved(api, path, &format!("{state}/{GONE}"))? {
+        store::remove(api, path)?;
     }
     Ok(())
 }
