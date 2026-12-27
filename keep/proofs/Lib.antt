@@ -12,8 +12,11 @@ from Rattle.keep.types use Read
 
 from Rattle.keep.specs use escaped, item, listed, named, read, empty, decoded
 from Rattle.keep.crate.needs use
-  has_to_run-loop-i-preserved-goal, items-loop-i-init-goal, items-loop-i-preserved-goal, item-loop-i-init-goal,
-  item-loop-i-preserved-goal, item-returns-goal, close-returns-goal, text-loop-i-init-goal, text-loop-i-preserved-goal
+  items-loop-i-preserved-goal, item-loop-i-preserved-goal, item-returns-goal, close-returns-goal,
+  text-loop-i-preserved-goal
+use Rattle.alloc.specs.Lemmas.Lists as found_1
+from native.List use take_left
+
 
 pub take_all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≡ i → take i xs ≡ xs
 take_all [] i past = grind (take)
@@ -87,29 +90,12 @@ pub arranged : (a b c : List ℕ)
   → (a ++ [ 1, 2 ] ++ b ++ [ 1, 2 ] ++ c) ++ [ 1, 2 ] ≡ a ++ 1 ∷ 2 ∷ (b ++ 1 ∷ 2 ∷ (c ++ [ 1, 2 ]))
 arranged [] b c = ap (λ t. 1 ∷ 2 ∷ t) (tail_closed b c)
 arranged (x ∷ a) b c = ap (λ t. x ∷ t) (arranged a b c)
-pub ruleset default_tactic = (auto, take_all, read_text, arranged)
+pub ruleset default_tactic = (auto, take_all, read_text, arranged, found_1.take_next, take_left)
+
 
 
 pub listed_two : (x y : List ℕ) → listed [ x, y ] ≡ item x ++ item y
 listed_two x y = grind (listed, append-nil)
-
-pub has_to_run-loop-i-preserved {𝓁} : has_to_run-loop-i-preserved-goal {𝓁}
-has_to_run-loop-i-preserved known =
-  let made = known.args.made_with.now in
-  let now = known.args.now.now in
-  let i : ℕ = known.loop-i.i in
-  let inside : known.i.result ≤ length now = grind (at_bound now i known.element-now.is, known.i.is) in
-  let next : take known.i.result made ≡ take known.i.result now =
-    ap (λ n. take n made) known.i.is ∙
-      take_next made i known.element-made_with.is ∙
-      grind (known.loop-i.invariant.2, known.if-made_with-now.is) ∙
-      sym (take_next now i known.element-now.is) ∙
-      ap (λ n. take n now) (sym known.i.is) in
-  (inside, known.loop-i.invariant.1, next)
-
-pub items-loop-i-init {𝓁} : items-loop-i-init-goal {𝓁}
-items-loop-i-init known =
-  grind (take, listed, append-nil)
 
 pub items-loop-i-preserved {𝓁} : items-loop-i-preserved-goal {𝓁}
 items-loop-i-preserved known =
@@ -122,10 +108,6 @@ items-loop-i-preserved known =
   let inside : known.i.result ≤ length list = grind (at_bound list i known.element-list.is, known.i.is) in
   (inside, grind (auto, next, known.item.ensures.value, known.deref.ensures.value, known.loop-i.invariant.1,
     append_assoc))
-
-pub item-loop-i-init {𝓁} : item-loop-i-init-goal {𝓁}
-item-loop-i-init known =
-  grind (take, escaped, append-nil)
 
 pub item-loop-i-preserved {𝓁} : item-loop-i-preserved-goal {𝓁}
 item-loop-i-preserved known =
@@ -155,11 +137,6 @@ item-returns known =
 pub close-returns {𝓁} : close-returns-goal {𝓁}
 close-returns known =
   grind (known.push.ensures.value, known.push-2.ensures.value, append_assoc)
-
-pub text-loop-i-init {𝓁} : text-loop-i-init-goal {𝓁}
-text-loop-i-init known =
-  grind (take, named, listed, append-nil, append_assoc, known.items.ensures.value, known.close.ensures.value,
-    known.items-2.ensures.value, known.close-2.ensures.value, known.new-out.ensures.value)
 
 pub text-loop-i-preserved {𝓁} : text-loop-i-preserved-goal {𝓁}
 text-loop-i-preserved known =
