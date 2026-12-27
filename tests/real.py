@@ -6,7 +6,8 @@
 
 TOOLCHAIN is a proved toolchain of the tests' own, never the installed one. SCRATCH doesn't exist yet, on the drive of
 TOOLCHAIN. CRATES is the folder `crates` of the disk map, whose `crates.paths` names the crates of the other
-repositories: some tests need both. `--other` and `--port` add the two tests that need them. A test that fails keeps its
+repositories: some tests need both. `--other` and `--port` add the two tests that need them,
+and COIL_GCC names the `gcc.exe` that the one with `--other` makes a stand-in with. A test that fails keeps its
 folder in SCRATCH, with what it printed.
 
 Most tests run side by side, `--jobs` of them. Those that change the toolchain, hold its files, or time what waits for
@@ -90,7 +91,7 @@ def run(name: str, words: list[str], places: dict[str, str], crates: pathlib.Pat
         shutil.copytree(crates / first, own / "rattle", ignore=shutil.ignore_patterns("logs", "out", "*.exe"))
     given = [word.format(project=own / "crates", rattle=own / "rattle", new=own / "new", empty=own / "empty", **places)
              for word in words]
-    environment = {key: value for key, value in os.environ.items() if not key.startswith("COIL_")}
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("COIL_") or key == "COIL_GCC"}
     # A test that names no home of its own writes into its folder here, and never into the user's.
     environment["COIL_HOME"] = str(own / "home")
     environment["COIL_TOOLCHAIN"] = places["toolchain"]
