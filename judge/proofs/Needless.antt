@@ -38,10 +38,6 @@ front_is_take kind (x ∷ rest) (suc n) count =
       absurd (omega (ap length same, count))
   ]
 
-pub tried_no_answers : (wanted : List ℕ) (tried : List (List ℕ)) → tried_answer wanted tried [] ≡ none
-tried_no_answers wanted [] = refl
-tried_no_answers wanted (one ∷ tried) = refl
-
 pub marked_here : (marks : List Bool) (i : ℕ) (mark : Bool) → get_elem? marks i ≡ some mark → marked_at marks i ≡ mark
 marked_here [] i mark found = absurd (grind only found)
 marked_here (first ∷ marks) zero mark found = grind

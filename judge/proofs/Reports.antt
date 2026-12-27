@@ -45,4 +45,3 @@ other_count named (x ∷ xs) (y ∷ ys) differ = grind (auto, other_count named 
 pub promise_is_goal : (i j : ℕ) (lines : List (List ℕ)) → first_promise i lines ≡ some j → found (first_goal i lines) ≡ true
 promise_is_goal i j [] named = absurd (grind only named)
 promise_is_goal i j (line ∷ rest) named = grind (auto, promise_is_goal (i + 1) j rest)
-
