@@ -387,6 +387,7 @@ pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     }
     let mut opened = trial::open(folder, "build", true)?;
     opened.run.stored = !again;
+    opened.hash_shared(again)?;
     // With `again` the steps read the files themselves: one way without the pack stays.
     if !again {
         opened.pack_steps()?;

@@ -297,7 +297,7 @@ fn open_project(wanted: &Wanted, full: bool, again: bool, once: &mut Once) -> Re
         logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(), failed: None,
     };
     std::mem::swap(once, &mut project.opened.run.store.once);
-    let hashed = hash_shared(&mut project, again);
+    let hashed = project.opened.hash_shared(again);
     // The builds' steps take the pack as `build`'s do, and with `again` they read the files as its do.
     let packed = if again { Ok(()) } else { project.opened.pack_steps() };
     let made = hashed.and(packed).and_then(|()| planned(&mut project, wanted, full));
@@ -310,19 +310,6 @@ fn open_project(wanted: &Wanted, full: bool, again: bool, once: &mut Once) -> Re
             Err(problem)
         }
     }
-}
-
-/// The large files of what all projects share, and the pack that a build's steps are given, are read for their digests
-/// side by side: one after another they took seconds of each run, also of one with nothing to prove.
-fn hash_shared(project: &mut Project, again: bool) -> Result<(), String> {
-    let steps = project.opened.planned.steps.iter();
-    let shared = steps.filter(|step| step.outputs.first().is_some_and(|output| is_shared(&trial::text(output))));
-    let names: Vec<String> = shared.flat_map(|step| texts(&step.outputs)).collect();
-    let store = &mut project.opened.run.store;
-    let file = format!("{}/{}", store.shared, pack::FILE);
-    let is_given = !again && pack::IS_USED && pack::is_checked(&file, &store.part());
-    let also = if is_given && !store.once.packs.contains_key(&file) { vec![file] } else { Vec::new() };
-    store.hash_ahead(&names, &also)
 }
 
 fn planned(project: &mut Project, wanted: &Wanted, full: bool) -> Result<(), String> {
