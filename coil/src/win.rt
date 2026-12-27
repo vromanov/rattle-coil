@@ -202,19 +202,47 @@ pub struct Entry {
     pub file: u64,
     pub attributes: u32,
     pub size: u64,
+    /// The bytes that the disk has given it: whole clusters, which can be 1 MiB. A folder's is not said here: `taken`.
+    pub taken: u64,
     /// The time of the last write, as `stat` gives it.
     pub written: u64,
 }
 
+/// The bytes that the disk has given this file, or this folder for its list of names. Nothing if there is none.
+pub fn taken(api: &Api, path: &str) -> u64 {
+    let units = path_units(path);
+    // No access but to the attributes, shared with all, also a folder.
+    let handle = call(api.kernel.get("CreateFileW"), &[units.as_ptr() as usize, 0, 7, 0, 3, 0x0200_0000, 0]);
+    if handle == usize::MAX {
+        return 0;
+    }
+    let bytes = allocated(api, handle);
+    close(api, handle);
+    bytes
+}
+
+fn allocated(api: &Api, handle: usize) -> u64 {
+    // FileStandardInfo: the allocated size is its first number.
+    let mut data = [0u64; 3];
+    let done = call(api.kernel.get("GetFileInformationByHandleEx"), &[handle, 1, data.as_mut_ptr() as usize, 24]);
+    if done as u32 == 0 { 0 } else { data[0] }
+}
+
 /// Each name in the folder, or nothing if there is no such folder. It opens the folder once, and no file in it.
 pub fn list(api: &Api, folder: &str) -> Result<Vec<Entry>, String> {
+    Ok(listed(api, folder)?.0)
+}
+
+/// `list`, and the bytes that the disk has given the folder for that list, which the same opening says.
+pub fn listed(api: &Api, folder: &str) -> Result<(Vec<Entry>, u64), String> {
     let units = path_units(folder);
     // FILE_LIST_DIRECTORY, shared with all, the folder itself.
     let handle = call(api.kernel.get("CreateFileW"), &[units.as_ptr() as usize, 1, 7, 0, 3, 0x0200_0000, 0]);
     let mut entries = Vec::new();
     if handle == usize::MAX {
-        return Ok(entries);
+        return Ok((entries, 0));
     }
+    let own = allocated(api, handle);
     let mut data: Vec<u64> = vec![0; 8192];
     // FileIdBothDirectoryRestartInfo, then FileIdBothDirectoryInfo until there is nothing more.
     let mut class = 11;
@@ -228,7 +256,8 @@ pub fn list(api: &Api, folder: &str) -> Result<Vec<Entry>, String> {
         }
         class = 10;
         // FILE_ID_BOTH_DIR_INFO: the next one's offset at 0, the time of the last write at 24, the size at 40, the
-        // attributes at 56, the name's length in bytes at 60, the file's number at 96, and the name at 104.
+        // allocated size at 48, the attributes at 56, the name's length in bytes at 60, the file's number at 96, and the
+        // name at 104.
         let mut start = 0;
         loop {
             let number = |offset: usize| (data[(start + offset) / 8] >> (8 * ((start + offset) % 8))) as u32;
@@ -239,8 +268,8 @@ pub fn list(api: &Api, folder: &str) -> Result<Vec<Entry>, String> {
             }
             let name = text(&name);
             if name != "." && name != ".." {
-                let [written, size, file] = [24, 40, 96].map(|offset| data[(start + offset) / 8]);
-                entries.push(Entry { name, file, attributes: number(56), size, written });
+                let [written, size, taken, file] = [24, 40, 48, 96].map(|offset| data[(start + offset) / 8]);
+                entries.push(Entry { name, file, attributes: number(56), size, taken, written });
             }
             let next = number(0) as usize;
             if next == 0 {
@@ -252,5 +281,5 @@ pub fn list(api: &Api, folder: &str) -> Result<Vec<Entry>, String> {
     let ended = last_error();
     close(api, handle);
     // ERROR_NO_MORE_FILES
-    if ended == 18 { Ok(entries) } else { Err(format!("{folder} can't be listed, Windows error {ended}")) }
+    if ended == 18 { Ok((entries, own)) } else { Err(format!("{folder} can't be listed, Windows error {ended}")) }
 }

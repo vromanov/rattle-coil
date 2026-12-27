@@ -398,7 +398,7 @@ fn fill(api: &Api, stage: &str, project: &str, built: &str, crates: &[Crate], as
                 None => (file, data),
             };
             let data = if is_root && matches!(one.place, Place::Project(_)) {
-                // The first line of each root of the copy: the lab's roots name Linux, and Rust's have none.
+                // The first line of each root of the copy names the system, in place of its own line, which can name Linux.
                 let mut targeted = format!("#![targets(\"{system}\")]\n").into_bytes();
                 for line in data.split_inclusive(|&byte| byte == b'\n') {
                     if !line.starts_with(b"#![targets") {

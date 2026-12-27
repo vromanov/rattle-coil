@@ -10,6 +10,7 @@
 use crate::chosen;
 use crate::sha::hex_digest;
 use crate::store;
+use crate::trial;
 use crate::win::{Api, copy_file};
 use std::fs;
 use std::path::Path;
@@ -107,12 +108,19 @@ fn header(file: &[u8]) -> usize {
     0
 }
 
+/// What the file `HEADERS` begins with, which travels beside the table.
+const KEPT: &str = "The modules in src are those of Rattle's model of x86 that its logic takes, changed by coil as \
+logic/linux/table/call_table.bzl of the port changes them: each `X86.` and `X86User.` became `RattleCallTable.`.\n\
+Each began with the comment that is kept here for it. The files are without it, since logic/linux/table/model.lock has\n\
+the sums of what follows the comment, and the table has to be the same as the port's.\n\n";
+
 /// Writes the call table below `to`: each module of the port's model that `model.lock` names, under the table's name,
-/// and the files that list the modules of each folder.
+/// and the files that list the modules of each folder. The copyright comments go beside `to`, into `HEADERS`.
 pub fn call_table(api: &Api, port: &str, to: &str) -> Result<(), String> {
     let lock = format!("{port}/rattle/logic/linux/table/model.lock");
     let lines = fs::read_to_string(&lock).map_err(|error| format!("{lock} can't be read: {error}"))?;
     let mut modules: Vec<Vec<u8>> = Vec::new();
+    let mut headers = KEPT.as_bytes().to_vec();
     for line in lines.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         let [sum, path] = words.as_slice() else {
@@ -124,13 +132,17 @@ pub fn call_table(api: &Api, port: &str, to: &str) -> Result<(), String> {
         };
         let from = format!("{port}/x86-model/{path}");
         let file = fs::read(&from).map_err(|error| format!("{from} can't be read: {error}"))?;
-        let body = &file[header(&file)..];
+        let (comment, body) = file.split_at(header(&file));
         if hex_digest(api, body)? != *sum {
             return Err(format!("{from} differs from what model.lock says: is the checkout changed, or its line ends?"));
         }
         store::write(&format!("{to}/{module}.antt"), &table::renamed(body))?;
         modules.push(module.as_bytes().to_vec());
+        headers.extend_from_slice(format!("{module}.antt:\n").as_bytes());
+        headers.extend_from_slice(comment);
+        headers.push(b'\n');
     }
+    store::write(&format!("{}/HEADERS", trial::parent(to)), &headers)?;
     let mut lists: Vec<(String, String)> = Vec::new();
     for child in table::children(&modules) {
         let folder = String::from_utf8_lossy(&child.folder).into_owned();

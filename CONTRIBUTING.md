@@ -17,11 +17,12 @@ coil all judge keep link plan table   # the proof and the planted bugs of its li
 ```
 
 The tests try `out/coil.exe` on folders that they make. They need Python. `SCRATCH` is a folder for their files,
-`EMPTY` one that doesn't exist yet, and `TOOLCHAIN` a proved toolchain:
+`EMPTY` one that doesn't exist yet, `TOOLCHAIN` a proved toolchain and `CRATES` the folder `crates` of rattle-base:
 
 ```
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN     # a kept answer is of its text alone
 py -I tests/key.py out/coil.exe PROJECT EMPTY TOOLCHAIN         # which changes of coil drop the kept answers
+py -I tests/logic.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # new digests of the logic drop a trial's cache
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN       # no file is changed by a second name
@@ -29,6 +30,9 @@ py -I tests/tidy.py out/coil.exe SCRATCH EMPTY TOOLCHAIN        # the limit of w
 sh tests/kept_searches.sh out/coil.exe EMPTY                    # when lazy, needless and find give a kept answer
 sh tests/needless_lemmas.sh out/coil.exe EMPTY                  # which lemmas of a rule set can go
 py -I tests/chosen.py out/coil.exe PROJECT EMPTY TOOLCHAIN PORT PROGRAMS   # a new toolchain beside the one in use
+py -I tests/edits.py out/coil.exe PROJECT EMPTY TOOLCHAIN        # a build sees each edit
+py -I tests/forgets.py out/coil.exe EMPTY TOOLCHAIN CRATES       # a plan that forgets a step is refused
+py -I tests/licenses.py SCRATCH                                  # a release's missing license is named
 ```
 
 The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of
@@ -83,3 +87,6 @@ Before each release:
 1. Build `coil` with itself: `coil exe coil out/coil.exe`, then `out/coil.exe exe coil out/release.exe`.
 2. Run `out/release.exe all --again` once over each of the four repositories of Rattle libraries. It takes no kept
    answer, so a source that is wrongly out of the [key](docs/commands.md#kept-answers) shows here.
+3. Make the folder `licenses` for the zip: `py -I release/licenses.py PORT SOURCES FOLDER licenses`, with the words
+   of the [`coil dll`](docs/toolchain.md) that built the release's `antt.dll`. If it names a missing text, find out
+   why. Don't write the text by hand.

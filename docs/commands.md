@@ -193,7 +193,7 @@ toolchain lies there, else `%LOCALAPPDATA%\coil`.
 | `COIL_TOOLCHAIN` | the toolchain. Without it: the one that `current` in the home names, else `toolchain` there |
 | `COIL_STATE` | the folder of outputs. Without it: `states/<a number of the project folder>` in the home |
 | `COIL_SHARED` | what all projects share. Without it: `proved` in the toolchain. It has to be on the toolchain's disk |
-| `COIL_LIMIT_GB` | what all states may take, in GB of 10⁹ bytes. Without it: 10 |
+| `COIL_LIMIT_GB` | what the states and the proved parts may take on the disk, in GB of 10⁹ bytes. Without it: 40. The state of the run stays, also above it |
 | `COIL_DAYS` | a state that no run used for so many days is deleted. Without it: 14 |
 | `COIL_TIMES` | set it, and each step prints its seconds |
 

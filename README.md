@@ -43,13 +43,14 @@ You need:
 
 - Windows 11, 64-bit,
 - 16 GB of memory,
-- about 4 GB of disk for the toolchain and its proofs, and up to 10 GB for what `coil` keeps.
+- disk for the toolchain and its proofs, about 4 GB of contents, and up to 40 GB for what `coil` keeps. A disk with large
+  clusters takes more for the same files: with clusters of 1 MiB the proofs alone take 10 GB.
 
 ### Get `coil`
 
-**There is no release yet.** A release will be one file, `coil-X.Y.Z-windows-x64.zip`, with `coil.exe`, the toolchain
-and the proved standard library, and its checksum in `SHA256SUMS`. Until then you need a copy of `coil.exe` to
-[build it from source](docs/toolchain.md), so today only people who have one can go on.
+**There is no release yet.** A release will be one file, `coil-X.Y.Z-windows-x64.zip`, with `coil.exe`, the toolchain,
+the proved standard library and the folder `licenses`, and its checksum in `SHA256SUMS`. Until then you need a copy of
+`coil.exe` to [build it from source](docs/toolchain.md), so today only people who have one can go on.
 
 The program is not signed. At the first start of a downloaded copy, Windows SmartScreen shows **Windows protected
 your PC**, with an unknown publisher. Before you go on, check that the file is the released one:
