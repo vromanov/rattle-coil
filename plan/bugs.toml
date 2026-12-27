@@ -1,3 +1,5 @@
+sample = true
+
 # Deliberate bugs. In each, `old` occurs exactly once in the file and is replaced by `new`.
 
 [[bug]]
