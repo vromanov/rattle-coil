@@ -676,11 +676,23 @@ pub fn shared_folders(toolchain: &str) -> String {
     variable("COIL_SHARED").unwrap_or_else(|| format!("{toolchain}/proved"))
 }
 
+/// Makes the folder of a shared part. Two first runs can meet here: one makes it, and the other waits. Without the lock
+/// both gave themselves the rights at once, and each could delete what the other had made.
+fn shared_folder(run: &Run, shared: &str) -> Result<(), String> {
+    let beside = parent(shared);
+    std::fs::create_dir_all(beside).map_err(|error| format!("{beside} can't be made: {error}"))?;
+    let what = "another run makes the folder of what all projects share: waiting for it";
+    let making = wait_lock(&run.store.api, &format!("{shared}.lock"), what)?;
+    let made = run.store.folder(shared);
+    close(&run.store.api, making);
+    made
+}
+
 /// Makes the shared part of this toolchain if it isn't there with its grant, which it gets while it is empty. With
 /// `anew`, what it had goes, and the lock stays held until the run ends it.
 fn open_shared(run: &mut Run, anew: bool) -> Result<(), String> {
     let shared = run.store.shared.clone();
-    run.store.folder(&shared)?;
+    shared_folder(run, &shared)?;
     let marker = format!("{shared}/granted");
     if anew || !run.store.exists(&marker) {
         run.lock_shared()?;
@@ -742,6 +754,7 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
     let clock = Clock::open(&api, format!("{state}/logs/times.log"), is_loud, &format!("{command} {folder}"));
     let begun = Instant::now();
 
+    crate::place::settle(&api, &toolchain_folder)?;
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
     let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder.clone(), crates: Known::new() };
     // A build proves each library's tests, as Bazel does.

@@ -23,6 +23,7 @@ The tests try `out/coil.exe` on folders that they make. They need Python. `SCRAT
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN     # a kept answer is of its text alone
 py -I tests/key.py out/coil.exe PROJECT EMPTY TOOLCHAIN         # which changes of coil drop the kept answers
 py -I tests/logic.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # new digests of the logic drop a trial's cache
+py -I tests/place.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # a toolchain at a new place, two first runs at once
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN       # no file is changed by a second name
@@ -33,6 +34,7 @@ py -I tests/chosen.py out/coil.exe PROJECT EMPTY TOOLCHAIN PORT PROGRAMS   # a n
 py -I tests/edits.py out/coil.exe PROJECT EMPTY TOOLCHAIN        # a build sees each edit
 py -I tests/forgets.py out/coil.exe EMPTY TOOLCHAIN CRATES       # a plan that forgets a step is refused
 py -I tests/licenses.py SCRATCH                                  # a release's missing license is named
+py -I tests/archive.py EMPTY                                     # what the zip of a release holds
 ```
 
 The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of
@@ -90,3 +92,6 @@ Before each release:
 3. Make the folder `licenses` for the zip: `py -I release/licenses.py PORT SOURCES FOLDER licenses`, with the words
    of the [`coil dll`](docs/toolchain.md) that built the release's `antt.dll`. If it names a missing text, find out
    why. Don't write the text by hand.
+4. Prove the release's toolchain with its own `coil`: `out/release.exe lay tests/toolchain.txt PORT PROGRAMS FOLDER`,
+   then `out/release.exe prepare FOLDER`.
+5. `py -I release/archive.py VERSION out/release.exe FOLDER licenses out/dist` writes the zip and its `SHA256SUMS`.

@@ -17,5 +17,6 @@ The first version that others can use.
 - `dll` and `rattle`: `antt.dll` and `rattle.exe` built on Windows from a fork of the port, the same bytes from any
   folder, with a map of the functions of `rattle.exe`.
 - Kept answers: the same question is answered at once, also after a change that can't alter the answer.
+- A proved toolchain can be copied to another computer: it is checked there file by file, and proves nothing again.
 - The Apache License 2.0.
 - The folder `licenses` of a release, made from the sources by `release/licenses.py`.

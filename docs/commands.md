@@ -147,6 +147,11 @@ prepare changes nothing for anyone. A run keeps the toolchain that it started wi
 that are older than the one in use and the one before it are deleted, unless a run holds them. A toolchain in another
 folder is taken by `COIL_TOOLCHAIN` only.
 
+A proved toolchain can be copied to another folder or computer, such as in the zip of a release. `prepare` notes the
+digest of each of its files. At the first run at the new place `coil` reads each file against that list, once. Then it
+lets the prover read the proofs, so nothing is proved again. A file that differs, is missing or wasn't noted is named,
+and the run ends with 2. Nothing is deleted. `pack/` alone may be left out: a trial then reads from disk.
+
 ## Kept answers
 
 A `build`, `bugs`, `lazy`, `needless` or `find` that came out as wanted is kept. The same question gets the same answer

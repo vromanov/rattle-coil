@@ -297,6 +297,7 @@ fn sources_digest(api: &Api, toolchain_key: &str, crates: &[Crate]) -> Result<St
 /// Where `coil prepare` keeps the standard library's built crates, and the toolchain's key. If they aren't there, a `prepare` that is at work is
 /// waited for: this command writes none of them.
 fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate]) -> Result<(String, String), String> {
+    crate::place::settle(&api, toolchain_folder)?;
     let mut known = Store::new(api, toolchain_folder, state, Vec::new(), "exe")?;
     let key = known.toolchain_key()?;
     known.save()?;

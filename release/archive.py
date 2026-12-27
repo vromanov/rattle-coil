@@ -1,0 +1,64 @@
+"""Makes the zip of a release and its `SHA256SUMS`.
+
+    py -I release/archive.py VERSION COIL_EXE TOOLCHAIN LICENSES OUT
+
+TOOLCHAIN is a folder that `coil prepare` of this COIL_EXE proved: its list `contents` says what goes in. LICENSES is
+what `release/licenses.py` made. OUT gets `coil-VERSION-windows-x64.zip` and `SHA256SUMS`. The pack stays out: it is a
+third of the zip, and a trial reads from disk without it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sys
+import zipfile
+from collections.abc import Iterator
+from pathlib import Path
+
+CONTENTS = "contents"
+PLACED = "placed"
+GRANTED = "granted"
+
+
+def noted(toolchain: Path) -> Iterator[str]:
+    """Each file of the toolchain that the zip holds, by its name below it."""
+    listed = (toolchain / CONTENTS).read_text(encoding="utf-8").splitlines()
+    names = [line.split(" ", 1)[1] for line in listed]
+    yield from (name for name in names if "/pack/" not in name)
+    # Without its mark a shared part would be made anew, and what is in it deleted.
+    yield from sorted({f"proved/{name.split('/')[1]}/{GRANTED}" for name in names if name.startswith("proved/")})
+    yield CONTENTS
+    # It holds this computer's number of `toolchain.txt`, so the user's `coil` finds itself at a new place.
+    yield PLACED
+
+
+def entries(coil: Path, toolchain: Path, licenses: Path) -> Iterator[tuple[Path, str]]:
+    yield coil, "coil.exe"
+    yield from ((toolchain / name, f"toolchain/{name}") for name in noted(toolchain))
+    yield from (
+        (file, f"licenses/{file.relative_to(licenses).as_posix()}")
+        for file in sorted(licenses.rglob("*"))
+        if file.is_file()
+    )
+
+
+def main(version: str, coil: Path, toolchain: Path, licenses: Path, out: Path) -> int:
+    wanted = list(entries(coil, toolchain, licenses))
+    missing = [str(file) for file, _ in wanted if not file.is_file()]
+    if missing or not (licenses / "LICENSE").is_file():
+        print("\n".join(missing or [f"{licenses} has no LICENSE: release/licenses.py makes it"]), file=sys.stderr)
+        return 1
+    out.mkdir(parents=True, exist_ok=True)
+    archive = out / f"coil-{version}-windows-x64.zip"
+    with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zipped:
+        for file, name in wanted:
+            zipped.write(file, name)
+    with archive.open("rb") as made:
+        digest = hashlib.file_digest(made, "sha256").hexdigest()
+    (out / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n", encoding="utf-8", newline="\n")
+    print(f"{archive}: {len(wanted)} files, {archive.stat().st_size / 1e6:.0f} MB")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1], *(Path(word).resolve() for word in sys.argv[2:])))

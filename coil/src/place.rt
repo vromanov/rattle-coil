@@ -1,0 +1,157 @@
+//! A toolchain that is new at its place, such as one unpacked from the zip of a release. A zip carries neither rights nor
+//! file numbers: the prover could read no proof, and `coil prepare` would prove everything again. So `prepare` notes the
+//! digest of each file, and where it did. The first run at another place reads each file against that list, refuses
+//! one that differs by its name, and only then gives the rights and makes the marks. It deletes nothing. Nothing here
+//! is promised: `tests/place.py` tries it.
+
+use crate::answers;
+use crate::pack;
+use crate::sandbox;
+use crate::sha::hex_digest;
+use crate::store;
+use crate::trial;
+use crate::win::{Api, IS_FOLDER, close, delete_file, list, stat, wait_lock};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+/// Below the toolchain: the digest of each file that it was prepared with, a line `DIGEST NAME`.
+const CONTENTS: &str = "contents";
+/// Below the toolchain: the number of its `toolchain.txt` where the list was noted, or last found to hold. A copy and
+/// an unpacked zip give each file a new number.
+const PLACED: &str = "placed";
+/// The folders that hold nothing but what is listed: a file more is refused.
+const WHOLE: [&str; 2] = ["external", "kit"];
+/// What of a shared part is listed. The rest of it is made anew.
+const PARTS: [&str; 4] = ["store", "checked", "kept", "pack"];
+
+fn placed_at(api: &Api, toolchain: &str) -> Result<String, String> {
+    let entry = list(api, toolchain)?.into_iter().find(|entry| entry.name == "toolchain.txt");
+    entry.map(|entry| entry.file.to_string()).ok_or_else(|| format!("there is no {toolchain}/toolchain.txt"))
+}
+
+/// Adds the name below the toolchain of each file in the folder `part`.
+fn files(api: &Api, toolchain: &str, part: &str, found: &mut BTreeSet<String>) -> Result<(), String> {
+    let mut waiting = vec![String::from(part)];
+    while let Some(folder) = waiting.pop() {
+        for entry in list(api, &format!("{toolchain}/{folder}"))? {
+            let name = format!("{folder}/{}", entry.name);
+            if entry.attributes & IS_FOLDER != 0 {
+                waiting.push(name);
+            } else {
+                found.insert(name);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The files that the list names: those of the toolchain and of each shared part that has its rights. A pack's record
+/// names the pack by its number, so it is in no list.
+fn listed(api: &Api, toolchain: &str) -> Result<BTreeSet<String>, String> {
+    let mut found = BTreeSet::new();
+    for name in ["toolchain.txt", "authors.pack"] {
+        if Path::new(&format!("{toolchain}/{name}")).is_file() {
+            found.insert(String::from(name));
+        }
+    }
+    for part in WHOLE {
+        files(api, toolchain, part, &mut found)?;
+    }
+    for entry in list(api, &format!("{toolchain}/proved"))? {
+        let shared = format!("proved/{}", entry.name);
+        if entry.attributes & IS_FOLDER != 0 && stat(api, &format!("{toolchain}/{shared}/granted")).is_some() {
+            for part in PARTS {
+                files(api, toolchain, &format!("{shared}/{part}"), &mut found)?;
+            }
+        }
+    }
+    found.retain(|name| !name.ends_with(".kept") || !name.contains("/pack/"));
+    Ok(found)
+}
+
+fn digest(api: &Api, path: &str) -> Result<String, String> {
+    hex_digest(api, &store::read(path)?)
+}
+
+/// Notes what the toolchain holds now, and that it holds it here. `prepare` does it when it ends.
+pub fn note(api: &Api, toolchain: &str) -> Result<(), String> {
+    let mut text = String::new();
+    for name in listed(api, toolchain)? {
+        text.push_str(&format!("{} {name}\n", digest(api, &format!("{toolchain}/{name}"))?));
+    }
+    store::write(&format!("{toolchain}/{CONTENTS}"), text.as_bytes())?;
+    store::write(&format!("{toolchain}/{PLACED}"), placed_at(api, toolchain)?.as_bytes())
+}
+
+pub fn is_noted(toolchain: &str) -> bool {
+    Path::new(&format!("{toolchain}/{CONTENTS}")).is_file()
+}
+
+fn is_here(api: &Api, toolchain: &str) -> Result<bool, String> {
+    let noted = std::fs::read_to_string(format!("{toolchain}/{PLACED}")).unwrap_or_default();
+    Ok(noted == placed_at(api, toolchain)?)
+}
+
+/// Takes the toolchain over if it is new at its place. A toolchain without a list, or at the place where it was noted,
+/// is left as it is. Of two runs one takes it over, and the other waits.
+pub fn settle(api: &Api, toolchain: &str) -> Result<(), String> {
+    if !is_noted(toolchain) || is_here(api, toolchain)? {
+        return Ok(());
+    }
+    let what = "another run takes this toolchain over at its new place: waiting for it";
+    let held = wait_lock(api, &format!("{toolchain}/placing"), what)?;
+    let taken = if is_here(api, toolchain)? { Ok(()) } else { take(api, toolchain) };
+    close(api, held);
+    taken
+}
+
+fn take(api: &Api, toolchain: &str) -> Result<(), String> {
+    let text = String::from_utf8_lossy(&store::read(&format!("{toolchain}/{CONTENTS}"))?).into_owned();
+    let noted: BTreeMap<&str, &str> =
+        text.lines().filter_map(|line| line.split_once(' ')).map(|(digest, name)| (name, digest)).collect();
+    let refused = |name: &str, how: &str| {
+        format!("{toolchain}/{name} {how} when the toolchain was prepared: unpack it anew. Nothing was changed")
+    };
+    eprintln!("coil: the toolchain is new at its place: reading its {} files, once", noted.len());
+    let mut here = BTreeSet::new();
+    for part in WHOLE {
+        files(api, toolchain, part, &mut here)?;
+    }
+    if let Some(name) = here.iter().find(|name| !noted.contains_key(name.as_str())) {
+        return Err(refused(name, "is there and wasn't"));
+    }
+    for (name, was) in &noted {
+        let path = format!("{toolchain}/{name}");
+        if !Path::new(&path).is_file() {
+            // A release may leave the pack out: a trial then reads from disk.
+            if name.contains("/pack/") {
+                continue;
+            }
+            return Err(refused(name, "isn't there and was"));
+        }
+        if digest(api, &path)? != *was {
+            return Err(refused(name, "isn't what it was"));
+        }
+    }
+    let shared: BTreeSet<&str> = noted.keys()
+        .filter_map(|name| name.strip_prefix("proved/")?.split_once('/').map(|(key, _)| key))
+        .collect();
+    let log = format!("{toolchain}/placing.rights");
+    for key in shared {
+        let part = format!("{toolchain}/proved/{key}");
+        for name in PARTS {
+            let folder = format!("{part}/{name}");
+            if name != "kept" && Path::new(&folder).is_dir() {
+                sandbox::share(api, &folder, &log)?;
+                let _ = delete_file(api, &format!("{log}.0"));
+            }
+        }
+        pack::moved(api, &format!("{part}/{}", pack::FILE))?;
+        // Without this mark a run would make the part anew, and delete what is in it.
+        store::write(&format!("{part}/granted"), b"")?;
+    }
+    let compiler = answers::compiler(api, toolchain)?;
+    store::write(&format!("{}/prepared-{}", trial::shared_folders(toolchain), &compiler[..16]), b"")?;
+    store::seal(api, toolchain)?;
+    store::write(&format!("{toolchain}/{PLACED}"), placed_at(api, toolchain)?.as_bytes())
+}

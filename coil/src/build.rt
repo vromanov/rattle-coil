@@ -5,6 +5,7 @@
 use crate::crates::Known;
 use crate::answers::{self, Answer, Question};
 use crate::chosen;
+use crate::place;
 use crate::pack::{self, Packed};
 use crate::project::{self, Places};
 use crate::rules;
@@ -161,12 +162,16 @@ pub fn prepare(full: bool) -> Result<bool, String> {
         return Err(format!("there is no toolchain in {toolchain}: `coil lay` makes one"));
     }
     let _held = toolchain_lock(&api)?;
+    place::settle(&api, &toolchain)?;
     let digest = answers::compiler(&api, &toolchain)?;
     let marker = format!("{}/prepared-{}", trial::shared_folders(&toolchain), &digest[..16]);
     if Path::new(&marker).is_file() {
         println!("prepared already: {toolchain}");
         if !store::is_sealed(&toolchain) {
             store::seal(&api, &toolchain)?;
+        }
+        if !place::is_noted(&toolchain) {
+            place::note(&api, &toolchain)?;
         }
         chosen::switch(&api, &toolchain)?;
         return Ok(true);
@@ -201,6 +206,7 @@ pub fn prepare(full: bool) -> Result<bool, String> {
     if let Some(packed) = packed {
         let packed = packed?;
         store::seal(&api, &toolchain)?;
+        place::note(&api, &toolchain)?;
         store::write(&marker, b"")?;
         println!("proved for every project of this toolchain: {shared}");
         match packed {

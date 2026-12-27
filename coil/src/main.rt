@@ -28,6 +28,7 @@ mod imports;
 mod lay;
 mod answers;
 mod pack;
+mod place;
 mod program;
 mod project;
 mod rattle;

@@ -188,6 +188,15 @@ pub fn write(api: &Api, files: &BTreeMap<String, String>, to: &str) -> Result<Pa
     Ok(Packed { files: data.len(), bytes: length })
 }
 
+/// Names the pack anew in its record, at a new place where its digest was found to hold.
+pub fn moved(api: &Api, file: &str) -> Result<(), String> {
+    let record = format!("{file}.kept");
+    let Some(state) = state_of(api, file)? else { return Ok(()) };
+    let Ok(kept) = std::fs::read_to_string(&record) else { return Ok(()) };
+    let lines: Vec<&str> = kept.lines().enumerate().map(|(at, line)| if at == 1 { state.as_str() } else { line }).collect();
+    store::write(&record, format!("{}\n", lines.join("\n")).as_bytes())
+}
+
 /// The size, the time of the last write and the number of the file.
 fn state_of(api: &Api, path: &str) -> Result<Option<String>, String> {
     let Some((folder, name)) = path.rsplit_once('/') else {
