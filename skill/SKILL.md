@@ -14,13 +14,23 @@ One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://githu
 
 | Command | Shows | Time |
 |---|---|---|
-| `coil trial CRATE` | the open goals. The first trial of a crate folder takes longer | 3 to 15 s |
+| `coil trial CRATE` | the open goals. The first trial of a crate folder takes longer | 3 to 15 s, 0.3 s if nothing changed |
 | `coil trial CRATE --full` | what is known at each open goal | the same |
 | `coil trial CRATE --cost` | the 10 declarations that take most checking steps, all checked anew | a cold trial |
-| `coil build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. `nothing is proved` and `none: built and tried, foreign code` are no proof | 15 s to 3 min |
-| `coil bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml` are refused, or only the named ones. Each bug says what broke. Bugs in different functions share a run | 1 s for each bug |
-| `coil all FOLDER...` | `build` and `bugs` of each crate in the folders: only what changed and what rests on it is checked. One summary, and what failed is printed whole. `--sample` runs the bugs only of libraries whose `bugs.toml` begins with `sample = true`, and names the rest: no release check | 2 s if all is known |
+| `coil build CRATE` | the verdict. `proved, if these hold` lists what it takes as given. `nothing is proved` and `none: built and tried, foreign code` are no proof | 15 s to 3 min, 0.1 s if nothing changed |
+| `coil bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml` are refused, or only the named ones. Each bug says what broke. Bugs in different functions share a run | 0.3 s if nothing changed, about 5 s after a change inside one function |
+| `coil all FOLDER...` | `build` and `bugs` of each crate in the folders: only what changed and what rests on it is checked. One summary, and what failed is printed whole. `--sample` runs the bugs only of libraries whose `bugs.toml` begins with `sample = true`, and names the rest: no release check | 1 s if all is known, 16 s for 47 crates after a new `coil` |
 | `coil exe CRATE FILE.exe` | the program, for Windows, or for Linux with `--target x86_64-linux`. This checks no proof | 1 to 20 s |
+
+Which check when:
+
+| After | Run |
+|---|---|
+| each edit | `trial` |
+| a function that is done | `build`, then `bugs` |
+| a change that other crates use | `all` over their folders |
+| a new toolchain | `all --sample` |
+| the last change before a release | `all --again` |
 
 Before you write, and to find what is there already:
 
@@ -50,6 +60,7 @@ To write no needless proof, and to find a weak promise:
 in place of `BUILD.bazel`, so `build` and `all` leave it out.
 A proved crate says `#![targets("x86_64-linux")]`, also for a program for Windows: every proof is about the Linux
 build. Files have LF line ends.
+`name` in `BUILD.bazel` is the name of the folder. `coil` doesn't refuse another one, and then two crates can have the same name.
 A crate can use the one beside it as `deps = ["//crates/NAME"]`. For one that lies in another folder, the folder that holds the
 crates has a file `crates.paths`: such folders, one path a line, from that folder, and `#` begins a comment. With the file, a name in two places is an error,
 and beside is a place like the listed ones. A crate found there looks for its own crates from there.
@@ -59,15 +70,11 @@ of those below, so a changed body there keeps their answer and a changed contrac
 `bugs` also keeps each refused bug: after a change inside one function only its bugs run again. What the prover said of a
 copy is kept too, so a new `coil` starts no prover for an unchanged one.
 A `build` without a verdict, for foreign code or `proved = False`, is kept when it ended as wanted. It stays a no: exit 1.
-`--again` checks anew.
-Run a long one in the background, not under `timeout`.
-A run never waits in silence: `coil: waiting for ...` on stderr names the other run, or the program and its log. After
+`--again` checks anew. A kept answer is for exactly this text, so don't add `--again` to be safe.
+Run a long one in the background, not under `timeout`. A run never waits in silence: `coil: waiting for ...` on stderr names the other run, or the program and its log. After
 an hour it gives up and ends the program, which is no answer about the crate. `COIL_WAIT_SECONDS` sets another limit.
-`all` says such a line of its own commands only when one takes 10 times what it last took, or 5 minutes.
 If `coil` says that the drive of its home has large clusters, tell the user and name `docs/dev-drive.md`. Never make a
 drive yourself: that takes administrator rights.
-
-Old states are deleted by `coil sweep`, a process that goes on after a run. A later run says `coil: deleted ...`.
 
 ## What all code promises
 
@@ -90,13 +97,15 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
    Run `promises` until it finds no gap.
 3. Run `trial` before you write any proof: Rattle tries each goal first. For a goal that stays open, run `find`: a lemma can close it.
    `fails at NAME = VALUE` below a goal means that it is false there, and the kernel checked it: fix the code or the promise, look for no proof.
+   Many false goals show no such values. So a goal without them can be false too.
    Write a proof by hand only for a goal that `trial` prints as open and `find` has no lemma for, never ahead of it. For those read [proofs.md](references/proofs.md).
 4. Run `build`. Only its verdict counts, `trial` checks less. After a change of a type or a promise, build each crate that uses it too.
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
    A `MISSED` bug shows a missing promise. Add the promise and go back to step 3.
    A `broken` bug doesn't compile, so it tests nothing: fix its `new` and run `bugs` again.
    A bug whose `old` isn't in the file exactly once ends `bugs` and `all` with 1, before anything is proved.
-   While you work on one function, run only its bugs: `bugs CRATE NAME...`. Run all of them once at the end.
+   Run `bugs` whole each time. It runs again only what your change can reach: the bugs of the function whose body you changed, or all of them after a changed promise.
+   Spread the bugs over the functions. Two bugs of one function never share a run, and each run costs as much as a trial.
    "The proof doesn't fit" can hide a hole: show that the promise itself forbids the bug.
    A bug that adds a loop, or that breaks an `omega` inside an answer, is refused that way, so look whether `ensures fast` forbids it.
    Run `lazy` until it finds no hole: it asks of each contract whether it [forbids a lazy answer](references/practices.md#how-to-state-a-promise).
@@ -114,6 +123,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 | Say | Only when |
 |---|---|
 | "proved" | `build` passed, and you name the promise |
+| nothing about a proof | `the toolchain calls itself: ...` stands in the answer: that toolchain is for development or tests, and its verdicts don't count |
 | "proved, if these hold" | `build` says so: give its list too. It has axioms, foreign contracts and unproved modules |
 | "proved for Linux" | `build` says `proved for Linux, but not what a cfg gives Windows`, or a `note:` line stands under its verdict: give the note too |
 | "it builds and its tests pass" | `build` says `nothing is proved` (the rule has `proved = False`: tests and timings) or `none: built and tried, foreign code`. Never count such a crate as proved |

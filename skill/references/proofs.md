@@ -70,6 +70,8 @@ A new lemma can also break a goal that was closed, as `append_assoc` did in `dra
 sets that fit the code at once: one lemma can lead a proof away from another, and then nothing closes. `coil needless CRATE --lemmas` finds them: it takes out
 the hand proofs, runs the search of `find` on the open goals, and keeps the fewest lemmas. Tried on `scan` of the disk map: with the crate's own lemmas alone
 the search gave up and no proof went, and with those that `find` names 11 of 34 hand proofs went.
+A lemma can be needed though no finished proof names it, since it also steers the search. In `judge` of rattle-coil 5 goals stay open without `swap_permutes`,
+and none of the found proofs names it. So only a trial without a lemma tells whether it can go.
 **State once in the body what two goals need.** `prove! { cluster ≡ specs.cluster_bytes bytes.now };` adds the goal `prove`, and every goal behind it has the fact
 `known.prove`, also those that Rattle proves itself. A second one is `known.prove-2`. It never runs, and it is no part of the promise. Tried on `boot_sector` of `ntfs`:
 four answers each derived the same two facts. With two `prove!` they are derived once, the proofs went from 37 lines to 22, and one of the answers wasn't needed any more.
@@ -84,6 +86,7 @@ lemma of `buffer` the crate `words` is proved, and without it two goals stay ope
 After a change of a promise, an invariant or a lemma, a goal can close without its old proof. **Run `coil needless CRATE --lemmas`** before you
 commit a library: it takes out all hand proofs of goals on a copy, and names those whose goal doesn't come back, the lemmas that nothing uses,
 and the fewest lemmas for the rule set. `--write FOLDER` puts the slim proofs there. It takes no lemma out of a file, and `build` gives the verdict.
+Plain `coil needless CRATE` takes 2 trials. With `--lemmas` a library with many lemmas takes far more, 162 for `judge`: run that in the background, once, at the end.
 A theorem that is a promise in itself, such as `readable` in `draw` (each text has a contrast of 4.5), is called unused too: keep it, and say above it what it promises.
 **Then your own small lemmas.** A lemma that says what one more step of a loop does (`has_snoc`, `read_at`, `take_all`) closes the same goal in many functions once it stands in the set.
 In `plan` of rattle-coil 28 names in the set left 43 of 98 proofs by hand and 1,382 of 1,988 lines, and the trial got no slower.
