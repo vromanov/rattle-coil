@@ -462,7 +462,9 @@ impl Run {
         let is_own = first.starts_with("crates/");
         let earlier = self.earlier(first, &keep::text(&self.program, &step.words, inputs))?;
         let its_record = format!("{earlier}/text");
-        if is_own && self.store.exists(&its_record) {
+        // A run that was killed while it dropped an old entry can leave its record without its files.
+        let is_whole = (0..wanted.len()).all(|number| self.store.exists(&format!("{earlier}/{number}")));
+        if is_own && is_whole && self.store.exists(&its_record) {
             for (number, output) in wanted.iter().enumerate() {
                 self.store.forget(output);
                 self.store.name_again(&format!("{earlier}/{number}"), &self.store.home(output))?;
@@ -527,7 +529,8 @@ impl Run {
         self.store.remove(&kept)?;
         let earlier = self.earlier(cache, &now)?;
         let its_record = format!("{earlier}/text");
-        if is_answered && self.store.exists(&its_record) && !keep::has_to_run(&store::read(&its_record)?, &now) {
+        let is_whole = self.store.exists(&format!("{earlier}/0"));
+        if is_answered && is_whole && self.store.exists(&its_record) && !keep::has_to_run(&store::read(&its_record)?, &now) {
             self.store.name_again(&format!("{earlier}/0"), &said_before)?;
             store::write(&kept, &now)?;
             return Ok((0, String::from_utf8_lossy(&store::read(&said_before)?).into_owned()));

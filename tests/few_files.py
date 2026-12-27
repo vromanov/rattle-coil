@@ -189,6 +189,15 @@ try:
         stale = [name for name in clean if made.get(name) != clean[name]]
         check(f"and what it keeps is what a run that wasn't killed makes ({count})", not stale, str(stale[:5]))
 
+    # What a run killed while it dropped an old entry leaves: the record, and not the files.
+    lost = [path for path in under(state() / "earlier") if path.name == "0"]
+    for path in lost:
+        path.unlink()
+    write(source, LOW)
+    code, said, ran = run("build")
+    check("an entry that lost its files is not taken, and the build passes", bool(lost) and code == 0, said[-600:])
+    check("and its outputs are right", outputs() == first)
+
     # Two runs on one state at once: one waits for the other, and neither takes the other's files away.
     write(source, texts[4])
     pair = [start("build", "--again"), start("build", "--again")]
