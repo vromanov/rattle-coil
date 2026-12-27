@@ -71,7 +71,7 @@ pub fn say(said: &mut String, name: &str) {
             let (used, refused, asked) = (number(fields[1]), number(fields[2]), number(fields[3]));
             // A step that took none says nothing of the store.
             if used > 0 {
-                println!("coil: {name}: {used} of {asked} proofs came from an earlier build and were checked again");
+                println!("coil: {name}: {used} of {asked} proofs taken from an earlier trial or build, each checked by the kernel now");
                 // A line of its own: with the one above it would be wider than 120 columns.
                 let searched = asked.saturating_sub(used);
                 if searched > 0 {

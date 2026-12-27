@@ -219,7 +219,7 @@ at once, and the last line says since when it is known:
 ```
 > coil build lines
 verdict: the whole crate is proved
-No cache of a trial is read.
+AnTT's cache of a trial isn't read. A proof found earlier counts only once the kernel checked it.
 Known since DATE TIME: the text, coil and the toolchain are the same. --again checks anew
 ```
 

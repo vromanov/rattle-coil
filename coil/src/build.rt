@@ -109,7 +109,7 @@ pub fn judged(
 }
 
 /// The last line of what a build says of a library that passed.
-pub const RESTS_ON_NO_TRIAL: &str = "No cache of a trial is read.";
+pub const RESTS_ON_NO_TRIAL: &str = "AnTT's cache of a trial isn't read. A proof found earlier counts only once the kernel checked it.";
 
 /// The program whose build proves all that projects share: it reaches the whole standard library, and a program's
 /// verdict needs the second check of the logic.
