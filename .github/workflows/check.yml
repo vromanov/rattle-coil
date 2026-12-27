@@ -116,6 +116,8 @@ jobs:
         working-directory: ${{ github.event.repository.name }}
         env:
           COIL_TOOLCHAIN: ${{ runner.temp }}\coil\toolchain
+          # On the drive of the toolchain: coil links its files.
+          COIL_HOME: ${{ runner.temp }}\coil
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           coil exe coil out/coil.exe
