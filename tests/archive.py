@@ -32,7 +32,9 @@ toolchain, licenses = scratch / "toolchain", scratch / "licenses"
 listed = ["external/a", "toolchain.txt", "proved/k/store/proof", "proved/k/pack/external.pack"]
 make(*listed, "proved/k/granted", "placed", "proved/k/lock", "proved/k/used", "digests", "states/s/lock", of=toolchain)
 (toolchain / "contents").write_text("".join(f"0 {name}\n" for name in listed), encoding="utf-8")
-make("LICENSE", "crates/NOTICE", of=licenses)
+made = ["LICENSE", "NOTICE", "README.txt", "crates/itoa-1.0.18.txt"]
+make(*made, of=licenses)
+(licenses / "contents").write_text("".join(f"{name}\n" for name in made), encoding="utf-8")
 make("coil.exe", of=scratch)
 
 
@@ -47,7 +49,7 @@ archive = scratch / "out/coil-0.1.0-windows-x64.zip"
 with zipfile.ZipFile(archive) as zipped:
     held = sorted(zipped.namelist())
 wanted = sorted([
-    "coil.exe", "licenses/LICENSE", "licenses/crates/NOTICE", "toolchain/contents", "toolchain/placed",
+    "coil.exe", *(f"licenses/{name}" for name in [*made, "contents"]), "toolchain/contents", "toolchain/placed",
     "toolchain/external/a", "toolchain/toolchain.txt", "toolchain/proved/k/store/proof", "toolchain/proved/k/granted",
 ])
 check("with what is listed, the marks and the licenses: no pack, lock, use or state", held == wanted, str(held))

@@ -1,20 +1,23 @@
 """Makes the folder `licenses` of a release from the sources: the terms of the parts that the zip holds.
 
-    py -I release/licenses.py PORT SOURCES FOLDER OUT
+    py -I release/licenses.py FORK OUT
 
-PORT, SOURCES and FOLDER are the words of `coil dll`, after it ran: FOLDER holds the tree that Cargo built `antt.dll`
-from, which names the crates in it. OUT is the folder to make, and must not exist. Needs the Rust toolchain that
-`coil/src/rattle.rt` names, with its documents. If a text is missing, it names each one, writes nothing and exits 1.
+FORK is the checkout of rattle-windows that `coil dll` built the release's `antt.dll` from. Its `Cargo.lock` of the DLL
+names the Rust crates in it, and Cargo's registry has their texts, so nothing is built. OUT is the folder to make, and
+must not exist. Needs the Rust toolchain that `coil/src/rattle.rt` names, with its documents. If a text is missing, it
+names each one, writes nothing and exits 1.
+
+OUT lists its files in `contents`. `absent` reads that list, and `release/archive.py` asks it.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,8 +30,15 @@ CODE = frozenset({".rt", ".antt", ".rs", ".py", ".c", ".h", ".sh", ".toml", ".js
 INCLUDED = re.compile(r"^\s*#\s*include\s*<([^>]+)>", re.MULTILINE)
 #: The C and assembly that Rattle links into each Windows program.
 LAYER = "rattle/compiler/backend/runtime_windows/asm"
-#: The folders of the build tree whose crates a part of `collect` covers: AnTT's, the port's facade, rattle-windows' `libc`.
-COVERED = ("antt", "facade", "winlibc")
+#: The folder of the fork with the manifest of `antt.dll`. `coil dll` copies it, and `antt` beside it, into one tree.
+FORK_DLL = "rattle/bootstrap/image/windows"
+#: Folders of AnTT and the DLL that no build of the DLL reads.
+UNREAD = frozenset({"target", "third_party", "fixtures", "mathlib", "bench"})
+#: A table of dependencies for a target that no build has.
+NEVER = "cfg(any())"
+#: The files that every folder of licenses has, and the one that lists all of them.
+ALWAYS = ("LICENSE", "NOTICE", "README.txt")
+LISTING = "contents"
 RUST_NOTICE = "share/doc/rust/COPYRIGHT-library.html"
 RULE = b"=" * 100
 
@@ -46,11 +56,9 @@ class Crate:
 @dataclass(frozen=True)
 class Sources:
     coil: Path
-    port: Path
-    ours: Path
-    tree: Path
+    fork: Path
     sysroot: Path
-    crates: tuple[Crate, ...]
+    registry: tuple[Path, ...]
 
 
 @dataclass(frozen=True)
@@ -119,13 +127,7 @@ def add_third_party(part: Part, root: Path, top: str, skipped: tuple[str, ...], 
             part.add(path.relative_to(root).as_posix(), path)
 
 
-def crate_part(crate: Crate, tree: Path, missing: list[str]) -> Part | None:
-    """The part of a crate of the registry. A crate that lies in the build tree is covered by another part."""
-    if not crate.from_registry:
-        folder = crate.folder.resolve()
-        if folder != tree.resolve() and not any(folder.is_relative_to(tree.resolve() / name) for name in COVERED):
-            missing.append(f"crate {crate.name} {crate.version}: it lies in {folder}, which no part of the script covers")
-        return None
+def crate_part(crate: Crate, missing: list[str]) -> Part:
     declared = crate.license or "no license declared"
     part = Part(f"crates/{crate.name}-{crate.version}.txt", f"{crate.name} {crate.version} ({declared}), in antt.dll")
     found = list(texts_below(crate.folder))
@@ -138,48 +140,109 @@ def crate_part(crate: Crate, tree: Path, missing: list[str]) -> Part | None:
     return part
 
 
-def check_layer(port: Path, ours: Path, missing: list[str]) -> None:
+def manifest(folder: Path) -> dict[str, Any]:
+    return tomllib.loads((folder / "Cargo.toml").read_text(encoding="utf-8"))
+
+
+def own_crates(fork: Path) -> dict[str, Path]:
+    """The folders of the fork's crates by their names. Where two have one name, the DLL's own folder wins."""
+    found: dict[str, Path] = {}
+    for top in (fork / "antt", fork / FORK_DLL):
+        for below, folders, files in os.walk(top):
+            folders[:] = sorted(name for name in folders if name not in UNREAD)
+            if "Cargo.toml" in files and (name := manifest(Path(below)).get("package", {}).get("name")):
+                found[name] = Path(below)
+    return found
+
+
+def needed(crate: dict[str, Any], shared: dict[str, Any]) -> set[str]:
+    """The packages that the crate's code can use: not those of its build script or its tests. `shared` is the table
+    of dependencies that AnTT's workspace gives its crates. A table for one target is taken whether that target is
+    built or not: a text too many is harmless, a missing one isn't."""
+    tables = [crate.get("dependencies", {})]
+    tables += [table.get("dependencies", {}) for target, table in crate.get("target", {}).items() if target != NEVER]
+    names = set()
+    for table in tables:
+        for name, spec in table.items():
+            if isinstance(spec, dict) and spec.get("workspace"):
+                spec = shared.get(name, {})
+            names.add(spec.get("package", name) if isinstance(spec, dict) else name)
+    return names
+
+
+def linked(fork: Path, registry: tuple[Path, ...], missing: list[str]) -> tuple[Crate, ...]:
+    """The crates whose code is in `antt.dll`, by its `Cargo.lock`: macros and what only they use are not."""
+    lock = tomllib.loads((fork / FORK_DLL / "Cargo.lock").read_text(encoding="utf-8"))["package"]
+    shared = manifest(fork / "antt").get("workspace", {}).get("dependencies", {})
+    own = own_crates(fork)
+
+    def entry(reference: str) -> dict[str, Any]:
+        name, *version = reference.split()[:2]
+        return next(one for one in lock if one["name"] == name and (not version or one["version"] == version[0]))
+
+    found: dict[tuple[str, str], Crate] = {}
+    waiting = [entry(manifest(fork / FORK_DLL)["package"]["name"])]
+    while waiting:
+        package = waiting.pop()
+        name, version = package["name"], package["version"]
+        if (name, version) in found:
+            continue
+        from_registry = "source" in package
+        if from_registry:
+            folders = (root / f"{name}-{version}" for root in registry)
+            folder = next((one for one in folders if (one / "Cargo.toml").is_file()), None)
+        else:
+            folder = own.get(name)
+        if folder is None:
+            where = "Cargo's registry, `cargo fetch` gets it" if from_registry else "the fork"
+            missing.append(f"crate {name} {version}: it is not in {where}")
+            continue
+        crate = manifest(folder)
+        if crate.get("lib", {}).get("proc-macro") or crate.get("lib", {}).get("proc_macro"):
+            continue
+        about = crate["package"]
+        license, license_file = (about.get(key) if from_registry else None for key in ("license", "license-file"))
+        found[name, version] = Crate(name, version, license, license_file, from_registry, folder)
+        wanted = needed(crate, shared)
+        waiting += [entry(one) for one in package.get("dependencies", []) if one.split()[0] in wanted]
+    return tuple(found[key] for key in sorted(found))
+
+
+def check_layer(fork: Path, missing: list[str]) -> None:
     """No header of the C compiler goes into a program: the layer includes only files of its own folder."""
-    sources = [path for pattern in ("*.c", "*.S", "*.h") for path in sorted((port / LAYER).glob(pattern))]
+    sources = [path for pattern in ("*.c", "*.S", "*.h") for path in sorted((fork / LAYER).glob(pattern))]
     if not sources:
-        missing.append(f"PORT/{LAYER}: no C source of the layer, so what goes into a program is unknown")
-    found = [(f"PORT/{LAYER}/{path.name}", path.read_text(encoding="utf-8", errors="replace")) for path in sources]
-    for patch in sorted((ours / "patches").glob("*.patch")):
-        added, inside = [], False
-        for line in patch.read_text(encoding="utf-8", errors="replace").splitlines():
-            if line.startswith("+++ "):
-                inside = f"{LAYER.removeprefix('rattle/')}/" in line and "/test/" not in line
-            elif inside and line.startswith("+"):
-                added.append(line[1:])
-        found.append((f"SOURCES/patches/{patch.name}", "\n".join(added)))
-    for name, text in found:
-        for header in INCLUDED.findall(text):
-            missing.append(f"{name} includes <{header}>: a header of the C compiler goes into programs, add its terms")
+        missing.append(f"FORK/{LAYER}: no C source of the layer, so what goes into a program is unknown")
+    for path in sources:
+        for header in INCLUDED.findall(path.read_text(encoding="utf-8", errors="replace")):
+            missing.append(
+                f"FORK/{LAYER}/{path.name} includes <{header}>: a header of the C compiler goes into programs, "
+                "add its terms"
+            )
 
 
 def collect(sources: Sources) -> tuple[list[Part], list[str]]:
     missing: list[str] = []
-    coil = Part("coil.txt", "Coil: coil.exe")
+    coil = Part("LICENSE", "the Apache License 2.0, under which Coil and coil.exe are")
     required(coil, sources.coil, "coil", ("LICENSE", "NOTICE"), missing)
-    ours = Part("rattle-windows.txt", "the changes to the port in rattle-windows: in rattle.exe and antt.dll")
-    required(ours, sources.ours, "rattle-windows", ("LICENSE", "NOTICE"), missing)
-    port = Part("port.txt", "the Windows port of Rattle: rattle.exe, kit/windows, the layer in each Windows program")
-    required(port, sources.port, "port", ("LICENSE", "NOTICE"), missing)
+    port = Part("rattle-windows.txt", "the Windows port of Rattle: rattle.exe, kit/windows, the layer in each program")
+    required(port, sources.fork, "rattle-windows", ("LICENSE", "NOTICE"), missing)
     rattle = Part("rattle.txt", "Rattle and what it took from others: rattle.exe, the logic, the standard library")
-    required(rattle, sources.port, "port", ("rattle/LICENSE", "rattle/NOTICE"), missing)
-    add_third_party(rattle, sources.port, "rattle", ("build",), missing)
+    required(rattle, sources.fork, "rattle-windows", ("rattle/LICENSE", "rattle/NOTICE"), missing)
+    add_third_party(rattle, sources.fork, "rattle", ("build",), missing)
     antt = Part("antt.txt", "AnTT and what it took from others: antt.dll, the logic's libraries")
-    required(antt, sources.port, "port", ("antt/LICENSE", "antt/NOTICE.md"), missing)
-    add_third_party(antt, sources.port, "antt", ("mathlib",), missing)
+    required(antt, sources.fork, "rattle-windows", ("antt/LICENSE", "antt/NOTICE.md"), missing)
+    add_third_party(antt, sources.fork, "antt", ("mathlib",), missing)
     model = Part("x86-model.txt", "the model of x86-64: the call table")
     notices = tuple(f"x86-model/{name}/NOTICE" for name in ("x86", "x86-user", "x86-run"))
-    required(model, sources.port, "port", notices, missing)
-    add_third_party(model, sources.port, "x86-model", (), missing)
+    required(model, sources.fork, "rattle-windows", notices, missing)
+    add_third_party(model, sources.fork, "x86-model", (), missing)
     rust = Part("rust-std.html", "Rust's standard library, in antt.dll")
     required(rust, sources.sysroot, "Rust", (RUST_NOTICE,), missing)
-    crates = [part for crate in sources.crates if (part := crate_part(crate, sources.tree, missing))]
-    check_layer(sources.port, sources.ours, missing)
-    return [coil, ours, port, rattle, antt, model, rust, *crates], missing
+    crates = linked(sources.fork, sources.registry, missing)
+    outside = [crate_part(crate, missing) for crate in crates if crate.from_registry]
+    check_layer(sources.fork, missing)
+    return [coil, port, rattle, antt, model, rust, *outside], missing
 
 
 def joined(texts: list[Text]) -> bytes:
@@ -218,7 +281,18 @@ def write(parts: list[Part], out: Path) -> None:
         "https://visualstudio.microsoft.com/license-terms/",
     ]
     (partial / "README.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    names = sorted(path.relative_to(partial).as_posix() for path in partial.rglob("*") if path.is_file())
+    (partial / LISTING).write_text("".join(f"{name}\n" for name in names), encoding="utf-8", newline="\n")
     partial.rename(out)
+
+
+def absent(folder: Path) -> list[str]:
+    """The files that a folder of licenses has to have and doesn't, or has empty: those that `write` listed in it."""
+    listing = folder / LISTING
+    if not listing.is_file():
+        return [LISTING]
+    names = dict.fromkeys((*ALWAYS, *listing.read_text(encoding="utf-8").split()))
+    return [name for name in names if not (folder / name).is_file() or not (folder / name).stat().st_size]
 
 
 def make(sources: Sources, out: Path) -> int:
@@ -231,36 +305,6 @@ def make(sources: Sources, out: Path) -> int:
     files = [path for path in out.rglob("*") if path.is_file()]
     print(f"written: {out}, {len(files)} files, {sum(path.stat().st_size for path in files) / 1e6:.1f} MB")
     return 0
-
-
-def linked(metadata: dict[str, Any]) -> tuple[Crate, ...]:
-    """The crates whose code is in the built library: not those of build scripts, tests or macros."""
-    packages = {package["id"]: package for package in metadata["packages"]}
-    nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
-    seen: set[str] = set()
-    waiting = [metadata["resolve"]["root"]]
-    while waiting:
-        current = waiting.pop()
-        if current in seen:
-            continue
-        seen.add(current)
-        for dependency in nodes[current]["deps"]:
-            is_normal = any(kind["kind"] is None for kind in dependency["dep_kinds"])
-            targets = packages[dependency["pkg"]]["targets"]
-            if is_normal and not any("proc-macro" in target["kind"] for target in targets):
-                waiting.append(dependency["pkg"])
-    found = sorted((packages[name] for name in seen), key=lambda package: (package["name"], package["version"]))
-    return tuple(
-        Crate(
-            package["name"],
-            package["version"],
-            package["license"],
-            package["license_file"],
-            package["source"] is not None,
-            Path(package["manifest_path"]).parent,
-        )
-        for package in found
-    )
 
 
 def output(words: list[str]) -> str:
@@ -281,24 +325,19 @@ def toolchain(coil: Path) -> str:
 
 
 def main(words: list[str]) -> int:
-    if len(words) != 4:
-        print("usage: py -I release/licenses.py PORT SOURCES FOLDER OUT")
+    if len(words) != 2:
+        print("usage: py -I release/licenses.py FORK OUT")
         return 2
-    port, ours, folder, out = (Path(word).resolve() for word in words)
+    fork, out = (Path(word).resolve() for word in words)
     coil = Path(__file__).resolve().parent.parent
-    tree = folder / "dll-tree"
     if out.exists():
         raise SystemExit(f"{out} is there already: name a new folder, or move this one away")
-    if not (port / "rattle").is_dir():
-        raise SystemExit(f"{port} is no checkout of the port: it has no folder rattle")
-    if not (tree / "Cargo.lock").is_file():
-        raise SystemExit(f"{folder} has no dll-tree: run `coil dll {port} {ours} {folder}` first")
-    rust = toolchain(coil)
-    cargo = ["cargo", rust, "metadata", "--offline", "--locked", "--format-version", "1"]
-    cargo += ["--filter-platform", "x86_64-pc-windows-msvc", "--manifest-path", str(tree / "Cargo.toml")]
-    crates = linked(json.loads(output(cargo)))
-    sysroot = Path(output(["rustc", rust, "--print", "sysroot"]).strip())
-    return make(Sources(coil, port, ours, tree, sysroot, crates), out)
+    if not (fork / FORK_DLL / "Cargo.lock").is_file():
+        raise SystemExit(f"{fork} is no checkout of rattle-windows: it has no {FORK_DLL}/Cargo.lock")
+    home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    registry = tuple(sorted((home / "registry" / "src").glob("*")))
+    sysroot = Path(output(["rustc", toolchain(coil), "--print", "sysroot"]).strip())
+    return make(Sources(coil, fork, sysroot, registry), out)
 
 
 if __name__ == "__main__":

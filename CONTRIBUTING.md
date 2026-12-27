@@ -89,9 +89,9 @@ Before each release:
 1. Build `coil` with itself: `coil exe coil out/coil.exe`, then `out/coil.exe exe coil out/release.exe`.
 2. Run `out/release.exe all --again` once over each of the four repositories of Rattle libraries. It takes no kept
    answer, so a source that is wrongly out of the [key](docs/commands.md#kept-answers) shows here.
-3. Make the folder `licenses` for the zip: `py -I release/licenses.py PORT SOURCES FOLDER licenses`, with the words
-   of the [`coil dll`](docs/toolchain.md) that built the release's `antt.dll`. If it names a missing text, find out
-   why. Don't write the text by hand.
+3. Make the folder `licenses` for the zip: `py -I release/licenses.py FORK licenses`, with the `FORK` of the
+   [`coil dll`](docs/toolchain.md) that built the release's `antt.dll`. If it names a missing text, find out why.
+   Don't write the text by hand.
 4. Prove the release's toolchain with its own `coil`: `out/release.exe lay tests/toolchain.txt PORT PROGRAMS FOLDER`,
    then `out/release.exe prepare FOLDER`.
 5. `py -I release/archive.py VERSION out/release.exe FOLDER licenses out/dist` writes the zip and its `SHA256SUMS`.

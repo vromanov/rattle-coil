@@ -3,7 +3,7 @@
     py -I release/archive.py VERSION COIL_EXE TOOLCHAIN LICENSES OUT
 
 TOOLCHAIN is a folder that `coil prepare` of this COIL_EXE proved: its list `contents` says what goes in. LICENSES is
-what `release/licenses.py` made. OUT gets `coil-VERSION-windows-x64.zip` and `SHA256SUMS`. The pack stays out: it is a
+what `release/licenses.py` made, and that script says which of its files have to be there. OUT gets `coil-VERSION-windows-x64.zip` and `SHA256SUMS`. The pack stays out: it is a
 third of the zip, and a trial reads from disk without it.
 """
 
@@ -14,6 +14,11 @@ import sys
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
+
+# `-I` leaves the script's folder off the path.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import licenses as texts  # noqa: E402
 
 CONTENTS = "contents"
 PLACED = "placed"
@@ -45,8 +50,9 @@ def entries(coil: Path, toolchain: Path, licenses: Path) -> Iterator[tuple[Path,
 def main(version: str, coil: Path, toolchain: Path, licenses: Path, out: Path) -> int:
     wanted = list(entries(coil, toolchain, licenses))
     missing = [str(file) for file, _ in wanted if not file.is_file()]
-    if missing or not (licenses / "LICENSE").is_file():
-        print("\n".join(missing or [f"{licenses} has no LICENSE: release/licenses.py makes it"]), file=sys.stderr)
+    missing += [f"{licenses / name}: not there, or empty. release/licenses.py makes it" for name in texts.absent(licenses)]
+    if missing:
+        print("\n".join(missing), file=sys.stderr)
         return 1
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"coil-{version}-windows-x64.zip"
