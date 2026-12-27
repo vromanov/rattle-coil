@@ -209,7 +209,17 @@ pub fn span(seconds: u64) -> String {
     if seconds < 120 { format!("{seconds} s") } else { format!("{} min", seconds / 60) }
 }
 
-/// Takes the lock as `lock` does, and waits while another run holds it. If it has to, it says once that it waits for
+/// Says a line on the error stream from a thread of its own, for a run that may hold what others wait for: a reader
+/// that reads nothing, or a console that is held, stops that thread and not the run.
+pub fn note(line: String) {
+    std::thread::spawn(move || eprintln!("{line}"));
+}
+
+/// Takes the lock as `lock` does, and waits while another run holds it. Locks are taken in one order, so that no two
+/// runs can wait for each other: the toolchain's for `prepare`, the state's, the one of a toolchain that moved, the one
+/// of the shared folder, the one of the shared part. A run that holds the last one waits for no other, and writes
+/// nothing that its reader could stop.
+/// If it has to, it says once that it waits for
 /// `what`, and it gives up after `STEP_LIMIT`.
 pub fn wait_lock(api: &Api, file: &str, what: &str) -> Result<usize, String> {
     let units = path_units(file);

@@ -13,8 +13,14 @@ import subprocess
 import sys
 
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:4])
+# A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
+for given in (toolchain,):
+    if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
+        sys.exit(f"{given} is the installed toolchain that all runs use: give this test a toolchain of its own")
 scratch.mkdir()
 environment = dict(os.environ, COIL_STATE=str(scratch / "state"), COIL_TOOLCHAIN=str(toolchain), COIL_HOME=str(scratch / "home"))
+# No clean-up goes on after a run: the test looks at its folders, and deletes them.
+environment["COIL_SWEEP_WAIT"] = "1"
 project = scratch / "project"
 project.mkdir()
 failed = []

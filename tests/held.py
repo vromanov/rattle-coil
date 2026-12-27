@@ -21,6 +21,8 @@ for above in (toolchain, *toolchain.parents):
         sys.exit(f"{above} is the installed toolchain that all runs use: give this test a copy of its own")
 base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
 environment = base | {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(toolchain)}
+# No clean-up goes on after a run: the test looks at its folders, and deletes them.
+environment["COIL_SWEEP_WAIT"] = "1"
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel.CreateFileW.restype = ctypes.c_void_p
 kernel.CloseHandle.argtypes = [ctypes.c_void_p]

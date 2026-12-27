@@ -16,10 +16,14 @@ import sys
 import time
 
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+# A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
+for given in (toolchain,):
+    if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
+        sys.exit(f"{given} is the installed toolchain that all runs use: give this test a toolchain of its own")
 root = scratch / "states"
 environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
 parts = scratch / "parts"
-environment |= {"COIL_HOME": str(scratch), "COIL_TOOLCHAIN": str(toolchain), "COIL_SHARED": str(parts)}
+environment |= {"COIL_HOME": str(scratch), "COIL_TOOLCHAIN": str(toolchain), "COIL_SHARED": str(parts), "COIL_SWEEP_WAIT": "1"}
 failed = []
 GB = 1_000_000_000
 

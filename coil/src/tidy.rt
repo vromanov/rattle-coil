@@ -2,15 +2,22 @@
 //! at most `COIL_LIMIT_GB` GB in all, and one that no run used for `COIL_DAYS` days goes. What the run uses stays, and so
 //! does what another run holds. What counts is what the disk has given: whole clusters for each file, which can be 1 MiB,
 //! and each folder for its list of names. A file of the toolchain doesn't count: a stage only names it. Each thing that
-//! is deleted is said. Nothing here is promised: `tests/tidy.py` tries it.
+//! is deleted is said. Nothing here is promised: `tests/tidy.py` and `tests/sweep.py` try it.
+//!
+//! No run waits for any of it. After its answer a run starts `coil sweep` and ends. The sweeper is a process of its own
+//! in the background mode of Windows, which gives way for the processors, the disk and the memory. It weighs, moves
+//! what has to go out of the way by one rename, and then deletes it file by file. It can be ended at any file: what is
+//! moved is no state any more, and a later sweeper goes on. What it deleted is said by the next run.
 //!
 //! No run reads all that is kept. A state has a file `taken` with a number for each of its parts: what is kept, the stage
 //! of each library, and the rest. At its end a run reads again the stage of its library, where its programs wrote, and
 //! the rest, which is small, and adds what it kept. A state or a shared part that has no numbers is read whole, once.
 
 use crate::store;
-use crate::win::{Api, IS_FOLDER, IS_LINK, close, delete_file, delete_folder, list, listed, lock, stat};
+use crate::win::{Api, IS_FOLDER, IS_LINK, STEP_LIMIT, call, close, delete_file, delete_folder, list, listed, lock, program_path, stat};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::time::Instant;
 
 /// The shared part of a toolchain takes 10 GB on a disk with clusters of 1 MiB, and the state of a project of 40
 /// libraries 20 GB: under 30 a run would delete what the next one needs.
@@ -42,6 +49,9 @@ type Old = (u64, String, u64, String);
 
 /// The file of a state, or of a shared part, with its bytes on the disk: a line `BYTES PART` for each part.
 const TAKEN: &str = "taken";
+
+/// How a line begins that says what the limit deleted. `all` shows such a line of its commands.
+pub const DELETED: &str = "coil: deleted ";
 
 /// Each folder of `root` that `coil` made and this run doesn't use: it has its lock, and `mark`, whose time says when it
 /// was used. Its size is not known yet.
@@ -80,7 +90,8 @@ fn note(folder: &str, parts: &BTreeMap<String, u64>) -> Result<u64, String> {
 fn rest(api: &Api, folder: &str, seen: &mut BTreeSet<u64>) -> Result<u64, String> {
     let (entries, mut bytes) = listed(api, folder)?;
     for entry in entries {
-        if entry.name == "store" || entry.name == "stage" || entry.attributes & IS_LINK != 0 {
+        // What was discarded is going, and doesn't count.
+        if entry.name == "store" || entry.name == "stage" || entry.name == GONE || entry.attributes & IS_LINK != 0 {
             continue;
         }
         if entry.attributes & IS_FOLDER != 0 {
@@ -155,27 +166,175 @@ fn taken(api: &Api, folder: &str, seen: &mut BTreeSet<u64>, is_stage: bool) -> R
     Ok(bytes)
 }
 
-/// Deletes a state that no run holds. The answer is whether it did: a file that another program has open, or a run that
-/// takes the state again in this moment, leaves it for a later run.
-fn delete_state(api: &Api, folder: &str) -> Result<bool, String> {
-    let named = format!("{folder}/lock");
-    let Ok(held) = lock(api, &named) else {
+/// The folder of a state for what a change of the toolchain or the limit discarded in it.
+const GONE: &str = "gone";
+
+/// The folder beside the states, or beside the shared parts, for those that the limit discarded.
+fn beside(folder: &str) -> String {
+    format!("{folder}.gone")
+}
+
+/// Moves the file or folder into `trash` by one rename. It fails while a program holds something in it open, and then
+/// nothing has happened.
+fn moved(api: &Api, path: &str, trash: &str) -> Result<bool, String> {
+    if stat(api, path).is_none() {
         return Ok(false);
-    };
-    let mut is_gone = true;
-    for entry in list(api, folder)? {
-        if entry.name != "lock" {
-            is_gone &= store::remove(api, &format!("{folder}/{}", entry.name)).is_ok();
+    }
+    std::fs::create_dir_all(trash).map_err(|error| format!("{trash} can't be made: {error}"))?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let mut now: [u64; 1] = [0];
+    call(api.kernel.get("GetSystemTimeAsFileTime"), &[now.as_mut_ptr() as usize]);
+    Ok(std::fs::rename(path, format!("{trash}/{name}-{}", now[0])).is_ok())
+}
+
+/// Discards these parts of a state, which `sweep` deletes after the run. A part that can't be moved is deleted now.
+pub fn discard(api: &Api, state: &str, parts: &[&str]) -> Result<(), String> {
+    for part in parts {
+        let path = format!("{state}/{part}");
+        if !moved(api, &path, &format!("{state}/{GONE}"))? {
+            store::remove(api, &path)?;
         }
     }
+    Ok(())
+}
+
+/// Discards a state that no run holds. The answer is whether it did: a file that another program has open, or a run
+/// that takes the state in this moment, leaves it for a later sweeper.
+fn discard_state(api: &Api, folder: &str) -> Result<bool, String> {
+    let Ok(held) = lock(api, &format!("{folder}/lock")) else {
+        return Ok(false);
+    };
+    // A rename of a folder fails with a file open in it, so the lock has to go first.
     close(api, held);
-    // The lock goes last, and only from a folder that is empty otherwise: with it the folder is still a state.
-    Ok(is_gone && delete_file(api, &named).is_ok() && delete_folder(api, folder).is_ok())
+    let holder = folder.rsplit_once('/').map_or(folder, |(holder, _)| holder);
+    moved(api, folder, &beside(holder))
+}
+
+/// What a sweeper is told: the run that starts it, and whether the limit is to be looked at.
+pub struct Sweep<'a> {
+    pub root: Option<&'a str>,
+    pub parts: &'a str,
+    pub used: Used<'a>,
+    pub toolchain: &'a str,
+    pub is_due: bool,
+}
+
+/// Where the sweepers of these states write what they did: beside the states, or in the one state that was named.
+fn place<'a>(root: Option<&'a str>, state: &'a str) -> &'a str {
+    root.and_then(|root| root.rsplit_once('/')).map_or(state, |(home, _)| home)
+}
+
+/// Each folder whose content is only to be deleted.
+fn trashes(sweep: &Sweep<'_>) -> Vec<String> {
+    let mut found = vec![format!("{}/{GONE}", sweep.used.state), beside(sweep.parts)];
+    found.extend(sweep.root.map(beside));
+    found
+}
+
+/// Whether a sweeper that was ended, or a change of the toolchain, left something to delete.
+pub fn has_trash(api: &Api, sweep: &Sweep<'_>) -> bool {
+    trashes(sweep).iter().any(|trash| list(api, trash).is_ok_and(|entries| !entries.is_empty()))
+}
+
+/// Starts `coil sweep` as a process of its own that nothing waits for, and with `is_awaited` waits for it.
+pub fn start(api: &Api, sweep: &Sweep<'_>, is_awaited: bool) -> Result<(), String> {
+    let program = program_path(api)?.replace('\\', "/");
+    let used = &sweep.used;
+    let words = [
+        program.clone(), String::from("sweep"), String::from(sweep.root.unwrap_or("")), String::from(used.state),
+        String::from(used.library), String::from(used.shared), String::from(sweep.parts), String::from(sweep.toolchain),
+        used.grown.to_string(), u8::from(used.has_grown_shared).to_string(), u8::from(sweep.is_due).to_string(),
+    ];
+    crate::sandbox::run_alone(api, &program, &words, place(sweep.root, used.state), is_awaited)
+}
+
+/// The command `coil sweep`, with the words that `start` gave it.
+pub fn sweep(words: &[String]) -> Result<bool, String> {
+    let [root, state, library, shared, parts, toolchain, grown, has_grown_shared, is_due] = words else {
+        return Err(String::from("`coil sweep` is started by a run of `coil`"));
+    };
+    let api = Api::open()?;
+    // PROCESS_MODE_BACKGROUND_BEGIN: the lowest priority, for the disk and the memory too.
+    let own = call(api.kernel.get("GetCurrentProcess"), &[]);
+    call(api.kernel.get("SetPriorityClass"), &[own, 0x0010_0000]);
+    let sweep = Sweep {
+        root: Some(root.as_str()).filter(|root| !root.is_empty()),
+        parts,
+        used: Used {
+            state, library, grown: grown.parse().unwrap_or(0), has_grown_shared: has_grown_shared == "1", shared,
+        },
+        toolchain,
+        is_due: is_due == "1",
+    };
+    let place = place(sweep.root, state);
+    // One at a time, so that each run's share of its state is counted. Without a word: there is nobody to hear it.
+    let waiting = Instant::now();
+    let held = loop {
+        if let Ok(held) = lock(&api, &format!("{place}/sweeping")) {
+            break held;
+        }
+        if waiting.elapsed().as_secs() >= STEP_LIMIT {
+            return Ok(false);
+        }
+        call(api.kernel.get("Sleep"), &[500]);
+    };
+    let started = Instant::now();
+    let mut said = Vec::new();
+    if sweep.is_due {
+        let marker = format!("{place}/swept");
+        store::write(&marker, b"")?;
+        let now = stat(&api, &marker).map_or(0, |(_, _, written)| written);
+        let number = |name: &str, default: u64| std::env::var(name).ok().and_then(|word| word.parse().ok()).unwrap_or(default);
+        let limits = Limits { bytes: number("COIL_LIMIT_GB", DEFAULT_GB).saturating_mul(1_000_000_000), days: number("COIL_DAYS", DEFAULT_DAYS) };
+        match tidy(&api, sweep.root, sweep.parts, &sweep.used, sweep.toolchain, now, &limits) {
+            Ok(lines) => said = lines,
+            Err(problem) => said.push(format!("coil: the clean-up after an earlier run failed: {problem}")),
+        }
+    }
+    if !said.is_empty() {
+        append(&format!("{place}/{SAID}"), &said);
+    }
+    let weighed = started.elapsed().as_secs_f64();
+    for trash in trashes(&sweep) {
+        for entry in list(&api, &trash)? {
+            // What another program holds stays for a later sweeper.
+            let _ = store::remove(&api, &format!("{trash}/{}", entry.name));
+        }
+    }
+    append(&format!("{place}/sweeps.log"), &[format!(
+        "looked at the limit: {weighed:.1} s, deleted what was discarded: {:.1} s", started.elapsed().as_secs_f64() - weighed
+    )]);
+    close(&api, held);
+    Ok(true)
+}
+
+/// The file in which sweepers leave what the next run says.
+const SAID: &str = "deleted";
+
+fn append(file: &str, lines: &[String]) {
+    if let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(file) {
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        // What can't be written fails no sweeper.
+        let _ = file.write_all(text.as_bytes());
+    }
+}
+
+/// What sweepers did that no run has said yet.
+pub fn told(root: Option<&str>, state: &str) -> Vec<String> {
+    let file = format!("{}/{SAID}", place(root, state));
+    // Taken by a rename, so that of two runs one says it.
+    let taken = format!("{file}.{}", std::process::id());
+    if std::fs::rename(&file, &taken).is_err() {
+        return Vec::new();
+    }
+    let text = std::fs::read_to_string(&taken).unwrap_or_default();
+    let _ = std::fs::remove_file(&taken);
+    text.lines().map(String::from).collect()
 }
 
 /// Keeps what is under `root`, the states, and under `parts`, the shared parts, within the limits. Without a root only
 /// the state of the run is looked at. `now` is the time of a write made now. The answer says what was deleted.
-pub fn tidy(
+fn tidy(
     api: &Api,
     root: Option<&str>,
     parts: &str,
@@ -216,9 +375,9 @@ pub fn tidy(
         } else {
             continue;
         };
-        if delete_state(api, &folder)? {
+        if discard_state(api, &folder)? {
             total = total.saturating_sub(bytes);
-            said.push(format!("coil: deleted {what} ({}): {why}", gigabytes(bytes)));
+            said.push(format!("{DELETED}{what} ({}): {why}", gigabytes(bytes)));
         }
     }
 
@@ -226,10 +385,14 @@ pub fn tidy(
         // The state of this run stays, with the stage and the cache of AnTT of each of its libraries: a command after this
         // one takes them. Only the outputs of earlier texts go.
         let path = format!("{}/earlier", used.state);
-        if stat(api, &path).is_some() {
-            store::remove(api, &path)?;
+        // Only while no run works there: it reads these.
+        let free = lock(api, &format!("{}/lock", used.state));
+        if let Ok(held) = free {
+            close(api, held);
+        }
+        if stat(api, &path).is_some() && free.is_ok() && moved(api, &path, &format!("{}/{GONE}", used.state))? {
             said.push(format!(
-                "coil: deleted {path}: the states took more than {}. It held only what was made from earlier texts: your \
+                "{DELETED}{path}: the states took more than {}. It held only what was made from earlier texts: your \
                 sources and the kept answers stay, and a later run makes it again if it needs it. COIL_LIMIT_GB sets the limit",
                 gigabytes(limits.bytes)
             ));

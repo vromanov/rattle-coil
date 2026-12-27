@@ -46,6 +46,14 @@ and folder, and one that no run used for 14 days is deleted. `coil`
 deletes the states that were used longest ago first, and says each, with its project and size. The state of the
 current run stays. The shared part takes about 3 GB.
 
+What all projects share is proved by one run at a time, under a lock. A run takes it only to prove a step that isn't
+there, never to look, and prints from a thread of its own while it holds it: else a reader that stops reading would
+stop every other run. Locks are taken in one order, the shared part's last.
+
+No run waits for the limit. After its answer it starts `coil sweep`, a process in the background mode of Windows,
+which weighs what is kept, moves what has to go out of the way by one rename and deletes it. It can be ended at any
+file. The next run says what was deleted.
+
 ## The sandbox
 
 A step's program runs in a Windows AppContainer without network, with at most 8 processors and 14 GB, in a folder of

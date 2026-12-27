@@ -15,8 +15,12 @@ import sys
 import time
 
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+# A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
+for given in (toolchain,):
+    if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
+        sys.exit(f"{given} is the installed toolchain that all runs use: give this test a toolchain of its own")
 base = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
-base |= {"COIL_TOOLCHAIN": str(toolchain), "COIL_TIMES": "1"}
+base |= {"COIL_TOOLCHAIN": str(toolchain), "COIL_TIMES": "1", "COIL_SWEEP_WAIT": "1"}
 failed = []
 # Two worktrees of one project, each with its own state.
 for tree in ("one", "two"):

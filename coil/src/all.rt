@@ -7,7 +7,10 @@ use crate::sandbox;
 use crate::store;
 use crate::win::{Api, RUN_AGAIN, WAITING, program_path};
 use crate::notes;
+use crate::tidy::DELETED;
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Instant;
 
 /// The libraries that the words name: each a library's folder, or a folder with libraries in it.
 fn named(api: &Api, words: &[String]) -> Result<Vec<(String, String)>, String> {
@@ -92,6 +95,30 @@ fn keep(question: &Question, said: &str) -> Result<(), String> {
     question.keep(&answer)
 }
 
+/// How long each command of `all` took when it last ran, a line `SECONDS WHAT` each: one that takes far longer is
+/// said to be waited for.
+struct Usual {
+    file: String,
+    took: BTreeMap<String, u64>,
+}
+
+impl Usual {
+    fn read(file: String) -> Usual {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let took = text.lines().filter_map(|line| {
+            let (seconds, what) = line.split_once(' ')?;
+            Some((String::from(what), seconds.parse().ok()?))
+        });
+        Usual { took: took.collect(), file }
+    }
+
+    fn note(&mut self, what: String, seconds: u64) -> Result<(), String> {
+        self.took.insert(what, seconds);
+        let text: String = self.took.iter().map(|(what, seconds)| format!("{seconds} {what}\n")).collect();
+        store::write(&self.file, text.as_bytes())
+    }
+}
+
 /// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted. What the files
 /// say against a library is told first and once. A run that ends with neither yes nor no is run once more if its failure
 /// can pass, and then told as that.
@@ -102,6 +129,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let mut partly = Vec::new();
     let program = program_path(&api)?.replace('\\', "/");
     let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
+    let mut usual = Usual::read(format!("{}/all/usual", crate::trial::home()));
     let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
     let mut unanswered = Vec::new();
     let mut reading = Reading::new();
@@ -143,12 +171,20 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
             let asked = question(&mut reading, folder, name, &words);
             let kept = asked.as_ref().filter(|_| !again).and_then(|question| question.recall());
             let log = format!("{logs}/{action}-{name}");
-            let run = || -> Result<(u32, String), String> {
+            // Named by the folder: two folders can each have a library of the same name.
+            let timed = format!("{action} {folder}");
+            let mut run = || -> Result<(u32, String), String> {
                 store::write(&log, b"")?;
-                let code = sandbox::run_command(&api, &program, &told, folder, &log)?;
+                let started = Instant::now();
+                let code = sandbox::run_command(&api, &told, folder, &log, format!("{action} {name}"), usual.took.get(&timed).copied())?;
+                usual.note(timed.clone(), started.elapsed().as_secs())?;
                 let said = String::from_utf8_lossy(&store::read(&log)?).replace("\r\n", "\n");
-                // What it waited for was said as it came, and says nothing of the library.
-                let of_the_library = said.lines().filter(|line| !line.starts_with(WAITING));
+                // What the limit of the states deleted is told, also of a command that was as wanted.
+                for line in said.lines().filter(|line| line.starts_with(DELETED)) {
+                    println!("{line}");
+                }
+                // What it waited for was said as it came. Neither says anything of the library.
+                let of_the_library = said.lines().filter(|line| !line.starts_with(WAITING) && !line.starts_with(DELETED));
                 Ok((code, of_the_library.map(|line| format!("{line}\n")).collect()))
             };
             let (code, said) = match kept {

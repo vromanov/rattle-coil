@@ -5,21 +5,34 @@
 
 use crate::win::{Api, call};
 use std::io::Write;
+use std::sync::mpsc::{Sender, channel};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
-/// How much of what runs before this one said stays in the file, in bytes. A run's own lines all stay: the first ones,
-/// which a long wait is after, were lost while each line cut the file.
-const KEPT: usize = 100_000;
+/// How much of what runs before this one said stays in the file, in bytes. A run's own lines all stay. `all` is two runs
+/// for each library, so this holds what some hundreds of runs said.
+const KEPT: usize = 4_000_000;
 
 pub struct Clock {
     file: String,
-    is_loud: bool,
+    /// Prints what is said, in its order, so that a run never waits for the reader of its error stream: it can hold the
+    /// lock of what all projects share.
+    printer: Option<(Sender<String>, JoinHandle<()>)>,
 }
 
 impl Clock {
     /// Starts the lines of one run with its date and time, and with what it checks.
     pub fn open(api: &Api, file: String, is_loud: bool, what: &str) -> Clock {
-        let clock = Clock { file, is_loud };
+        let printer = is_loud.then(|| {
+            let (said, lines) = channel::<String>();
+            let thread = std::thread::spawn(move || {
+                for line in lines {
+                    eprintln!("{line}");
+                }
+            });
+            (said, thread)
+        });
+        let clock = Clock { file, printer };
         let mut now: [u16; 8] = [0; 8];
         call(api.kernel.get("GetLocalTime"), &[now.as_mut_ptr() as usize]);
         let [year, month, _, day, hour, minute, second, _] = now;
@@ -46,8 +59,17 @@ impl Clock {
 
     pub fn say(&self, line: &str) {
         self.keep(line);
-        if self.is_loud {
-            eprintln!("coil: {line}");
+        if let Some((said, _)) = &self.printer {
+            // The thread is gone only if it can't print.
+            let _ = said.send(format!("coil: {line}"));
+        }
+    }
+
+    /// Waits until all that was said is printed. A run that ends calls it, when it holds no lock that others wait for.
+    pub fn finish(&mut self) {
+        if let Some((said, thread)) = self.printer.take() {
+            drop(said);
+            let _ = thread.join();
         }
     }
 

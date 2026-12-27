@@ -98,6 +98,10 @@ def ask(coil: pathlib.Path, command: str, root: pathlib.Path) -> subprocess.Comp
 
 def main() -> int:
     coil, work, toolchain, crates = (pathlib.Path(word).resolve() for word in sys.argv[1:5])
+    # A test's coil that stands stops every run on what it shares, so a test takes a toolchain of its own.
+    for given in (toolchain,):
+        if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
+            sys.exit(f"{given} is the installed toolchain that all runs use: give this test a toolchain of its own")
     names = sys.argv[5:] or list(MUTATIONS)
     work.mkdir(parents=True, exist_ok=False)
     root = work / "root"

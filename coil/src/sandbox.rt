@@ -3,7 +3,7 @@
 //! which the toolchain is granted to read. Its two capabilities are `coil`'s own: one that what all projects share is
 //! granted to read, and one of the state, which alone may change the state's stages. Nothing here is promised.
 
-use crate::win::{Api, COMMAND_LIMIT, SAID_AFTER, STEP_LIMIT, WAITING, call, close, delete_file, failed, limit, path_units, span};
+use crate::win::{Api, COMMAND_LIMIT, SAID_AFTER, STEP_LIMIT, WAITING, call, close, delete_file, failed, limit, note, path_units, span};
 use std::collections::BTreeSet;
 use std::fs;
 use std::time::Instant;
@@ -109,14 +109,24 @@ pub struct Running {
     said_in: String,
 }
 
-/// The log of a program of `coil` that runs, whose lines on what it waits for are passed on as they come.
+/// A command of `coil` that runs: the lines of its log on what it waits for are passed on as they come. It is itself
+/// waited for in silence, unless it takes far longer than it did before.
 struct Passed {
     log: String,
     /// How many of its bytes were looked at.
     seen: usize,
+    /// What it does, such as `build words`.
+    what: String,
+    /// The seconds that it took when it last ran.
+    usual: Option<u64>,
 }
 
 impl Passed {
+    /// After how many seconds it is said to be waited for: 10 times its usual, and 5 minutes at the latest.
+    fn said_after(&self) -> u64 {
+        self.usual.map_or(LONG, |usual| usual.saturating_mul(10).clamp(SAID_AFTER, LONG))
+    }
+
     fn pass(&mut self) {
         let Ok(bytes) = fs::read(&self.log) else { return };
         while let Some(length) = bytes.get(self.seen..).and_then(|rest| rest.iter().position(|&byte| byte == b'\n')) {
@@ -129,8 +139,11 @@ impl Passed {
     }
 }
 
-/// Waits until one of the programs ends, and says which. After 10 s it says what it waits for. After `longest`
-/// seconds it ends them all and gives up.
+/// After how many seconds a command of `coil` is said to be waited for, however long it usually takes.
+const LONG: u64 = 5 * 60;
+
+/// Waits until one of the programs ends, and says which. After 10 s it says what it waits for, and of a command of
+/// `coil` as `Passed` has it. After `longest` seconds it ends them all and gives up.
 fn awaited(api: &Api, running: &[&Running], longest: u64, mut passed: Option<&mut Passed>) -> Result<usize, String> {
     let handles: Vec<usize> = running.iter().map(|one| one.process).collect();
     let started = Instant::now();
@@ -160,8 +173,12 @@ fn awaited(api: &Api, running: &[&Running], longest: u64, mut passed: Option<&mu
             }
             return Err(format!("gave up after {} of waiting for {who}. It was ended", span(longest)));
         }
-        if !is_said && seconds >= SAID_AFTER {
-            eprintln!("{WAITING}{who}: {} so far, {} at most", span(seconds), span(longest));
+        if !is_said && seconds >= passed.as_ref().map_or(SAID_AFTER, |command| command.said_after()) {
+            let usual = passed.as_ref().and_then(|command| command.usual).map_or_else(String::new, |usual| {
+                format!(", it last took {}", span(usual))
+            });
+            let who = passed.as_ref().map_or_else(|| who.clone(), |command| command.what.clone());
+            note(format!("{WAITING}{who}: {} so far, {} at most{usual}", span(seconds), span(longest)));
             is_said = true;
         }
     }
@@ -442,11 +459,73 @@ pub fn run_beside(api: &Api, program: &str, words: &[String], folder: &str, log:
     run_with(api, &Start { program, words, folder, log, environment: None, job: 0, hidden: false })
 }
 
-/// The same for a command of `coil` itself: what it says it waits for is said at once, not only in its log.
-pub fn run_command(api: &Api, program: &str, words: &[String], folder: &str, log: &str) -> Result<u32, String> {
-    let started = begin(api, &Start { program, words, folder, log, environment: None, job: 0, hidden: false }, 0, &[])?;
-    let mut passed = Passed { log: String::from(log), seen: 0 };
-    Ok(end(api, started, limit(COMMAND_LIMIT), Some(&mut passed))?.0)
+/// Starts a program that nothing waits for: it gets no handle of this one, no console, and no part in this one's job
+/// where the job allows that, so it goes on after this one has ended. With `is_awaited` this one waits for its end.
+pub fn run_alone(api: &Api, program: &str, words: &[String], folder: &str, is_awaited: bool) -> Result<(), String> {
+    let kernel = &api.kernel;
+    let program_units = path_units(program);
+    let folder = path_units(folder);
+    // STARTUPINFOW
+    let mut startup: [u64; 13] = [0; 13];
+    startup[0] = 104;
+    let mut process: [u64; 3] = [0; 3];
+    let mut started = false;
+    // DETACHED_PROCESS, with CREATE_BREAKAWAY_FROM_JOB and then without: a job can forbid it.
+    for flags in [0x0100_0008_usize, 0x8] {
+        let mut line = wide(&command_line(words));
+        started = call(
+            kernel.get("CreateProcessW"),
+            &[
+                program_units.as_ptr() as usize, line.as_mut_ptr() as usize, 0, 0, 0, flags, 0,
+                folder.as_ptr() as usize, startup.as_ptr() as usize, process.as_mut_ptr() as usize,
+            ],
+        ) as u32 != 0;
+        if started {
+            break;
+        }
+    }
+    if !started {
+        return Err(failed(&format!("starting {program}")));
+    }
+    if is_awaited {
+        call(kernel.get("WaitForSingleObject"), &[process[0] as usize, limit(COMMAND_LIMIT).saturating_mul(1000) as usize]);
+    }
+    close(api, process[1] as usize);
+    close(api, process[0] as usize);
+    Ok(())
+}
+
+/// A job as `new_job` makes it, whose program can start one that is not in it: the sweeper of its run.
+fn command_job(api: &Api) -> Result<usize, String> {
+    let job = new_job(api, 0)?;
+    // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE and JOB_OBJECT_LIMIT_BREAKAWAY_OK
+    let mut limits: [u64; 18] = [0; 18];
+    limits[2] = 0x2800;
+    if call(api.kernel.get("SetInformationJobObject"), &[job, 9, limits.as_ptr() as usize, 144]) as u32 == 0 {
+        let problem = failed("SetInformationJobObject");
+        close(api, job);
+        return Err(problem);
+    }
+    Ok(job)
+}
+
+/// The same for a command of `coil` itself, which does `what` and last took `usual` seconds: what it says it waits for
+/// is said at once, not only in its log.
+pub fn run_command(
+    api: &Api,
+    words: &[String],
+    folder: &str,
+    log: &str,
+    what: String,
+    usual: Option<u64>,
+) -> Result<u32, String> {
+    let program = words.first().map_or("", |program| program.as_str());
+    let job = command_job(api)?;
+    let started = begin(api, &Start { program, words, folder, log, environment: None, job, hidden: false }, 0, &[]);
+    let mut passed = Passed { log: String::from(log), seen: 0, what, usual };
+    let done = started.and_then(|started| end(api, started, limit(COMMAND_LIMIT), Some(&mut passed)));
+    close(api, job);
+    Ok(done?.0)
 }
 
 /// `run_with` with a limit of time: `None` if the program ran longer, and was ended. The job has to be the program's own.

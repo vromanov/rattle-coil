@@ -26,5 +26,6 @@ The first version that others can use.
 - Kept answers: the same question is answered at once, also after a change that can't alter the answer.
 - A proved toolchain can be copied to another computer: it is checked there file by file, and proves nothing again.
 - A run says what it waits for, also below `all`, and gives up after a limit that `COIL_WAIT_SECONDS` can change.
+- Old states are deleted after the answer, by a process that gives way to everything else.
 - The Apache License 2.0.
 - The folder `licenses` of a release, made from the sources by `release/licenses.py`.

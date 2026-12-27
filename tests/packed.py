@@ -14,6 +14,8 @@ import sys
 coil, project, scratch, toolchain, shared = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
 environment |= {"COIL_HOME": str(scratch), "COIL_SHARED": str(shared), "COIL_TOOLCHAIN": str(toolchain)}
+# No clean-up goes on after a run: the test looks at its folders, and deletes them.
+environment["COIL_SWEEP_WAIT"] = "1"
 # What a test writes into is its own. Never the toolchain that a home's `current` names: every run reads that one.
 for above in (shared, *shared.parents):
     if above.parent.name == "toolchains" and (above.parent.parent / "current").is_file():

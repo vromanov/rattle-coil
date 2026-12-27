@@ -16,6 +16,8 @@ import sys
 coil, project, state, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
 # A home of the test's own: no answer that another run kept is taken, and none is left.
 environment = dict(os.environ, COIL_STATE=str(state), COIL_TOOLCHAIN=str(toolchain), COIL_TIMES="1", COIL_HOME=f"{state}-home")
+# No clean-up goes on after a run: the test looks at its folders, and deletes them.
+environment["COIL_SWEEP_WAIT"] = "1"
 failed = []
 # What a test writes into is its own. Never the toolchain that a home's `current` names: every run reads that one.
 for above in (pathlib.Path(environment.get("COIL_SHARED", toolchain / "proved")).resolve(), *pathlib.Path(environment.get("COIL_SHARED", toolchain / "proved")).resolve().parents):

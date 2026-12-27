@@ -17,16 +17,17 @@ coil all judge keep link plan table   # the proof and the planted bugs of its li
 ```
 
 The tests try `out/coil.exe` on folders that they make. They need Python. `SCRATCH` is a folder for their files,
-`EMPTY` one that doesn't exist yet, `TOOLCHAIN` a proved toolchain and `CRATES` the folder `crates` of rattle-base.
-`TEST_TOOLCHAIN` is a proved toolchain of the test's own. A test that writes into a toolchain, or holds its files, never
-takes the installed one, which every run reads: `held.py`, `place.py` and `planted.py` refuse it.
+`EMPTY` one that doesn't exist yet, and `CRATES` the folder `crates` of rattle-base.
+`TOOLCHAIN` is a proved toolchain of the tests' own, with its shared part, never the installed one: every test refuses
+that. A test's `coil` that stands, or that writes there, stops or spoils every run that shares it. A run by hand of a
+`coil` that you changed takes its own `COIL_SHARED` for the same reason.
 
 ```
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN     # a kept answer is of its text alone
 py -I tests/kept_compiled.py out/coil.exe SCRATCH NEW TOOLCHAIN OTHER  # a build without a verdict, kept
 py -I tests/key.py out/coil.exe PROJECT EMPTY TOOLCHAIN         # which changes of coil drop the kept answers
 py -I tests/logic.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # new digests of the logic drop a trial's cache
-py -I tests/place.py out/coil.exe PROJECT EMPTY TEST_TOOLCHAIN  # a toolchain at a new place, two first runs at once
+py -I tests/place.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # a toolchain at a new place, two first runs at once
 py -I tests/shared.py out/coil.exe SCRATCH EMPTY TOOLCHAIN      # what all projects share
 py -I tests/noanswer.py out/coil.exe SCRATCH EMPTY TOOLCHAIN    # a lost answer is never a refusal
 py -I tests/twins.py out/coil.exe SCRATCH EMPTY TOOLCHAIN       # no file is changed by a second name
@@ -42,7 +43,11 @@ py -I tests/licenses.py SCRATCH                                  # a release's m
 py -I tests/archive.py EMPTY                                     # what the zip of a release holds
 py -I tests/misfit.py out/coil.exe SCRATCH NEW TOOLCHAIN         # a fault of bugs.toml is told first
 py -I tests/rerun.py out/coil.exe SCRATCH NEW TOOLCHAIN          # `all` reruns only what can pass
-py -I tests/held.py out/coil.exe SCRATCH NEW TEST_TOOLCHAIN     # a file held for a moment is waited for
+py -I tests/held.py out/coil.exe SCRATCH NEW TOOLCHAIN          # a file held for a moment is waited for
+py -I tests/waits.py out/coil.exe EMPTY TOOLCHAIN                # every wait is said, and ends
+py -I tests/stages.py out/coil.exe EMPTY TOOLCHAIN               # a step sees its inputs alone in a shared stage
+py -I tests/sweep.py out/coil.exe EMPTY TOOLCHAIN                # no run waits for the clean-up
+py -I tests/blocked.py out/coil.exe EMPTY TOOLCHAIN SHARED       # a run that nobody reads holds up no other
 ```
 
 The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of

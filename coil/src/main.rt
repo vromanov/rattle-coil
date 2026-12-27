@@ -231,6 +231,8 @@ fn main() -> ExitCode {
             let asked: Vec<String> = rest.iter().filter(|word| !is_flag(word)).cloned().collect();
             return answered(bugs::bugs(folder, &asked, has(rest, "--full"), has(rest, "--again"), has(rest, "--alone")));
         }
+        // Started by a run for what it mustn't wait for, and no command of a user.
+        [command, words @ ..] if command == "sweep" => return answered(tidy::sweep(words)),
         [command, toolchain, prefix, threads, folders @ ..] if command == "plan" && !folders.is_empty() => {
             show_plan(toolchain, prefix, threads, folders, false)
         }

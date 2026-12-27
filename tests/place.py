@@ -33,7 +33,7 @@ def check(name: str, holds: bool, detail: str = "") -> None:
 
 
 def environment(of: pathlib.Path, **more: str) -> dict[str, str]:
-    return base | {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(of)} | more
+    return base | {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(of), "COIL_SWEEP_WAIT": "1"} | more
 
 
 def run(of: pathlib.Path, *words: str) -> tuple[int, str]:
