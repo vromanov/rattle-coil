@@ -96,6 +96,8 @@ The first build took under a minute. A toolchain that was never used proves the 
 takes about 9 minutes and 14 GB of memory.
 
 [A first program](docs/first-program.md) goes on from here to a proved line counter and its `.exe`.
+[examples/longest](examples/longest) is a whole small program: a proved library, its planted bugs, the program around
+it, its test and its worst inputs.
 
 ## How to use it
 

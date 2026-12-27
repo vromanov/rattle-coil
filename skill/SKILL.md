@@ -26,7 +26,8 @@ Before you write, and to find what is there already:
 | Command | Shows |
 |---|---|
 | `coil new CRATE` | makes a new crate that passes, with the library `steps` beside it |
-| `coil docs [NAME...]` | the authors' documents. Read `coil docs rattle` once before you write code, and `errors` for a message |
+| `coil new --extremes FOLDER` | makes the program that `coil extremes` runs, to fill in, with the library `probe` beside it |
+| `coil docs [NAME...]` | the authors' documents. Read `coil docs rattle` once before you write code, and `errors` for a message. A long one by part: `coil docs NAME parts`, then `coil docs NAME NUMBER` |
 | `coil look WORD...` | what a function promises, and lemmas with the word: in the authors' library, in the crates here and in those of `crates.paths` |
 | `coil examples PATTERN...` | how the authors' own tests and proofs write something: the lines that a regular expression finds |
 | `coil show FILE:FROM-TO...` | lines of a file that `look`, `examples` or a document named, with the path as it was printed |
@@ -44,7 +45,10 @@ To write no needless proof, and to find a weak promise:
 
 `find`, `needless`, `lazy` and `bugs` try copies. They never change the crate.
 
-`CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`.
+`CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`. A program without proofs has `WINDOWS.bazel`
+in place of `BUILD.bazel`, so `build` and `all` leave it out.
+A proved crate says `#![targets("x86_64-linux")]`, also for a program for Windows: every proof is about the Linux
+build. Files have LF line ends.
 A crate can use the one beside it as `deps = ["//crates/NAME"]`. For one that lies in another folder, the folder that holds the
 crates has a file `crates.paths`: such folders, one path a line, from that folder, and `#` begins a comment. With the file, a name in two places is an error,
 and beside is a place like the listed ones. A crate found there looks for its own crates from there.
