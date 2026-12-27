@@ -12,6 +12,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
@@ -43,10 +44,21 @@ def words(command: str) -> list[str]:
     return [str(coil), command, str(scratch / "project/steps")]
 
 
+def taken(files: list[pathlib.Path]) -> list[int]:
+    """Holds each of the files without sharing, or none of them: a program that runs can have one open."""
+    handles = [kernel.CreateFileW(str(file), 0x80000000, 0, None, 3, 0x80, None) for file in files]
+    if ctypes.c_void_p(-1).value not in handles:
+        return handles
+    for handle in handles:
+        if handle != ctypes.c_void_p(-1).value:
+            kernel.CloseHandle(handle)
+    return []
+
+
 def held_for(command: str, seconds: float, state: str, files: list[pathlib.Path]) -> tuple[int, str, float]:
     """A run of `steps` while the files are held, without sharing, for that long after its start."""
-    handles = [kernel.CreateFileW(str(file), 0x80000000, 0, None, 3, 0x80, None) for file in files]
-    assert ctypes.c_void_p(-1).value not in handles, f"the files can't be held: {ctypes.get_last_error()}"
+    handles = taken(files)
+    assert handles, "the files can't be held"
     started = time.monotonic()
     running = subprocess.Popen(
         words(command), env=environment | {"COIL_STATE": str(scratch / state)}, stdout=subprocess.PIPE,
@@ -61,26 +73,21 @@ def held_for(command: str, seconds: float, state: str, files: list[pathlib.Path]
 
 
 def held_once_staged(seconds: float, state: str, files: list[pathlib.Path]) -> tuple[int, str]:
-    """A build whose files are held from the moment its first step is staged, so after `coil` has read them and before
-    the compiler does. `COIL_TIMES` makes `coil` say that moment."""
+    """A build whose files are held from the moment a step is staged, so after `coil` has read them and before the
+    compiler does. `COIL_TIMES` makes `coil` say that moment. A timer lets go: a run that waits says nothing."""
     running = subprocess.Popen(
         words("build"), env=environment | {"COIL_STATE": str(scratch / state), "COIL_TIMES": "1"}, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
     )
-    said, handles = [], []
+    said, release = [], None
     for line in running.stdout:
         said.append(line)
-        if not handles and "the stage:" in line:
-            handles = [kernel.CreateFileW(str(file), 0x80000000, 0, None, 3, 0x80, None) for file in files]
-            assert ctypes.c_void_p(-1).value not in handles, f"the files can't be held: {ctypes.get_last_error()}"
-            started = time.monotonic()
-        if handles and time.monotonic() - started > seconds:
-            break
-    time.sleep(0.1)
-    for handle in handles:
-        kernel.CloseHandle(handle)
-    said.append(running.communicate()[0])
-    return running.returncode, "".join(said)
+        if release is None and "the stage:" in line and (handles := taken(files)):
+            release = threading.Timer(seconds, lambda: [kernel.CloseHandle(handle) for handle in handles])
+            release.start()
+    assert release is not None, "the files can't be held at any stage"
+    release.join()
+    return running.wait(), "".join(said)
 
 
 shutil.copytree(project / "steps", scratch / "project/steps")
@@ -90,15 +97,19 @@ source = next((scratch / "project/steps").glob("*/*.antt"))
 checked = sorted(toolchain.glob("proved/*/checked/external/rattle+/bazel/checked_logic/*.oantt"))
 built = sorted(toolchain.glob("proved/*/store/external/rattle+/library/core/core.*"))
 assert checked and built, "the toolchain has no proofs: prepare it first"
+# Where the toolchain has a pack, the compiler reads these files from it, so the pack is held too: then `coil`, which
+# opens the pack before it starts the compiler, is the one that waits.
+built += toolchain.glob("proved/*/pack/external.pack")
 
 first = subprocess.run(words("build"), env=environment | {"COIL_STATE": str(scratch / "warm")}, capture_output=True)
 check("the library builds", first.returncode == 0, first.stdout.decode(errors="replace")[-600:])
 
-# Held between `coil`'s read and the compiler's: the compiler says that the file is busy, and it is started again.
+# Held between `coil`'s read and the compiler's: the run waits or starts the compiler again, and ends well.
 source.write_bytes(source.read_bytes() + b"\n-- another line\n")
 code, said = held_once_staged(4, "warm", built)
-check("a compiler that finds a file held is started again", code == 0 and "the whole crate is proved" in said, f"{code} {said[-900:]}")
-check("and the run says so", "a file is held by another program" in said, said[-900:])
+check("a file held when the compiler is to read it is waited for", code == 0 and "the whole crate is proved" in said, f"{code} {said[-900:]}")
+told = "a file is held by another program" in said or "waiting for another program that holds" in said
+check("and the run says so", told, said[-900:])
 
 # A new state: `coil` reads the files itself first.
 code, said, took = held_for("trial", 5, "new", checked)

@@ -199,6 +199,8 @@ pub struct Running {
     /// The program's file name and its log, to say what is waited for.
     name: String,
     said_in: String,
+    /// The pack that the program was given, open until it is finished.
+    pack: Option<std::fs::File>,
 }
 
 impl Running {
@@ -449,7 +451,7 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
     let name = start.program.rsplit(['/', '\\']).next().unwrap_or(start.program);
     let running = Running {
         job: own, log, process: process[0] as usize, thread: process[1] as usize, name: String::from(name),
-        said_in: String::from(start.log),
+        said_in: String::from(start.log), pack: None,
     };
     Ok(running)
 }
@@ -779,7 +781,11 @@ impl Sandbox {
         if std::path::Path::new(&stored).is_file() {
             variables.push(format!("RATTLE_FOUND={}", stored.replace('/', "\\")));
         }
+        // A program that can't open its pack goes on without it, and then misses the files that its stage leaves out:
+        // `coil` opens the pack first, and holds it, so that no other program can take it meanwhile.
+        let mut held = None;
         if let Some(pack) = &self.pack {
+            held = Some(crate::store::hold(pack)?);
             variables.push(format!("RATTLE_PACK={}", pack.replace('/', "\\")));
             variables.push(format!("RATTLE_PACK_ROOT={}\\external", folder.replace('/', "\\")));
         }
@@ -799,10 +805,16 @@ impl Sandbox {
             started = begin(&self.api, &start, self.sid, &[self.shared, self.state]);
             crate::clock::append(&self.times, &line);
         }
-        started.map_err(|problem| {
-            let container = has_profile(&self.api, &self.sid_text);
-            format!("{problem}\n{}", what_was_there(program, folder, &scratch, log, container))
-        })
+        match started {
+            Ok(mut running) => {
+                running.pack = held;
+                Ok(running)
+            }
+            Err(problem) => {
+                let container = has_profile(&self.api, &self.sid_text);
+                Err(format!("{problem}\n{}", what_was_there(program, folder, &scratch, log, container)))
+            }
+        }
     }
 
     pub fn finish(&self, running: Running) -> Result<(u32, f64), String> {

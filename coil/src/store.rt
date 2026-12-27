@@ -18,10 +18,20 @@ use std::fs;
 use std::path::Path;
 
 pub fn read(path: &str) -> Result<Vec<u8>, String> {
+    patiently(path, || fs::read(path))
+}
+
+/// Opens the file for reading. While it is open, no other program can take it for itself.
+pub fn hold(path: &str) -> Result<fs::File, String> {
+    patiently(path, || fs::File::open(path))
+}
+
+/// Does with the file what `of` does, and waits while another program holds it.
+fn patiently<T>(path: &str, of: impl Fn() -> std::io::Result<T>) -> Result<T, String> {
     let mut tries = 0;
     loop {
-        match fs::read(path) {
-            Ok(data) => return Ok(data),
+        match of() {
+            Ok(done) => return Ok(done),
             // Another program holds the file for a moment. The library names it in its own way, not by Windows' number.
             Err(error) if tries < BUSY_TRIES && error.to_string().contains(BUSY) => {
                 tries += 1;
