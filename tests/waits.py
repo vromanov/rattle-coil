@@ -76,16 +76,6 @@ def run(*words: str, **more: str) -> tuple[int, str]:
     return done.returncode, done.stdout + done.stderr
 
 
-def held_for(seconds: int, lock: pathlib.Path, folder: pathlib.Path) -> str:
-    """What `all` says while the state is held for so long at its start."""
-    held = hold(lock)
-    release = threading.Timer(seconds, kernel.CloseHandle, [held])
-    release.start()
-    said = run("all", str(folder), "--again")[1]
-    release.join()
-    return said
-
-
 def main() -> int:
     scratch.mkdir(parents=True)
     try:
@@ -117,27 +107,16 @@ def main() -> int:
         for line in running.stdout:
             lines.append(line)
             if not passed_on and line.startswith(ANOTHER) and late.is_alive():
-                # The command that waits is still at it: what it said came before its end.
-                below = list((scratch / "home" / "all").glob("*/build-low"))
-                passed_on = bool(below) and ANOTHER in below[0].read_text(encoding="utf-8", errors="replace")
+                # `all` is still at it: what it said came before its end.
+                passed_on = True
                 late.cancel()
                 kernel.CloseHandle(held)
         code, said = running.wait(), "".join(lines)
-        check("`all` says at once what a command below it waits for", passed_on, said[-600:])
+        check("`all` says at once what it waits for", passed_on, said[-600:])
         check("and ends well once the lock is free", code == 0 and "build low: as wanted" in said, f"{code} {said[-600:]}")
 
-        usual = scratch / "home" / "all" / "usual"
-        kept = usual.read_text(encoding="utf-8")
-        check("`all` keeps how long each command took", " build " in kept, kept)
-        usual.unlink()
-        own = WAITS + "build low"
-        said = held_for(14, lock, scratch / "crates")
-        check("and says nothing of a command that takes 14 s", own not in said and ANOTHER in said, said[-600:])
-        kept = usual.read_text(encoding="utf-8")
-        usual.write_text("".join(f"0 {line.split(' ', 1)[1]}\n" for line in kept.splitlines()), encoding="utf-8", newline="\n")
-        said = held_for(14, lock, scratch / "crates")
-        check("one that takes far longer than it did is said", own in said and "it last took 0 s" in said, said[-600:])
-
+        # What `all` says of a command of its own that takes far longer than it did isn't tried: holding the state no
+        # longer makes a command wait, since the pool of `all` builds the libraries itself and is what waits.
         # A state of another folder, which the limit of the states deletes after a build of `all`.
         shutil.copytree(scratch / "crates", scratch / "other")
         bare = {name: value for name, value in environment.items() if name != "COIL_STATE"}
@@ -152,7 +131,8 @@ def main() -> int:
         check("`all` shows what the limit of the states deleted", gone and "build low: as wanted" in said, seen)
 
         write(low / "src" / "lib.rt", LOW + "\n")
-        code, said = run("build", str(low), COIL_WAIT_SECONDS="1")
+        # With `--again` the programs read the files themselves, which takes more than a second, pack or no pack.
+        code, said = run("build", str(low), "--again", COIL_WAIT_SECONDS="1")
         ended = "gave up after 1 s of waiting for rattle.exe to end" in said and "It was ended" in said
         check("a program over its limit is ended, and said", code == 2 and ended, f"{code} {said[-600:]}")
         code, said = run("build", str(low))

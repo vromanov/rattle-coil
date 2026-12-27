@@ -17,6 +17,8 @@ import time
 
 coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:4])
 without_shared = sys.argv[4:] == ["--without-shared"]
+# The one case that only a real prover tries, for tests/real.py: a stand-in's answer depends on no cache.
+only_cache = sys.argv[4:] == ["--cache"]
 project = pathlib.Path(__file__).resolve().parent / "libs"
 base = {name: value for name, value in os.environ.items() if name == "COIL_PLACES" or not name.startswith("COIL_")}
 crates = scratch / "project"
@@ -99,81 +101,82 @@ check("and the pool judged the builds", times("home").count(JUDGED) == len(LIBRA
 holds = alone("words")
 check("`build` alone proves words", holds)
 
-# With nothing to prove `all` takes no place: it ends while others hold them all. Its answers are dropped first, as a
-# new build of `coil` reads none, so the pool looks at every step and every trial.
-shutil.rmtree(scratch / "home/answers")
-kernel = ctypes.WinDLL("kernel32")
-places = f"pool-held-{os.getpid()}"
-held = [kernel.CreateMutexW(None, True, f"Global\\coil.place.{places}.{number}") for number in range(16)]
-try:
-    done = subprocess.run(
-        [str(coil), "all", str(crates)], env=environment("home") | {"COIL_PLACES": places}, capture_output=True,
-        encoding="utf-8", errors="replace", timeout=120,
-    )
-    said = done.stdout + done.stderr
-    check("with nothing to prove, `all` waits for no place",
-          done.returncode == 0 and "waiting for a place" not in said, f"{done.returncode} {said[-900:]}")
-except subprocess.TimeoutExpired:
-    check("with nothing to prove, `all` waits for no place", False, "still waiting after 120 s")
-for one_held in held:
-    kernel.ReleaseMutex(one_held)
-    kernel.CloseHandle(one_held)
-
-# A kept theorem of a library with one byte changed, its record unchanged: that of the library, and that of its tests.
-for proof, step in (("words.theorem", "words.theorem"), ("words.tests.theorem", "words.tests")):
-    theorem = state("home") / "store/crates/words" / proof
-    _, changed = damage(theorem)
-    before = times("home").count(f"{step}: proved beside")
-    code, said = run("home", "all", str(crates), "--again")
-    after = times("home").count(f"{step}: proved beside")
-    check(f"a damaged {proof} is proved anew or refused", code != 0 or (after > before and theorem.read_bytes() != changed),
-          f"{code}, proved {after - before} more times {said[-900:]}")
-    agrees(f"damaged {proof}", said, "words", holds)
-
-# The same for a shared proof of the standard library.
-if not without_shared:
-    shared = one("proved/*/store/external/*/library/std/std.theorem", toolchain)
-    original, changed = damage(shared)
+if not only_cache:
+    # With nothing to prove `all` takes no place: it ends while others hold them all. Its answers are dropped first, as a
+    # new build of `coil` reads none, so the pool looks at every step and every trial.
+    shutil.rmtree(scratch / "home/answers")
+    kernel = ctypes.WinDLL("kernel32")
+    places = f"pool-held-{os.getpid()}"
+    held = [kernel.CreateMutexW(None, True, f"Global\\coil.place.{places}.{number}") for number in range(16)]
     try:
-        started = time.monotonic()
+        done = subprocess.run(
+            [str(coil), "all", str(crates)], env=environment("home") | {"COIL_PLACES": places}, capture_output=True,
+            encoding="utf-8", errors="replace", timeout=120,
+        )
+        said = done.stdout + done.stderr
+        check("with nothing to prove, `all` waits for no place",
+              done.returncode == 0 and "waiting for a place" not in said, f"{done.returncode} {said[-900:]}")
+    except subprocess.TimeoutExpired:
+        check("with nothing to prove, `all` waits for no place", False, "still waiting after 120 s")
+    for one_held in held:
+        kernel.ReleaseMutex(one_held)
+        kernel.CloseHandle(one_held)
+
+    # A kept theorem of a library with one byte changed, its record unchanged: that of the library, and that of its tests.
+    for proof, step in (("words.theorem", "words.theorem"), ("words.tests.theorem", "words.tests")):
+        theorem = state("home") / "store/crates/words" / proof
+        _, changed = damage(theorem)
+        before = times("home").count(f"{step}: proved beside")
         code, said = run("home", "all", str(crates), "--again")
-        check(f"a damaged shared proof is proved anew or refused ({time.monotonic() - started:.0f} s)",
-              code != 0 or shared.read_bytes() != changed, f"{code} {said[-900:]}")
-        agrees("damaged shared proof", said, "words", holds)
-        check("the shared proof is as it was", shared.read_bytes() == original, "its new proof differs")
-    finally:
-        with shared.open("r+b") as opened:
-            opened.write(original)
-            opened.truncate()
+        after = times("home").count(f"{step}: proved beside")
+        check(f"a damaged {proof} is proved anew or refused", code != 0 or (after > before and theorem.read_bytes() != changed),
+              f"{code}, proved {after - before} more times {said[-900:]}")
+        agrees(f"damaged {proof}", said, "words", holds)
 
-# What a trial doesn't check: a test of the library that is false.
-write(healthy + "\n#[cfg(test)]\nmod wrong {\n    #[test]\n    fn is_false() {\n        assert!(1 == 2);\n    }\n}\n")
-code, said = run("home", "trial", str(crates / "words"))
-check("a trial passes with a false test", code == 0 and "passes its trial" in said, f"{code} {said[-900:]}")
-holds = alone("words")
-check("`build` alone refuses it", not holds)
-code, said = run("home", "all", str(crates))
-check("`all` ends with 1", code == 1, f"{code} {said[-900:]}")
-agrees("false test", said, "words", holds)
-write(healthy)
+    # The same for a shared proof of the standard library.
+    if not without_shared:
+        shared = one("proved/*/store/external/*/library/std/std.theorem", toolchain)
+        original, changed = damage(shared)
+        try:
+            started = time.monotonic()
+            code, said = run("home", "all", str(crates), "--again")
+            check(f"a damaged shared proof is proved anew or refused ({time.monotonic() - started:.0f} s)",
+                  code != 0 or shared.read_bytes() != changed, f"{code} {said[-900:]}")
+            agrees("damaged shared proof", said, "words", holds)
+            check("the shared proof is as it was", shared.read_bytes() == original, "its new proof differs")
+        finally:
+            with shared.open("r+b") as opened:
+                opened.write(original)
+                opened.truncate()
 
-# A source that changes while the pool runs, after its first steps are made: no answer is kept for what was judged.
-started_with = healthy + "\n// while the pool runs\n"
-write(started_with)
-log = scratch / "raced.log"
-with log.open("w", encoding="utf-8") as out:
-    racing = subprocess.Popen([str(coil), "all", str(crates)], env=environment("raced"), stdout=out, stderr=subprocess.STDOUT)
-    while racing.poll() is None and "words.contracts: proved beside" not in times("raced"):
-        time.sleep(0.05)
-    check("the pool was at work", racing.poll() is None, "it ended before the change")
-    write(started_with + "// and a line that came later\n")
-    racing.wait()
-check("the pool did not judge the changed library", "words: " + JUDGED not in times("raced"), times("raced")[-900:])
-write(started_with)
-code, said = run("raced", "all", str(crates))
-check("no answer was kept for the files of the start", "build words: as wanted\n" in said, said[-900:])
-check("while the others are known", "build buffer: as wanted, known" in said, said[-900:])
-write(healthy)
+    # What a trial doesn't check: a test of the library that is false.
+    write(healthy + "\n#[cfg(test)]\nmod wrong {\n    #[test]\n    fn is_false() {\n        assert!(1 == 2);\n    }\n}\n")
+    code, said = run("home", "trial", str(crates / "words"))
+    check("a trial passes with a false test", code == 0 and "passes its trial" in said, f"{code} {said[-900:]}")
+    holds = alone("words")
+    check("`build` alone refuses it", not holds)
+    code, said = run("home", "all", str(crates))
+    check("`all` ends with 1", code == 1, f"{code} {said[-900:]}")
+    agrees("false test", said, "words", holds)
+    write(healthy)
+
+    # A source that changes while the pool runs, after its first steps are made: no answer is kept for what was judged.
+    started_with = healthy + "\n// while the pool runs\n"
+    write(started_with)
+    log = scratch / "raced.log"
+    with log.open("w", encoding="utf-8") as out:
+        racing = subprocess.Popen([str(coil), "all", str(crates)], env=environment("raced"), stdout=out, stderr=subprocess.STDOUT)
+        while racing.poll() is None and "words.contracts: proved beside" not in times("raced"):
+            time.sleep(0.05)
+        check("the pool was at work", racing.poll() is None, "it ended before the change")
+        write(started_with + "// and a line that came later\n")
+        racing.wait()
+    check("the pool did not judge the changed library", "words: " + JUDGED not in times("raced"), times("raced")[-900:])
+    write(started_with)
+    code, said = run("raced", "all", str(crates))
+    check("no answer was kept for the files of the start", "build words: as wanted\n" in said, said[-900:])
+    check("while the others are known", "build buffer: as wanted, known" in said, said[-900:])
+    write(healthy)
 
 # A trial's cache is no part of a build: neither a damaged one, nor one of healthy files beside broken ones.
 poisoned = 0

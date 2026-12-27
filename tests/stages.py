@@ -116,7 +116,11 @@ def main() -> int:
         leaked = {name: own(found, "low") for name, found in held.items() if name.startswith("top.") and own(found, "low")}
         check("no step of top finds low's source", not leaked, f"{leaked}")
         logic = [sum("external/rattle+/logic/" in name for name in held[step]) for step in wanted]
-        check("each prover's step has the logic", all(logic), f"{logic}")
+        # With a checked pack the programs take the logic from it, and their stages leave it out.
+        if any(toolchain.glob("proved/*/pack/external.pack.kept")):
+            check("no prover's stage has the logic, which the pack gives", not any(logic), f"{logic}")
+        else:
+            check("each prover's step has the logic", all(logic), f"{logic}")
         compiled = [name for name in held if name.rsplit(".", 1)[-1] in COMPILER]
         extra = {name for step in compiled for name in held[step] if "external/rattle+/logic/" in name}
         check("and no compiler's step", bool(compiled) and not extra, f"{compiled} {sorted(extra)[:3]}")

@@ -6,6 +6,7 @@ PROJECT is a scratch folder with `steps`, which the test edits and puts back. ST
 all projects share is where `coil` keeps it, `COIL_SHARED` or `proved` in the toolchain. Each case changes a file and keeps its size and time of last write, which a cache by those two would not see.
 """
 
+import atexit
 import os
 import pathlib
 import re
@@ -23,6 +24,10 @@ failed = []
 for above in (pathlib.Path(environment.get("COIL_SHARED", toolchain / "proved")).resolve(), *pathlib.Path(environment.get("COIL_SHARED", toolchain / "proved")).resolve().parents):
     if above.parent.name == "toolchains" and (above.parent.parent / "current").is_file():
         sys.exit(f"{above} is the installed toolchain that all runs use: give this test a copy of its own")
+# A rewritten shared file takes the pack's record away. Each file holds at the end what it held, so the record goes
+# back: without it the toolchain would stay without its pack after the tests.
+for record in pathlib.Path(environment.get("COIL_SHARED", toolchain / "proved")).glob("*/pack/external.pack.kept"):
+    atexit.register(record.write_bytes, record.read_bytes())
 
 
 def run(command: str) -> tuple[int, str, list[str]]:

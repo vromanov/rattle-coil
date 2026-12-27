@@ -21,7 +21,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from aside import discard  # noqa: E402
 from stand_in import slow  # noqa: E402
 
-coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:])
+coil, scratch, toolchain = (pathlib.Path(word).resolve() for word in sys.argv[1:4])
+# The one case that only a real prover tries, for tests/real.py: a stand-in starts too fast to be caught.
+only_killed = sys.argv[4:] == ["--killed"]
 # A shared part of one's own is kept: without it the toolchain's is taken.
 environment = {name: value for name, value in os.environ.items() if name in ("COIL_PLACES", "COIL_SHARED") or not name.startswith("COIL_")}
 environment |= {"COIL_HOME": str(scratch / "home"), "COIL_TOOLCHAIN": str(toolchain), "COIL_TIMES": "1"}
@@ -190,53 +192,54 @@ texts = [LOW + MORE.format(count) for count in range(5)]
 try:
     code, said, ran = run("build")
     check("the two libraries build", code == 0 and bool(ran), said[-600:])
-    first = outputs()
-    check("what is kept for an earlier text is a second name", not alone("earlier", ["store", "kept"]), str(alone("earlier", ["store", "kept"])[:5]))
-    check("no file that a run copied for a program stays in a stage", not copied(), str(copied()[:5]))
-    logic = under(state() / "stage" / "all.builds" / "prover" / "external")
-    check("the logic's second names stay in the builds' stage", bool(logic), "none")
+    if not only_killed:
+        first = outputs()
+        check("what is kept for an earlier text is a second name", not alone("earlier", ["store", "kept"]), str(alone("earlier", ["store", "kept"])[:5]))
+        check("no file that a run copied for a program stays in a stage", not copied(), str(copied()[:5]))
+        logic = under(state() / "stage" / "all.builds" / "prover" / "external")
+        check("the logic's second names stay in the builds' stage", bool(logic), "none")
 
-    write(source, texts[0])
-    code, said, ran = run("build")
-    check("another text builds", code == 0 and "low.theorem" in ran, f"{code} {ran} {said[-600:]}")
-    second = outputs()
-    write(source, LOW)
-    code, said, ran = run("build")
-    check("the first text is taken from what was kept", code == 0 and not ran, f"{code} {ran} {said[-600:]}")
-    check("and its outputs are the same bytes", outputs() == first, str([name for name in first if outputs().get(name) != first[name]]))
-
-    # A byte that changes: in a kept output, which is the file of the store too, and in one of an earlier text alone.
-    theorem = state() / "store" / "crates" / "low" / "low.theorem"
-    flip(theorem)
-    code, said, ran = run("build")
-    check("a changed output is proved again", code == 0 and "low.theorem" in ran, f"{code} {ran} {said[-600:]}")
-    check("and holds what it held", outputs() == first)
-    current = {number(path) for path in under(state() / "store")}
-    old = [p for p in under(state() / "earlier") if p.name == "0" and number(p) not in current and p.stat().st_size]
-    check("the other text's outputs are kept", bool(old), "none under earlier")
-    for path in old:
-        flip(path)
-    write(source, texts[0])
-    code, said, ran = run("build")
-    check("a changed output of an earlier text is not taken", code == 0 and "low.theorem" in ran, f"{code} {ran} {said[-600:]}")
-    check("and the other text's outputs are right again", outputs() == second)
-
-    # A run that is killed after its first, second and third program: the next one proves what is missing.
-    for count, text in enumerate(texts[1:4], start=1):
-        write(source, text)
-        slow(toolchain, 500)
-        running, log = start("build", "--again")
-        while running.poll() is None and log.read_text(encoding="utf-8", errors="replace").count(STARTS) < count:
-            time.sleep(0.05)
-        check(f"the run is at work when it is killed ({count})", running.poll() is None, "it had ended")
-        running.kill()
-        running.wait()
-        slow(toolchain, 0)
+        write(source, texts[0])
         code, said, ran = run("build")
-        check(f"after a run killed at its program {count} the build passes", code == 0, said[-600:])
-        made, clean = outputs(), clean_outputs(count)
-        stale = [name for name in clean if made.get(name) != clean[name]]
-        check(f"and what it keeps is what a run that wasn't killed makes ({count})", not stale, str(stale[:5]))
+        check("another text builds", code == 0 and "low.theorem" in ran, f"{code} {ran} {said[-600:]}")
+        second = outputs()
+        write(source, LOW)
+        code, said, ran = run("build")
+        check("the first text is taken from what was kept", code == 0 and not ran, f"{code} {ran} {said[-600:]}")
+        check("and its outputs are the same bytes", outputs() == first, str([name for name in first if outputs().get(name) != first[name]]))
+
+        # A byte that changes: in a kept output, which is the file of the store too, and in one of an earlier text alone.
+        theorem = state() / "store" / "crates" / "low" / "low.theorem"
+        flip(theorem)
+        code, said, ran = run("build")
+        check("a changed output is proved again", code == 0 and "low.theorem" in ran, f"{code} {ran} {said[-600:]}")
+        check("and holds what it held", outputs() == first)
+        current = {number(path) for path in under(state() / "store")}
+        old = [p for p in under(state() / "earlier") if p.name == "0" and number(p) not in current and p.stat().st_size]
+        check("the other text's outputs are kept", bool(old), "none under earlier")
+        for path in old:
+            flip(path)
+        write(source, texts[0])
+        code, said, ran = run("build")
+        check("a changed output of an earlier text is not taken", code == 0 and "low.theorem" in ran, f"{code} {ran} {said[-600:]}")
+        check("and the other text's outputs are right again", outputs() == second)
+
+        # A run that is killed after its first, second and third program: the next one proves what is missing.
+        for count, text in enumerate(texts[1:4], start=1):
+            write(source, text)
+            slow(toolchain, 500)
+            running, log = start("build", "--again")
+            while running.poll() is None and log.read_text(encoding="utf-8", errors="replace").count(STARTS) < count:
+                time.sleep(0.05)
+            check(f"the run is at work when it is killed ({count})", running.poll() is None, "it had ended")
+            running.kill()
+            running.wait()
+            slow(toolchain, 0)
+            code, said, ran = run("build")
+            check(f"after a run killed at its program {count} the build passes", code == 0, said[-600:])
+            made, clean = outputs(), clean_outputs(count)
+            stale = [name for name in clean if made.get(name) != clean[name]]
+            check(f"and what it keeps is what a run that wasn't killed makes ({count})", not stale, str(stale[:5]))
 
     # A run that is killed as its program appears: the program ends with it, and holds no file of the state.
     left, seen = [], 0
@@ -256,45 +259,47 @@ try:
     code, said, ran = run("build")
     check("and the next run builds", code == 0, said[-600:])
 
-    # What a run killed while it dropped an old entry leaves: the record, and not the files. The text is one whose entry
-    # is still among the four that are kept of a step.
-    lost = [path for path in under(state() / "earlier") if path.name == "0"]
-    for path in lost:
-        path.unlink()
-    write(source, texts[2])
-    code, said, ran = run("build")
-    check("an entry that lost its files is not taken, and the build passes", bool(lost) and code == 0, said[-600:])
-    crates = scratch / "clean-2" / "store" / "crates"
-    wanted = {path.relative_to(crates).as_posix(): path.read_bytes() for path in under(crates)}
-    check("and its outputs are right", outputs() == wanted)
+    if not only_killed:
+        # What a run killed while it dropped an old entry leaves: the record, and not the files. The text is one whose entry
+        # is still among the four that are kept of a step.
+        lost = [path for path in under(state() / "earlier") if path.name == "0"]
+        for path in lost:
+            path.unlink()
+        write(source, texts[2])
+        code, said, ran = run("build")
+        check("an entry that lost its files is not taken, and the build passes", bool(lost) and code == 0, said[-600:])
+        crates = scratch / "clean-2" / "store" / "crates"
+        wanted = {path.relative_to(crates).as_posix(): path.read_bytes() for path in under(crates)}
+        check("and its outputs are right", outputs() == wanted)
 
-    # Two runs on one state at once: one waits for the other, and neither takes the other's files away.
-    write(source, texts[4])
-    slow(toolchain, 500)
-    pair = [start("build", "--again"), start("build", "--again")]
-    results = [finish(running) for running in pair]
-    check("two runs at once both pass", all(code == 0 for code, _, _ in results), " / ".join(said[-300:] for _, said, _ in results))
-    slow(toolchain, 0)
-    made = outputs()
-    write(source, LOW)
-    run("build")
-    write(source, texts[4])
-    code, said, ran = run("build")
-    check("and what they kept is taken", code == 0 and not ran and outputs() == made, f"{code} {ran} {said[-600:]}")
+        # Two runs on one state at once: one waits for the other, and neither takes the other's files away.
+        write(source, texts[4])
+        slow(toolchain, 500)
+        pair = [start("build", "--again"), start("build", "--again")]
+        results = [finish(running) for running in pair]
+        check("two runs at once both pass", all(code == 0 for code, _, _ in results), " / ".join(said[-300:] for _, said, _ in results))
+        slow(toolchain, 0)
+        made = outputs()
+        write(source, LOW)
+        run("build")
+        write(source, texts[4])
+        code, said, ran = run("build")
+        check("and what they kept is taken", code == 0 and not ran and outputs() == made, f"{code} {ran} {said[-600:]}")
 
-    code, said, ran = run("trial")
-    check("a trial passes", code == 0, said[-600:])
-    cache = [path for path in under(state() / "stage" / "top" / "trial") if any(part.endswith(".cache") for part in path.parts)]
-    check("its cache stays", bool(cache), "none")
-    check("and nothing else that it copied", not copied(), str(copied()[:5]))
-    write(scratch / "crates" / "top" / "src" / "lib.rt", TOP + "\n// again\n")
-    code, said, ran = run("trial")
-    check("a trial after an edit passes with the cache", code == 0, said[-600:])
+        code, said, ran = run("trial")
+        check("a trial passes", code == 0, said[-600:])
+        cache = [path for path in under(state() / "stage" / "top" / "trial") if any(part.endswith(".cache") for part in path.parts)]
+        check("its cache stays", bool(cache), "none")
+        check("and nothing else that it copied", not copied(), str(copied()[:5]))
+        write(scratch / "crates" / "top" / "src" / "lib.rt", TOP + "\n// again\n")
+        code, said, ran = run("trial")
+        check("a trial after an edit passes with the cache", code == 0, said[-600:])
 
-    code, said, ran = run("lazy")
-    folders = [path.name for path in (state() / "tool" / "lazy").iterdir() if path.is_dir() and path.name != "notes"]
-    check("the copies that lazy made are gone", not folders, f"{code} {folders} {said[-600:]}")
-    check("and what it found was read", "isn't there" not in said and "can't be read" not in said, said[-600:])
+        code, said, ran = run("lazy")
+        folders = [path.name for path in (state() / "tool" / "lazy").iterdir() if path.is_dir() and path.name != "notes"]
+        check("the copies that lazy made are gone", not folders, f"{code} {folders} {said[-600:]}")
+        check("and what it found was read", "isn't there" not in said and "can't be read" not in said, said[-600:])
+
 finally:
     discard(scratch)
 

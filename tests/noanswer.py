@@ -74,17 +74,19 @@ check("none of them counts as refused", "0 of 2 bugs are refused" in said, said[
 code, said = run("bugs", *two)
 check("run again, both are refused", code == 0 and "2 of 2 bugs are refused" in said, f"{code} {said[-600:]}")
 
-def ended(*words_of_bugs: str) -> tuple[str, str, int]:
-    """Runs `bugs`, ends the first prover that the run starts, by its process, and gives which, what was said and the
-    status."""
+def ended(*words_of_bugs: str, passed: int = 0) -> tuple[str, str, int]:
+    """Runs `bugs`, ends the prover that the run starts after `passed` others, by its process, and gives which, what was
+    said and the status. With `--again` the first one tries the healthy library."""
     running = subprocess.Popen(
         [str(coil), "bugs", str(words), *words_of_bugs], env=environment, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
     )
-    find = f"Get-CimInstance Win32_Process -Filter \"ParentProcessId={running.pid} and Name='rattle.exe'\" | Select-Object -First 1 -ExpandProperty ProcessId"
-    victim = ""
+    find = f"Get-CimInstance Win32_Process -Filter \"ParentProcessId={running.pid} and Name='rattle.exe'\" | Select-Object -ExpandProperty ProcessId"
+    victim, seen = "", []
     while not victim and running.poll() is None:
-        victim = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.strip()
+        there = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.split()
+        seen += [one for one in there if one not in seen]
+        victim = next(iter(seen[passed:]), "")
     if victim:
         subprocess.run(["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {victim} -Force"], check=True)
     said = running.communicate()[0]
@@ -105,7 +107,7 @@ check("run again, it is refused", code == 0 and "1 of 1 bugs are refused" in sai
 # The same while it works on a run that bugs share: they run again, and each gets its answer. Only bugs of different
 # functions share one, and the four above are all of `push_number`.
 apart = ["digit_lost", "rounded_up", "bytes_with_tenths", "text_turned"]
-victim, said, status = ended(*apart, "--again")
+victim, said, status = ended(*apart, "--again", passed=1)
 check("a prover of a shared run was ended", bool(victim), said[-600:])
 check("its bugs run again, and each is refused", status == 0 and "4 of 4 bugs are refused" in said, f"{status} {said[-600:]}")
 check("the library's file is as it was", source.read_bytes() == original)

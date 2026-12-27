@@ -65,6 +65,18 @@ The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder w
 [rattle-base](https://github.com/vromanov/rattle-base). `PORT` and `PROGRAMS` are what
 [`coil lay`](docs/toolchain.md) takes.
 
+### A new toolchain
+
+Before a new toolchain is taken as `current`, one command runs the tests that ask the real prover:
+
+```
+py -I tests/real.py out/coil.exe TOOLCHAIN SCRATCH CRATES
+```
+
+It prints at most 20 lines, with what failed and the time of each test. Here `CRATES` is the folder `crates` of the disk
+map, whose `crates.paths` names the other crates: some tests need both. `--other` and `--port` add the two tests that
+need a second toolchain or the port. TOOLCHAIN is only read by the tests that would change it: they get a copy.
+
 ### Without the real prover
 
 For the tests that `tests/run.py` lists, a stand-in can take the place of `rattle.exe`. It gives back what the real one
