@@ -6,6 +6,7 @@ use crate::answers::{self, Answer, Question, Reading};
 use crate::sandbox;
 use crate::store;
 use crate::win::{Api, program_path};
+use crate::notes;
 use std::path::Path;
 
 /// The libraries that the words name: each a library's folder, or a folder with libraries in it.
@@ -68,6 +69,8 @@ fn keep(question: &Question, said: &str) -> Result<(), String> {
 pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let api = Api::open()?;
     let libraries = named(&api, words)?;
+    // The libraries that have a `cfg` on the target: not all of them is proved for Windows.
+    let mut partly = Vec::new();
     let program = program_path(&api)?.replace('\\', "/");
     let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
     let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
@@ -131,6 +134,14 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
             let known = if is_known { ", known" } else { "" };
             if code == 0 {
                 println!("{action} {name}: as wanted{known}");
+                for line in said.lines().filter(|line| line.starts_with(notes::NOTE)) {
+                    if !full {
+                        println!("{line}");
+                    }
+                    if line.contains(notes::PICKED) && !partly.contains(name) {
+                        partly.push(name.clone());
+                    }
+                }
                 tallies[number][0] += 1;
                 tallies[number][2] += usize::from(is_known);
             } else if said.lines().any(answers::proves_nothing) {
@@ -164,6 +175,9 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     }
     if !tried.is_empty() {
         println!("built and tried, no verdict, for their foreign code: {}", tried.join(" "));
+    }
+    if !partly.is_empty() {
+        println!("not all of them is proved for Windows, for a `cfg` on the target: {}", partly.join(" "));
     }
     for (name, said) in failed.iter().chain(&unanswered) {
         println!("\n== {name}\n{}", said.trim_end());

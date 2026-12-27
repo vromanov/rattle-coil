@@ -33,6 +33,8 @@ sh tests/kept_searches.sh out/coil.exe EMPTY                    # when lazy, nee
 sh tests/needless_lemmas.sh out/coil.exe EMPTY                  # which lemmas of a rule set can go
 py -I tests/chosen.py out/coil.exe PROJECT EMPTY TOOLCHAIN PORT PROGRAMS   # a new toolchain beside the one in use
 py -I tests/edits.py out/coil.exe PROJECT EMPTY TOOLCHAIN        # a build sees each edit
+py -I tests/first_user.py out/coil.exe EMPTY TOOLCHAIN           # what a first user meets
+py -I tests/target_note.py out/coil.exe EMPTY TOOLCHAIN          # a verdict says what isn't proved for Windows
 py -I tests/forgets.py out/coil.exe EMPTY TOOLCHAIN CRATES       # a plan that forgets a step is refused
 py -I tests/licenses.py SCRATCH                                  # a release's missing license is named
 py -I tests/archive.py EMPTY                                     # what the zip of a release holds

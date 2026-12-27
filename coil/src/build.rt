@@ -6,6 +6,7 @@ use crate::crates::Known;
 use crate::answers::{self, Answer, Question, Reading};
 use crate::chosen;
 use crate::place;
+use crate::notes::{self, Notes};
 use crate::pack::{self, Packed};
 use crate::project::{self, Places};
 use crate::rules;
@@ -88,15 +89,18 @@ fn given(opened: &Opened) -> Result<Vec<String>, String> {
 }
 
 /// Says what a build that passed has proved. The answer is whether anything is.
-fn judged(opened: &Opened, answer: &mut Answer) -> Result<bool, String> {
+fn judged(opened: &Opened, notes: &Notes, answer: &mut Answer) -> Result<bool, String> {
     let given = given(opened)?;
     if given.is_empty() {
-        answer.say("verdict: the whole crate is proved");
+        answer.say(if notes.is_partial { notes::PARTLY } else { "verdict: the whole crate is proved" });
     } else {
         answer.say("verdict: proved, if these hold");
         for line in &given {
             answer.say(&format!("  {line}"));
         }
+    }
+    for line in &notes.lines {
+        answer.say(line);
     }
     Ok(true)
 }
@@ -325,7 +329,7 @@ pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
     let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
     let mut answer = Answer::new();
     let proved = match done {
-        Ok((true, _)) => judged(&opened, &mut answer),
+        Ok((true, _)) => judged(&opened, &notes::of(folder), &mut answer),
         Ok((false, said)) => {
             show(&said, full);
             Ok(false)

@@ -46,6 +46,23 @@ So:
 - What `#[cfg(target_os = "windows")]` selects isn't proved. Keep it out of what a promise speaks of. A `.rt` file
   refuses such a `cfg`: only a `.rs` file can have one.
 
+`coil` says both beside the verdict, a line for each place, in `trial`, `build` and `all`:
+
+```
+note: crates/lines/src/lib.rt:1: `targets` names x86_64-windows alone, but the verdict is about the Linux build
+note: crates/lines/src/target.rs:2: a `cfg` picks code by the target here, and what Windows gets isn't proved
+```
+
+With such a `cfg` the verdict isn't `the whole crate is proved`, but
+`verdict: proved for Linux, but not what a `cfg` gives Windows`. The crates below count too.
+
+## The standard library is the same on both
+
+No file of the standard library has a `cfg`. It reaches the system by calls of Linux, declared with
+`#[system_call = "openat"]` and the like, and in a Windows program the port's layer answers them. So no function of
+the library has other code for Windows. What differs is all that is below those calls: files, threads, locks, the
+clock, the program's arguments, and the memory that a list gets. The layer is tested, not proved.
+
 ## What it doesn't cover
 
 | Part | Why |

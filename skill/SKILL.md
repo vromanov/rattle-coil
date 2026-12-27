@@ -104,6 +104,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 |---|---|
 | "proved" | `build` passed, and you name the promise |
 | "proved, if these hold" | `build` says so: give its list too. It has axioms, foreign contracts and unproved modules |
+| "proved for Linux" | `build` says `proved for Linux, but not what a cfg gives Windows`, or a `note:` line stands under its verdict: give the note too |
 | "it builds and its tests pass" | `build` says `nothing is proved` (the rule has `proved = False`: tests and timings) or `none: built and tried, foreign code`. Never count such a crate as proved |
 | "the library is proved" | the same, and you say that no whole program was: a library can build with a false contract, and only the verdict of a program that uses it can be relied on |
 | "has no bugs", "can't crash" | never: a promise can be wrong or missing, `main` has none, and nothing covers the stack |

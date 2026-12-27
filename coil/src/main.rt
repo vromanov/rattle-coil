@@ -27,6 +27,7 @@ mod foreign;
 mod imports;
 mod lay;
 mod line_ends;
+mod notes;
 mod answers;
 mod pack;
 mod place;
