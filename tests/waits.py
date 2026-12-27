@@ -76,6 +76,63 @@ def run(*words: str, **more: str) -> tuple[int, str]:
     return done.returncode, done.stdout + done.stderr
 
 
+class Process(ctypes.Structure):
+    """`PROCESSENTRY32W`, one process of the list that Windows gives."""
+
+    _fields_ = [
+        ("size", ctypes.c_uint32), ("usage", ctypes.c_uint32), ("pid", ctypes.c_uint32), ("heap", ctypes.c_size_t),
+        ("module", ctypes.c_uint32), ("threads", ctypes.c_uint32), ("parent", ctypes.c_uint32),
+        ("priority", ctypes.c_long), ("flags", ctypes.c_uint32), ("name", ctypes.c_wchar * 260),
+    ]
+
+
+kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+kernel.OpenProcess.restype = ctypes.c_void_p
+for listed in (kernel.Process32FirstW, kernel.Process32NextW):
+    listed.argtypes = [ctypes.c_void_p, ctypes.POINTER(Process)]
+ntdll = ctypes.WinDLL("ntdll")
+ntdll.NtSuspendProcess.argtypes = [ctypes.c_void_p]
+
+
+def compilers(parent: int) -> list[int]:
+    """The `rattle.exe` that the process of this id has started and that run."""
+    listing = kernel.CreateToolhelp32Snapshot(2, 0)
+    one, found = Process(), []
+    one.size = ctypes.sizeof(one)
+    more = kernel.Process32FirstW(listing, ctypes.byref(one))
+    while more:
+        if one.parent == parent and one.name.lower() == "rattle.exe":
+            found.append(one.pid)
+        more = kernel.Process32NextW(listing, ctypes.byref(one))
+    kernel.CloseHandle(listing)
+    return found
+
+
+def suspend(pid: int) -> bool:
+    # PROCESS_SUSPEND_RESUME
+    process = kernel.OpenProcess(0x0800, False, pid)
+    if not process:
+        return False
+    stopped = ntdll.NtSuspendProcess(process) == 0
+    kernel.CloseHandle(process)
+    return stopped
+
+
+def run_stopped(*words: str, **more: str) -> tuple[int, str, bool]:
+    """`run`, with the first compiler that this `coil` starts suspended, so that its step never ends, however fast this
+    computer is. The last of the answer says whether one was."""
+    with subprocess.Popen(
+        [str(coil), *words], env=environment | more, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+        errors="replace",
+    ) as running:
+        stopped = False
+        while not stopped and running.poll() is None:
+            stopped = any(suspend(pid) for pid in compilers(running.pid))
+            time.sleep(0.002)
+        said, _ = running.communicate(timeout=900)
+    return running.returncode, said, stopped
+
+
 def main() -> int:
     scratch.mkdir(parents=True)
     try:
@@ -131,10 +188,10 @@ def main() -> int:
         check("`all` shows what the limit of the states deleted", gone and "build low: as wanted" in said, seen)
 
         write(low / "src" / "lib.rt", LOW + "\n")
-        # With `--again` the programs read the files themselves, which takes more than a second, pack or no pack.
-        code, said = run("build", str(low), "--again", COIL_WAIT_SECONDS="1")
-        ended = "gave up after 1 s of waiting for rattle.exe to end" in said and "It was ended" in said
-        check("a program over its limit is ended, and said", code == 2 and ended, f"{code} {said[-600:]}")
+        code, said, stopped = run_stopped("build", str(low), "--again", COIL_WAIT_SECONDS="3")
+        ended = "gave up after 3 s of waiting for rattle.exe to end" in said and "It was ended" in said
+        check("a program over its limit is ended, and said", stopped and code == 2 and ended,
+              f"suspended {stopped}: {code} {said[-600:]}")
         code, said = run("build", str(low))
         check("and the next run proves", code == 0, f"{code} {said[-600:]}")
 
