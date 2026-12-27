@@ -58,12 +58,14 @@ pub struct Item {
 
 fn is_key(one: Key, other: Key) -> bool
     ensures { result ≡ specs.is_key one other }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     one.high == other.high && one.low == other.low
 }
 
 fn is_kind(one: Kind, other: Kind) -> bool
     ensures { result ≡ specs.is_kind one other }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     match (one, other) {
         (Kind::Function, Kind::Function) => true,
@@ -78,6 +80,7 @@ fn is_kind(one: Kind, other: Kind) -> bool
 
 fn is_form(one: Form, other: Form) -> bool
     ensures { result ≡ specs.is_form one other }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     match (one, other) {
         (Form::Near, Form::Near) => true,
@@ -90,6 +93,7 @@ fn is_form(one: Form, other: Form) -> bool
 /// The bytes that the place takes, from its offset: the instruction or the pointer.
 fn length_of(form: Form) -> u64
     ensures { result ≡ specs.length_of form }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
     match form {
         Form::Near => 4,
@@ -102,6 +106,7 @@ fn length_of(form: Form) -> u64
 fn is_own(reference: Reference, at: u64) -> bool
     requires { at < 0x1_0000_0000 }
     ensures { result ≡ specs.is_own reference at }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     let (from, count) = match reference.form {
         Form::Near => (0, 4),
@@ -119,6 +124,7 @@ fn is_own(reference: Reference, at: u64) -> bool
 fn is_in_some(references: &[Reference], at: u64) -> bool
     requires { at < 0x1_0000_0000 }
     ensures { result ≡ specs.is_in_some references.now at }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     for &reference in references {
         if is_own(reference, at) {
@@ -133,6 +139,7 @@ fn is_in_some(references: &[Reference], at: u64) -> bool
 fn is_same_outside(one: &[u8], other: &[u8], references: &[Reference]) -> bool
     requires { length one.now < 0x1_0000_0000 }
     ensures { result ≡ specs.is_same_outside one.now other.now references.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
     if one.len() != other.len() {
         return false;
@@ -152,6 +159,7 @@ fn is_same_outside(one: &[u8], other: &[u8], references: &[Reference]) -> bool
 fn is_in_order(references: &[Reference], size: u64) -> bool
     requires { size < 0x1_0000_0000 }
     ensures { result ≡ specs.is_in_order 0 references.now size }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     let mut end = 0;
     for &reference in references {
@@ -167,6 +175,7 @@ fn is_in_order(references: &[Reference], size: u64) -> bool
 /// Steps: one for each reference.
 fn are_same(one: &[Reference], other: &[Reference]) -> bool
     ensures { result ≡ specs.are_same one.now other.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     if one.len() != other.len() {
         return false;
@@ -186,6 +195,7 @@ fn are_same(one: &[Reference], other: &[Reference]) -> bool
 /// Steps: one for each item.
 fn address_of(items: &[Item], key: Key) -> Option<u64>
     ensures { result ≡ specs.address_of items.now key }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     for item in items {
         if is_key(item.key, key) {
@@ -200,6 +210,7 @@ fn four(bytes: &[u8], at: usize) -> u64
     requires { at + 4 ≤ length bytes.now }
     ensures { result ≡ specs.four (drop at bytes.now) }
     ensures { result < 0x1_0000_0000 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     bytes[at] as u64 + bytes[at + 1] as u64 * 0x100 + bytes[at + 2] as u64 * 0x1_0000 + bytes[at + 3] as u64 * 0x100_0000
 }
@@ -210,6 +221,7 @@ fn leads(distance: u64, from: u64, to: u64) -> bool
     requires { from < 0x1_0000_0000_0000 }
     requires { to < 0x1_0000_0000_0000 }
     ensures { result ≡ specs.leads distance from to }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
     if distance < 0x8000_0000 {
         from + distance == to
@@ -222,6 +234,7 @@ fn leads(distance: u64, from: u64, to: u64) -> bool
 fn is_after_jump(bytes: &[u8], at: usize) -> bool
     requires { at ≤ length bytes.now }
     ensures { result ≡ specs.is_after_jump bytes.now at }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     if at == 0 {
         return false;
@@ -237,6 +250,7 @@ fn is_after_jump(bytes: &[u8], at: usize) -> bool
 /// address that no program of this size has reaches nothing.
 fn reaches(bytes: &[u8], at: u64, form: Form, address: u64, target: u64) -> bool
     ensures { result ≡ specs.reaches bytes.now at form address target }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
 {
     if address >= 0x1000_0000_0000 || target >= 0x1000_0000_0000 || bytes.len() >= 0x1_0000_0000 || at > bytes.len() as u64 {
         return false;
@@ -263,6 +277,7 @@ fn reaches(bytes: &[u8], at: u64, form: Form, address: u64, target: u64) -> bool
 /// Steps: for each reference, one for each item.
 fn all_reach(item: &Item, items: &[Item]) -> bool
     ensures { result ≡ specs.all_reach item.now items.now item.now.references }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     for &reference in &item.references {
         let Some(target) = address_of(items, reference.target) else {
@@ -280,6 +295,7 @@ fn all_reach(item: &Item, items: &[Item]) -> bool
 /// Steps: for each reference, one for each item, and one for each byte and reference.
 fn is_like(one: &Item, other: &Item, linux: &[Item], windows: &[Item]) -> bool
     ensures { result ≡ specs.like one.now other.now linux.now windows.now }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
 {
     if !is_kind(one.kind, other.kind) || one.size != other.size {
         return false;
@@ -301,6 +317,7 @@ fn is_like(one: &Item, other: &Item, linux: &[Item], windows: &[Item]) -> bool
 /// Steps: one for each item, and those of `is_like`.
 pub fn is_matched(one: &Item, linux: &[Item], windows: &[Item]) -> bool
     ensures { result ≡ specs.is_matched one.now linux.now windows.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
     for other in windows {
         if is_key(other.key, one.key) {
@@ -315,6 +332,7 @@ pub fn is_matched(one: &Item, linux: &[Item], windows: &[Item]) -> bool
 /// Steps: for each item, one for each item, byte and reference.
 pub fn differing(linux: &[Item], windows: &[Item]) -> Option<usize>
     ensures { result ≡ specs.differing linux.now linux.now windows.now 0 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     let mut at = 0;
     while at < linux.len() {
@@ -329,7 +347,10 @@ pub fn differing(linux: &[Item], windows: &[Item]) -> Option<usize>
 /// The place of the first byte of the code that belongs to no function and isn't the filler, or none. The items stand in
 /// the order of their addresses, as the map lists them: one that stands before the end of the one before it is bare too.
 /// Steps: one for each item and byte.
-pub fn first_bare(items: &[Item], start: u64, code: &[u8], filler: u8) -> Option<usize> {
+pub fn first_bare(items: &[Item], start: u64, code: &[u8], filler: u8) -> Option<usize>
+    ensures { result ≡ specs.first_bare items.now start code.now filler }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
     let mut at = 0;
     for item in items {
         if !matches!(item.kind, Kind::Function | Kind::System) {

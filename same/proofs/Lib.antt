@@ -1,12 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌
 from RattleGenerated.Prelude use Bool, List, [], false, length, refl, ℕ, ◌≡◌, ◌∷◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.same.types use Reference
 from Rattle.same.specs use agree, are_same
+from native.List use take
 from std.Path use ap
 
 -- Lists of bytes of different lengths never agree.
@@ -25,4 +26,10 @@ are_same-different [] (y ∷ ys) ne = refl
 are_same-different (x ∷ xs) [] ne = refl
 are_same-different (x ∷ xs) (y ∷ ys) ne = grind (auto, are_same-different xs ys (λ e. ne (ap suc e)))
 
-pub ruleset default_tactic = (auto, drop_next, agree-different, are_same-different)
+-- What is left of a gap begins with its next byte.
+pub take-next : (end at x : ℕ) (rest : List ℕ) → at < end → take (end - at) (x ∷ rest) ≡ x ∷ take (end - (at + 1)) rest
+take-next end at x rest inside =
+  let step : end - at ≡ suc (end - (at + 1)) = omega inside in
+  ap (λ count. take count (x ∷ rest)) step
+
+pub ruleset default_tactic = (auto, drop_next, agree-different, are_same-different, take-next)

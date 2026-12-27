@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero, ◌-◌, ◌/◌, ◌%◌
 from RattleGenerated.Prelude use
   Bool, List, [], Option, cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌*◌, ◌||◌, ◌∷◌
-from native.List use drop, get_elem?
+from native.List use drop, get_elem?, take
 from std.Option use none, some
 from Rattle.same.types use Key, Form, Reference, Kind, Item
 
@@ -153,3 +153,37 @@ abbrev pub differing : List Item → List Item → List Item → ℕ → Option 
 differing [] linux windows at = none
 differing (i ∷ rest) linux windows at =
   cond (is_asked i.kind && not (is_matched i linux windows)) (some at) (differing rest linux windows (suc at))
+
+-- The items that have their bytes in the code.
+abbrev pub is_code : Kind → Bool
+is_code Kind.Function = true
+is_code Kind.System = true
+is_code _ = false
+
+-- The place of the first of these bytes that isn't the filler, counted from `at`.
+abbrev pub first_not : ℕ → List ℕ → ℕ → Option ℕ
+first_not filler [] at = none
+first_not filler (x ∷ rest) at = cond (eqb x filler) (first_not filler rest (suc at)) (some at)
+
+abbrev pub or_else : Option ℕ → Option ℕ → Option ℕ
+or_else none other = other
+or_else (some x) other = some x
+
+-- A function that begins before the code, before the end of the one before it, or after the code.
+abbrev pub is_misplaced : Item → ℕ → List ℕ → ℕ → Bool
+is_misplaced i start code at = ltb i.address start || (ltb (i.address - start) at || ltb (length code) (i.address - start))
+
+-- From the byte `at` on, the place of the first byte that no function has and that isn't the filler. The functions stand
+-- in the order of the list, and one that is misplaced or doesn't fit in the code is such a place.
+abbrev pub bare : List Item → ℕ → List ℕ → ℕ → ℕ → Option ℕ
+bare [] start code filler at = first_not filler (drop at code) at
+bare (i ∷ rest) start code filler at =
+  cond (is_code i.kind)
+    (cond (is_misplaced i start code at) (some at)
+      (or_else (first_not filler (take (i.address - start - at) (drop at code)) at)
+        (cond (ltb (length code - (i.address - start)) i.size) (some (i.address - start))
+          (bare rest start code filler (i.address - start + i.size)))))
+    (bare rest start code filler at)
+
+abbrev pub first_bare : List Item → ℕ → List ℕ → ℕ → Option ℕ
+first_bare items start code filler = bare items start code filler 0

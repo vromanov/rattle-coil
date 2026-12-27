@@ -1,0 +1,73 @@
+# Deliberate bugs that the promises have to refuse. `coil bugs` runs them.
+
+[[bug]]
+name = "lazy_same"
+meaning = "a lazy answer: Windows has every program"
+old = "    let mut at = 0;\n    while at < linux.len() {"
+new = "    if !windows.is_empty() {\n        return None;\n    }\n    let mut at = 0;\n    while at < linux.len() {"
+
+[[bug]]
+name = "system_asked_only"
+meaning = "no item of the program is compared, only the system layer"
+old = "if !matches!(linux[at].kind, Kind::System) && !is_matched("
+new = "if matches!(linux[at].kind, Kind::System) && !is_matched("
+
+[[bug]]
+name = "size_not_compared"
+meaning = "an item that Windows has longer or shorter passes"
+old = "    if !is_kind(one.kind, other.kind) || one.size != other.size {"
+new = "    if !is_kind(one.kind, other.kind) {"
+
+[[bug]]
+name = "bytes_not_compared"
+meaning = "a changed byte of the code passes"
+old = "        && is_same_outside(&one.bytes, &other.bytes, &one.references)\n"
+new = ""
+
+[[bug]]
+name = "other_side_not_reached"
+meaning = "a call in the Windows program may reach any place"
+old = "        && all_reach(other, windows)\n"
+new = ""
+
+[[bug]]
+name = "opcode_not_hidden"
+meaning = "the opcode of a lea may differ, as the distance after it does"
+old = "Form::Lea(_) => (3, 4),"
+new = "Form::Lea(_) => (0, 7),"
+
+[[bug]]
+name = "overlap_let_through"
+meaning = "two references on each other hide more bytes than either has"
+old = "if reference.offset < end || reference.offset >= size"
+new = "if reference.offset >= size"
+
+[[bug]]
+name = "any_target"
+meaning = "a reference whose target has another name passes"
+old = "|| !is_form(a.form, b.form) || !is_key(a.target, b.target) {"
+new = "|| !is_form(a.form, b.form) {"
+
+[[bug]]
+name = "no_opcode_asked"
+meaning = "4 bytes that no call or jump reads count as one"
+old = "Form::Near => left >= 4 && is_after_jump(bytes, at) && leads("
+new = "Form::Near => left >= 4 && leads("
+
+[[bug]]
+name = "gap_not_read"
+meaning = "code between two functions that no item names passes"
+old = "        while at < begins {\n            if code[at] != filler {"
+new = "        while at < begins {\n            if code[at] != filler && item.size == 0 {"
+
+[[bug]]
+name = "tail_not_read"
+meaning = "code after the last function that no item names passes"
+old = "    while at < code.len() {\n        if code[at] != filler {\n            return Some(at);\n        }\n        at += 1;\n    }\n    None"
+new = "    None"
+
+[[bug]]
+name = "items_copied"
+meaning = "each look for a name copies the key list first"
+old = "    for item in items {\n        if is_key(item.key, key) {\n            return Some(item.address);"
+new = "    let mut seen: Vec<Key> = Vec::new();\n    for item in items {\n        seen.push(item.key);\n        if is_key(item.key, key) {\n            return Some(item.address);"
