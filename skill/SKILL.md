@@ -21,6 +21,7 @@ One tool checks and builds, on Windows: `coil`, from [rattle-coil](https://githu
 | `coil bugs CRATE [NAME...]` | which of the bugs in `CRATE/bugs.toml` are refused, or only the named ones. Each bug says what broke. Bugs in different functions share a run | 0.3 s if nothing changed, about 5 s after a change inside one function |
 | `coil all FOLDER...` | `build` and `bugs` of each crate in the folders: only what changed and what rests on it is checked. One summary, and what failed is printed whole. `--sample` runs the bugs only of libraries whose `bugs.toml` begins with `sample = true`, and names the rest: no release check | 1 s if all is known, 16 s for 47 crates after a new `coil` |
 | `coil exe CRATE FILE.exe` | the program, for Windows, or for Linux with `--target x86_64-linux`. This checks no proof | 1 to 20 s |
+| `coil exe CRATE FILE.exe --proved` | builds, then writes the Windows program only if each function of the program has the proved machine code, and names what differs. For a `rattle_binary` without foreign code or `asm fn` | a `build`, then seconds |
 
 Which check when:
 
@@ -29,6 +30,7 @@ Which check when:
 | each edit | `trial` |
 | a function that is done | `build`, then `bugs` |
 | a change that other crates use | `all` over their folders |
+| a program that Windows is to get | `exe --proved` |
 | a new toolchain | `all --sample` |
 | the last change before a release | `all --again` |
 
@@ -54,14 +56,11 @@ To write no needless proof, and to find a weak promise:
 | `coil run CRATE [WORD...]` | makes the program and runs it with these words. This checks no proof |
 | `coil extremes CRATE` | runs the program's cases on 1,000 to 1,000,000 items: crashes, and time or memory that grows too fast |
 
-`find`, `needless`, `lazy` and `bugs` try copies. They never change the crate.
-
-`CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`. A program without proofs has `WINDOWS.bazel`
+`find`, `needless`, `lazy` and `bugs` try copies. They never change the crate. `CRATE` is a folder with `BUILD.bazel`, `src/`, `specs/` and `proofs/`. A program without proofs has `WINDOWS.bazel`
 in place of `BUILD.bazel`, so `build` and `all` leave it out.
 A proved crate says `#![targets("x86_64-linux")]`, also for a program for Windows: every proof is about the Linux
 build. Files have LF line ends.
-`name` in `BUILD.bazel` is the name of the folder. `coil` doesn't refuse another one, and then two crates can have the same name.
-A crate can use the one beside it as `deps = ["//crates/NAME"]`. For one that lies in another folder, the folder that holds the
+`name` in `BUILD.bazel` is the name of the folder. `coil` doesn't refuse another one, and then two crates can have the same name. A crate can use the one beside it as `deps = ["//crates/NAME"]`. For one that lies in another folder, the folder that holds the
 crates has a file `crates.paths`: such folders, one path a line, from that folder, and `#` begins a comment. With the file, a name in two places is an error,
 and beside is a place like the listed ones. A crate found there looks for its own crates from there.
 `build`, `bugs`, `lazy`, `needless` and `find` keep each answer that is as wanted, for all worktrees, and the last line says since when
@@ -129,7 +128,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 | "it builds and its tests pass" | `build` says `nothing is proved` (the rule has `proved = False`: tests and timings) or `none: built and tried, foreign code`. Never count such a crate as proved |
 | "the library is proved" | the same, and you say that no whole program was: a library can build with a false contract, and only the verdict of a program that uses it can be relied on |
 | "has no bugs", "can't crash" | never: a promise can be wrong or missing, `main` has none, and nothing covers the stack |
-| "the exe has the proved code" | never by `coil exe` alone, which checks no proof. Never "the exe is proved" |
+| "the exe has the proved code" | `coil exe --proved` wrote it, never `coil exe` alone, and you add that the system layer, the linker, the loader and Windows aren't proved. Never "the exe is proved" |
 | "fast" | you measured it. A promise can bound the steps, never the seconds |
 | "the fastest" | never: no proof here says that other code can't be faster |
 | "pure" | the audit agrees. Rattle accepts a hidden change of a `static` or a `Cell` |
