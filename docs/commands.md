@@ -29,13 +29,13 @@ bugs: 2 of 2 as wanted, 0 of them known before
 ```
 
 - `all` first proves all that isn't known, of all its libraries together and several programs side by side: the steps
-  of their builds, their healthy trials and their bugs. Each starts as soon as what it reads is there. The builds then
-  find their steps made and give their verdicts as `build` alone does. The bugs of a library are answered there if all
-  are refused, in the words of `bugs`. If not, `bugs` runs alone and tells why. The answers come in the order of the
-  libraries.
+  of their builds, their healthy trials and their bugs. Each starts as soon as what it reads is there. A library whose
+  steps all pass is judged there, in the words of `build`, and its bugs are answered in the words of `bugs`. A step
+  that fails is left to `build`, which runs it alone and tells why. The answers come in the order of the libraries.
 - Each program that proves takes a place of the computer: one for each 2 processors and 4 GB of memory, at most 16, over
-  every home. Beside others, none starts while less than 4 GB is free. A run that finds no place waits, and says once
-  for whom: the command and since when.
+  every home. A run that finds no place waits, and says once for whom: the command and since when.
+- Beside others, `all` starts a program only if the computer keeps 8 GB of memory and 16 GB of commit free. What runs
+  can still grow to what its kind took before, and so can the new one. `coil` keeps those sizes in its home.
 - `trial` ends with 0 if the crate passes, with 1 if it doesn't, and with 2 if `coil` can't tell. A passing trial is no
   verdict.
 - `build` ends with 0 if it says `verdict: the whole crate is proved` or `verdict: proved, if these hold` with the list
