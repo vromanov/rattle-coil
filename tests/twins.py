@@ -79,12 +79,13 @@ check("the copies name the healthy modules", linked > 0, line)
 check("and the healthy modules are as they were", digests(modules(bugs=False)) == healthy)
 
 # What a prover that writes a module in place would do: the run must see it and give no answer.
-slow(toolchain, 500)
+# The copies take long enough to be found at work on a loaded computer: they end two seconds after their caches are there.
+slow(toolchain, 2000)
 running = subprocess.Popen(
     [str(coil), "bugs", str(words), *two, "--again"], env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     encoding="utf-8", errors="replace",
 )
-while not modules(bugs=True) and running.poll() is None:
+while not any((state / "stage/words").glob("bug*/**/*.oantt")) and running.poll() is None:
     time.sleep(0.05)
 if running.poll() is None:
     with modules(bugs=False)[0].open("ab") as module:
