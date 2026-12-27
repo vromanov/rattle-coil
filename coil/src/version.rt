@@ -7,7 +7,7 @@
 #![dialect(Rust)]
 
 /// The version, between the words by which `release/archive.py` knows it in the program that it zips.
-const MARKED: &str = "coil version 0.1.0-rc.2;";
+const MARKED: &str = "coil version 0.1.0;";
 
 /// The commit that the sources were at. `coil exe` writes it into the copy that it compiles.
 const COMMIT: &str = include_str!("built.commit");
