@@ -367,16 +367,24 @@ impl Question {
     /// Whether the files are still those of the question: those of the project, and the copies in `store` that the run
     /// read. Asked while the run still holds its state.
     pub fn is_unchanged(&self, store: &str) -> bool {
+        self.is_unchanged_in(store, &mut Reading::new())
+    }
+
+    /// `is_unchanged` for one of several questions that are asked at one time: they list the toolchain once, which is
+    /// thousands of files. `now` is new for that time. The files of the projects are read again for each question.
+    pub fn is_unchanged_in(&self, store: &str, now: &mut Reading) -> bool {
+        now.files.clear();
         // What the trial read below is in the key as the run had it. The library's own files are read again from the
         // project for some copies.
         if let Some(own) = &self.own {
             return self.own_files().is_ok_and(|now| now == *own);
         }
         if self.is_compiled {
-            return self.digest(None, &mut Reading::new()).is_ok_and(|now| now == self.key);
+            return self.digest(None, now).is_ok_and(|found| found == self.key);
         }
-        let is_same = |store| self.digest(store, &mut Reading::new()).is_ok_and(|now| now == self.key);
-        [None, Some(store)].into_iter().all(is_same)
+        let as_in_project = self.digest(None, now).is_ok_and(|found| found == self.key);
+        // Without copies the second look would be the first one.
+        as_in_project && (store.is_empty() || self.digest(Some(store), now).is_ok_and(|found| found == self.key))
     }
 
     /// Keeps the answer, and deletes those that no run asked for in a long time.

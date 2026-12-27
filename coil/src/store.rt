@@ -85,6 +85,24 @@ pub fn remove(api: &Api, path: &str) -> Result<(), String> {
 /// compiler's and the prover's. A crate's name has no `.`, so no library has this one.
 pub const BUILD_STAGES: &str = "all.builds";
 
+/// What a run has read of the files that no project owns, those of the toolchain and of the shared part: the next
+/// project of the same run takes it, and doesn't read them again. That is as good as reading them again, because a run
+/// believes a digest for as long as it works on a project anyway, and a file that another run proves anew meanwhile has
+/// another size or time, so it is read. Nothing here is from an earlier run.
+#[derive(Clone)]
+pub struct Once {
+    /// By the place of a file: the size and time that it had, and the digest of what was read.
+    files: BTreeMap<String, (u64, u64, String)>,
+    /// By the file that lists them: the logic's digests, and the digest of each library of the logic.
+    pub logic: BTreeMap<String, (String, Vec<(String, String)>)>,
+}
+
+impl Once {
+    pub fn new() -> Once {
+        Once { files: BTreeMap::new(), logic: BTreeMap::new() }
+    }
+}
+
 /// The toolchain, the store and the stage, and the digests that were asked for.
 pub struct Store {
     pub api: Api,
@@ -121,6 +139,7 @@ pub struct Store {
     pub is_fresh: bool,
     /// The names below `external` that the run's pack has.
     pub packed: BTreeSet<String>,
+    pub once: Once,
     /// The stage that is made next leaves them out: its program is given the pack.
     pub leaves_packed: bool,
 }
@@ -250,6 +269,7 @@ impl Store {
             grown: 0,
             has_grown_shared: false,
             is_fresh: false,
+            once: Once::new(),
             packed: BTreeSet::new(),
             leaves_packed: false,
         };
@@ -510,9 +530,20 @@ impl Store {
                 return Ok(digest.clone());
             }
         }
+        // Another project of this run read it.
+        if let Some((then_size, then_written, digest)) = self.once.files.get(place) {
+            if *then_size == size && *then_written == written {
+                let digest = digest.clone();
+                self.hashed.insert(String::from(name), (size, written, digest.clone()));
+                return Ok(digest);
+            }
+        }
         let digest = hex_digest(&self.api, &read(place)?)?;
         self.files_read += 1;
         self.hashed.insert(String::from(name), (size, written, digest.clone()));
+        if self.is_toolchain(place) || !self.shared.is_empty() && place.starts_with(self.shared.as_str()) {
+            self.once.files.insert(String::from(place), (size, written, digest.clone()));
+        }
         Ok(digest)
     }
 
@@ -525,10 +556,13 @@ impl Store {
     /// a run was given may not be what it was.
     pub fn distrust(&mut self) {
         self.hashed.clear();
+        self.once.files.clear();
     }
 
     /// A step wrote the file anew.
     pub fn forget(&mut self, name: &str) {
+        let place = self.place(name);
+        self.once.files.remove(&place);
         self.digests.remove(name);
         self.hashed.remove(name);
     }

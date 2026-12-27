@@ -12,7 +12,7 @@ use crate::bugs::Judging;
 use crate::notes;
 use crate::sandbox::Running;
 use crate::slots::{self, Memory, Slots};
-use crate::store;
+use crate::store::{self, Once};
 use crate::trial::{self, Call, Checked, Opened, Unchecked, Unmade, is_shared, said_in, texts};
 use crate::variants::{Batch, Reuse, Variant};
 use crate::win::{Api, BUSY, BUSY_TRIES, close, is_error_console, wait_busy};
@@ -191,6 +191,7 @@ struct Proving {
 
 /// What all projects share while they are proved.
 struct Pool {
+    once: Once,
     slots: Slots,
     places: usize,
     /// The job of the steps and trials, and that of the copies, which run below the normal priority. 0 before the first.
@@ -250,7 +251,7 @@ fn named(step: &Step, names: &[String]) -> String {
 }
 
 /// Opens the state of a project and plans all that the pool proves there.
-fn open_project(wanted: &Wanted, full: bool) -> Result<Project, String> {
+fn open_project(wanted: &Wanted, full: bool, once: &mut Once) -> Result<Project, String> {
     let mut names = wanted.builds.clone();
     for (name, _) in &wanted.bugs {
         if !names.contains(name) {
@@ -263,7 +264,10 @@ fn open_project(wanted: &Wanted, full: bool) -> Result<Project, String> {
         opened, state: vec![State::Waiting; count], is_wanted: vec![false; count], needed: Vec::new(),
         logic_changed: false, built: Vec::new(), bugged: Vec::new(), workers: BTreeSet::new(),
     };
-    match planned(&mut project, wanted, full) {
+    std::mem::swap(once, &mut project.opened.run.store.once);
+    let made = planned(&mut project, wanted, full);
+    std::mem::swap(once, &mut project.opened.run.store.once);
+    match made {
         Ok(()) => Ok(project),
         Err(problem) => {
             // The state is held until it is closed.
@@ -344,8 +348,10 @@ fn planned(project: &mut Project, wanted: &Wanted, full: bool) -> Result<(), Str
 pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) -> Result<(), String> {
     let api = Api::open()?;
     let mut projects: Vec<Project> = Vec::new();
+    // What one project reads of the toolchain and the shared part, the next one takes.
+    let mut once = Once::new();
     for one in wanted {
-        match open_project(one, full) {
+        match open_project(one, full, &mut once) {
             Ok(project) => projects.push(project),
             Err(problem) => println!("coil: {} isn't proved side by side: {problem}", one.project),
         }
@@ -353,7 +359,7 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
     let mut pool = Pool {
         slots: Slots::new(api), places: 0, steps_job: 0, copies_job: 0, proving: Vec::new(), is_full: false, busy: 0.0,
         most: 0, steps: 0, trials: 0, copies: 0, needs: Needs::read(format!("{}/all/memory", trial::home())), short: 0,
-        started: Instant::now(),
+        started: Instant::now(), once,
     };
     let done = side_by_side(&api, &mut pool, &mut projects, full, again, answers);
     // What still runs after a failure ends with its job.
@@ -523,6 +529,7 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
 /// Says of each library whose steps are all made what `build` says of it, and keeps that. One with a step that failed
 /// is left to `build`.
 fn judge_builds(project: &mut Project, answers: &mut Answers) -> Result<(), String> {
+    let mut now = crate::answers::Reading::new();
     for built in &mut project.built {
         if built.is_done || built.below.iter().any(|&at| matches!(project.state[at], State::Waiting | State::Running)) {
             continue;
@@ -542,7 +549,7 @@ fn judge_builds(project: &mut Project, answers: &mut Answers) -> Result<(), Stri
         let mut answer = Answer::quiet();
         crate::build::judged(&run.store, &built.plan, &built.libraries, &notes::of(&built.folder), &mut answer)?;
         answer.say(crate::build::RESTS_ON_NO_TRIAL);
-        if built.question.is_unchanged(&run.store.store) {
+        if built.question.is_unchanged_in(&run.store.store, &mut now) {
             built.question.keep(&answer)?;
             run.clock.say(&format!("  {}: judged beside {}", built.name, "the other steps"));
             answers.builds.insert(built.folder.clone(), answer.text);
@@ -830,7 +837,14 @@ fn side_by_side(
     pool.started = Instant::now();
     pool.places = slots::places(api)?;
     for project in projects.iter_mut() {
-        start_shared(project)?;
+        std::mem::swap(&mut pool.once, &mut project.opened.run.store.once);
+        let started = start_shared(project);
+        std::mem::swap(&mut pool.once, &mut project.opened.run.store.once);
+        started?;
+    }
+    // A build that is judged walks the logic's step again.
+    for project in projects.iter_mut() {
+        project.opened.run.store.once = pool.once.clone();
     }
     // How far it is, written over and over, is for a person who waits.
     let is_watched = is_error_console(api);

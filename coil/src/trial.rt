@@ -258,29 +258,41 @@ impl Run {
         if is_linux {
             files.extend(texts(&tools.linux_files));
         }
-        let mut listing = String::new();
-        for root in if is_linux { &tools.linux_logic } else { &tools.logic } {
-            let root = text(root);
-            let Some((name, folder)) = root.split_once('=') else {
-                return Err(format!("a library of the logic is `name=folder`, and not `{root}`"));
-            };
-            let prefix = format!("{folder}/");
-            let mut contents = Vec::new();
-            let mut names = String::new();
-            for file in &files {
-                if let Some(rest) = file.strip_prefix(&prefix) {
-                    contents.extend_from_slice(&store::read(&self.store.place(file))?);
-                    contents.push(0);
-                    names.push(' ');
-                    names.push_str(rest);
-                }
+        // Another project of this run can have read the logic, which is the same for all.
+        let listing = if let Some((listing, roots)) = self.store.once.logic.get(to).cloned() {
+            for (prefix, digest) in &roots {
+                self.store.know(prefix, digest);
             }
-            let mut hashed = (contents.len() as u64).to_le_bytes().to_vec();
-            hashed.extend_from_slice(&contents);
-            let digest = hex_digest(&self.store.api, &hashed)?;
-            self.store.know(&prefix, &digest);
-            listing.push_str(&format!("{name} {digest}{names}\n"));
-        }
+            listing
+        } else {
+            let mut listing = String::new();
+            let mut roots = Vec::new();
+            for root in if is_linux { &tools.linux_logic } else { &tools.logic } {
+                let root = text(root);
+                let Some((name, folder)) = root.split_once('=') else {
+                    return Err(format!("a library of the logic is `name=folder`, and not `{root}`"));
+                };
+                let prefix = format!("{folder}/");
+                let mut contents = Vec::new();
+                let mut names = String::new();
+                for file in &files {
+                    if let Some(rest) = file.strip_prefix(&prefix) {
+                        contents.extend_from_slice(&store::read(&self.store.place(file))?);
+                        contents.push(0);
+                        names.push(' ');
+                        names.push_str(rest);
+                    }
+                }
+                let mut hashed = (contents.len() as u64).to_le_bytes().to_vec();
+                hashed.extend_from_slice(&contents);
+                let digest = hex_digest(&self.store.api, &hashed)?;
+                self.store.know(&prefix, &digest);
+                roots.push((prefix.clone(), digest.clone()));
+                listing.push_str(&format!("{name} {digest}{names}\n"));
+            }
+            self.store.once.logic.insert(String::from(to), (listing.clone(), roots));
+            listing
+        };
         let home = self.store.home(to);
         let is_same = self.store.exists(&home) && store::read(&home)? == listing.as_bytes();
         let is_locking = !is_same && is_shared(to.as_ref()) && self.shared_lock.is_none();

@@ -247,6 +247,8 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
             tallies[1][1] += 1;
         }
     }
+    // Made when the pool has ended: what it judged is compared with what is there now.
+    let mut after = Reading::new();
     for (folder, name) in &libraries {
         if stopped.contains(name) {
             tallies[0][1] += 1;
@@ -289,7 +291,9 @@ pub fn all(words: &[String], full: bool, again: bool, sample: bool) -> Result<bo
             };
             // What the pool answered stands if the files are still those of then. It is kept as that of a run.
             let proved = if number == 1 { ahead.remove(folder) } else { None };
-            let proved = proved.filter(|one| one.question.as_ref().is_some_and(|question| question.is_unchanged("")));
+            let proved = proved.filter(|one| {
+                one.question.as_ref().is_some_and(|question| question.is_unchanged_in("", &mut after))
+            });
             if let Some(Ahead { question: Some(question), is_refused: true, said }) = &proved {
                 keep(question, said)?;
             }
