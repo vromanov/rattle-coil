@@ -9,6 +9,7 @@
 
 use crate::answers::{Answer, Question, Reading};
 use crate::bugs::Judging;
+use crate::found;
 use crate::notes;
 use crate::sandbox::Running;
 use crate::slots::{self, Memory, Slots};
@@ -172,7 +173,8 @@ struct Project {
 
 /// A program that runs, and what to do when it ends.
 enum Program {
-    Step { at: usize, open: Unmade, stage: String, log: String },
+    /// `kept`: where the proofs that the program finds are kept, if its stage was given them.
+    Step { at: usize, open: Unmade, stage: String, log: String, kept: Option<String> },
     Trial { library: usize, open: Unchecked, call: Call, tries: u32 },
     Copy { library: usize, variant: usize, worker: usize, since: Instant },
 }
@@ -352,7 +354,11 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
     let mut once = Once::new();
     for one in wanted {
         match open_project(one, full, &mut once) {
-            Ok(project) => projects.push(project),
+            Ok(mut project) => {
+                // Theorem steps take the proofs that earlier ones found, unless the run is to search anew.
+                project.opened.run.stored = !again;
+                projects.push(project);
+            }
             Err(problem) => println!("coil: {} isn't proved side by side: {problem}", one.project),
         }
     }
@@ -516,10 +522,16 @@ fn start_steps(api: &Api, pool: &mut Pool, project: &mut Project, number: usize)
             continue;
         };
         let call = project.opened.run.staged(step, &name, None)?;
+        // A library's theorem step takes the proofs that an earlier one found, as `build`'s does.
+        let kept = match texts(&step.outputs).first() {
+            Some(first) if project.opened.run.stored && first.starts_with("crates/") && matches!(step.kind, Kind::Theorem)
+                => Some(found::place(&project.opened.run.state, &call.stage, first)?),
+            _ => None,
+        };
         let running = begin(pool, project, &call, false)?;
         project.opened.run.ran += 1;
         project.state[at] = State::Running;
-        let program = Program::Step { at, open, stage: call.stage, log: call.log };
+        let program = Program::Step { at, open, stage: call.stage, log: call.log, kept };
         proves(pool, running, slot, number, key, program);
         pool.steps += 1;
     }
@@ -766,10 +778,15 @@ fn ended(
     let (code, busy) = sandbox.finish(running)?;
     pool.busy += busy;
     match program {
-        Program::Step { at, open, stage, log } => {
+        Program::Step { at, open, stage, log, kept } => {
             let step = &project.opened.planned.steps[at];
             let name = named(step, &project.opened.names);
-            let said = said_in(&log)?;
+            let mut said = said_in(&log)?;
+            // A program that ended at a stored proof leaves its step to `build`, which runs it again without them.
+            if let Some(kept) = kept {
+                found::take(&stage, &kept)?;
+                found::say(&mut said, &name);
+            }
             let run = &mut project.opened.run;
             run.clock.say(&format!("  {name}: proved beside {} others, {busy:.2} s on a processor", pool.proving.len()));
             // Its outputs lie in the stage that it ran in.
