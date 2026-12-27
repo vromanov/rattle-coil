@@ -8,6 +8,7 @@
 //! container of `coil`. No file that is made says where it was made. Nothing here is promised.
 
 use crate::crates::real;
+use crate::imports;
 use crate::lay::{call_table, copy};
 use crate::sandbox::{self, Sandbox};
 use crate::sha::hex_digest;
@@ -22,13 +23,15 @@ use windows::wide;
 const COMMIT: &str = "31a6c67d5a6d033e9030105f54adb5ca9afe2735";
 /// Cargo takes the toolchain that the port pins.
 const CARGO_TOOLCHAIN: &str = "+nightly-2026-08-15";
-/// The two passes that the port's `bazel/rust.bzl` turns off for all foreign crates, and a linker that writes no time
-/// stamp and no folder of the symbols' file.
-const FLAGS: [&str; 4] = [
+/// The two passes that the port's `bazel/rust.bzl` turns off for all foreign crates, a linker that writes no time stamp
+/// and no folder of the symbols' file, and the C runtime inside of the programs, so that they need no DLL of Visual
+/// Studio.
+const FLAGS: [&str; 5] = [
     "-Cllvm-args=-opt-disable=ipsccp,argpromotion",
     "-Cllvm-args=-opt-bisect-verbose=false",
     "-Clink-arg=/Brepro",
     "-Clink-arg=/PDBALTPATH:%_PDB%",
+    "-Ctarget-feature=+crt-static",
 ];
 /// The crate that `rattle.exe` is, by its folder in the port's `rattle`.
 const COMPILER: &str = "compiler/cli/rattle";
@@ -200,7 +203,9 @@ pub fn dll(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
     let words = [CARGO_TOOLCHAIN, "build", "--release", "--offline", "--locked", "--target-dir", &target];
     run(&api, &program("cargo")?, &words, &tree, &log)?;
     let made = format!("{folder}/antt.dll");
-    replace(&api, &format!("{target}/release/antt.dll"), &made)?;
+    let built = format!("{target}/release/antt.dll");
+    imports::check(&built, &store::read(&built)?, &[])?;
+    replace(&api, &built, &made)?;
     store::remove(&api, &taken)?;
     println!("{made}: SHA-256 {}", hex_digest(&api, &store::read(&made)?)?);
     Ok(true)
@@ -702,6 +707,7 @@ pub fn rattle(port: &str, sources: &str, folder: &str) -> Result<bool, String> {
     let made = build(&api, &mut stages, "b", &format!("{tree}/rattle"), &second, &dll)?;
     let third = stages.compiler(&api, "b-compiler", &made, &dll)?;
     check_shims(&api, &mut stages, &format!("{tree}/rattle"), &third, &format!("{sources}/dll/antt.shims"))?;
+    imports::check(&made, &store::read(&made)?, &["antt.dll"])?;
     replace(&api, &made, &format!("{folder}/rattle.exe"))?;
     replace(&api, &format!("{made}.map"), &format!("{folder}/rattle.exe.map"))?;
     // The copies of the sources are large, and the logs say what was done with them.

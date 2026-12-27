@@ -86,7 +86,8 @@ coil rattle PORT SOURCES FOLDER
 
 `coil rattle` takes about 17 GB of memory. On a drive with clusters of 4 KB about 4 GB are written by the two
 commands together. Larger clusters cost much more, since most files are small: with 1 MiB it is about 145 GB.
-Both commands look at the free room before they begin.
+Both commands look at the free room before they begin. Both programs carry their C runtime, and each command refuses
+its program if it imports a DLL that a clean Windows 11 may lack.
 
 Cargo doesn't download here: run `cargo fetch` once in `FOLDER/dll-tree` if a crate is missing.
 `CARGO_BUILD_JOBS` limits how many crates it builds at once. The port's compiler runs in `coil`'s container only.
