@@ -200,6 +200,7 @@ pub fn prepare(full: bool) -> Result<bool, String> {
     }
     let state = format!("{work}/state");
     let mut opened = trial::open_in(&format!("{work}/crates/prepare"), "prepare", true, Some(state))?;
+    opened.is_thrown_away = true;
     let shared = opened.run.store.shared.clone();
     let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
     let proved = match done {

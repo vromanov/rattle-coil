@@ -840,6 +840,9 @@ pub struct Opened {
     /// The folder of all states, unless `COIL_STATE` named this one.
     root: Option<String>,
     is_build: bool,
+    /// The state is deleted when the run ends, as that of `prepare` is: no clean-up is started in it, since the program
+    /// that does it would still write there while the folder goes.
+    pub is_thrown_away: bool,
 }
 
 /// Where all that `coil` writes lies: the toolchains, the shared parts and the states. `COIL_HOME` names it, else it is
@@ -1006,7 +1009,7 @@ fn open_named(
     }
     let name = String::from(name);
     let folder = String::from(folder);
-    Ok(Opened { api, held, run, tools, planned, names, libraries, name, folder, root, is_build })
+    Ok(Opened { api, held, run, tools, planned, names, libraries, name, folder, root, is_build, is_thrown_away: false })
 }
 
 impl Opened {
@@ -1085,7 +1088,7 @@ impl Opened {
         self.run.clock.phase("the end", ending);
         // The state is free before the sweeper starts: it takes the lock to move what a run may read.
         close(&self.api, self.held);
-        let tidied = self.tidy();
+        let tidied = if self.is_thrown_away { Ok(()) } else { self.tidy() };
         // No lock is held any more: a reader that is slow holds up nobody else.
         self.run.clock.finish();
         // The answer is made by now. Housekeeping that fails is told, and never turns it into another one.
