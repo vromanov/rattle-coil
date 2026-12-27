@@ -31,6 +31,9 @@ const MEMORY_AT_LEAST: u64 = 16 << 30;
 const KEPT_FREE: Memory = Memory { resident: 8 << 30, committed: 16 << 30 };
 /// What a program is taken to need of which no earlier one of its kind is known.
 const UNKNOWN_NEED: Memory = Memory { resident: 5 << 29, committed: 6 << 30 };
+/// What the theorem step of `core` or of `std` is taken to need while its own is unknown: about 11 GB were committed by
+/// each, many times what a project's library takes, so no other theorem step speaks for them.
+const UNKNOWN_SHARED_THEOREM: Memory = Memory { resident: 9 << 30, committed: 12 << 30 };
 /// The kind of step whose program takes many times what the others take: its guess is its own, and no second one is
 /// started on a guess.
 const VERDICT: &str = "verdict";
@@ -84,6 +87,9 @@ impl Needs {
     fn of(&self, key: &str) -> Memory {
         let kind = key.split(' ').next().unwrap_or(key);
         let mut found = self.seen.get(key).or_else(|| self.before.get(key)).copied();
+        if found.is_none() && (key == "theorem core" || key == "theorem std") {
+            return UNKNOWN_SHARED_THEOREM;
+        }
         if found.is_none() {
             for (known, &(resident, committed)) in self.before.iter().chain(&self.seen) {
                 if known.split(' ').next() == Some(kind) {
