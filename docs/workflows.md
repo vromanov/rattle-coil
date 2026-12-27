@@ -30,7 +30,7 @@ GitHub keeps up to 10 GB of caches for a repository, and drops one that nothing 
 |---|---|---|
 | unpack Coil's zip | about 600 MB to download, 3.3 GB unpacked (an estimate) | fits |
 | `coil all` | 16 GB of memory, as the README asks | should fit, not tried |
-| `coil prepare` | about 14 GB of memory, 9 minutes | too close to 16 GB: the zip must hold the proved standard library |
+| `coil prepare` | 12 GB of free memory, not timed on a runner | close to 16 GB, not tried: the zip holds the proved standard library |
 | `coil dll` | 10 GB of memory, 25 minutes, Rust nightly | not set up here |
 | `coil rattle` | 17 GB of memory | **does not fit** |
 
