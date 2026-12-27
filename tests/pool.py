@@ -176,5 +176,22 @@ check("`all` ends with 1", code == 1, f"{code} {said[-900:]}")
 agrees("broken proof beside a healthy trial's cache", said, "words", holds)
 write(healthy)
 
+# A project that the pool can't open is left to its commands, which must not wait for what the pool took.
+kept = state("home") / "store"
+kept.rename(kept.with_name("store-away"))
+kept.write_bytes(b"a file where a folder belongs\n")
+try:
+    done = subprocess.run(
+        [str(coil), "all", str(crates), "--again"], env=environment("home"), capture_output=True, encoding="utf-8",
+        errors="replace", timeout=120,
+    )
+    said = done.stdout + done.stderr
+    check("a project that can't be opened ends `all`, and no command waits for another", done.returncode != 0 and
+          "waiting for another run" not in said, f"{done.returncode} {said[-900:]}")
+except subprocess.TimeoutExpired:
+    check("a project that can't be opened ends `all`, and no command waits for another", False, "still running after 120 s")
+kept.unlink()
+kept.with_name("store-away").rename(kept)
+
 print(f"{len(failed)} failed" if failed else "all passed")
 sys.exit(1 if failed else 0)

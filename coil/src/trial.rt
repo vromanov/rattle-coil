@@ -960,6 +960,23 @@ fn open_named(
     std::fs::create_dir_all(&state).map_err(|error| format!("{state} can't be made: {error}"))?;
     let what = "another run that is at work with this project";
     let held = wait_lock(&api, &format!("{state}/lock"), what)?;
+    // A command ends and frees the lock. `all` goes on, and its own commands would wait for it: so it is freed here.
+    let opened = open_locked(api, held, project_folder, asked, command, is_build, anew, root, state);
+    if opened.is_err() {
+        close(&api, held);
+    }
+    opened
+}
+
+/// `open_named` once it holds the state.
+fn open_locked(
+    api: Api, held: usize, project_folder: &str, asked: &[String], command: &str, is_build: bool, anew: bool,
+    root: Option<String>, state: String,
+) -> Result<Opened, String> {
+    let name = asked.first().map_or("", String::as_str);
+    let folder = format!("{project_folder}/{name}");
+    let folder = folder.as_str();
+    let toolchain_folder = toolchain_folder();
     std::fs::create_dir_all(format!("{state}/logs")).map_err(|error| format!("{state} can't be made: {error}"))?;
     store::write(&format!("{state}/project"), project_folder.as_bytes())?;
     let is_loud = variable("COIL_TIMES").is_some();
@@ -1000,7 +1017,11 @@ fn open_named(
     clock.phase("the store", begun);
     let state = state.clone();
     let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new(), stored: false };
-    open_shared(&mut run, anew)?;
+    // With `anew`, a failure can leave the lock of the shared part held.
+    if let Err(problem) = open_shared(&mut run, anew) {
+        run.unlock_shared();
+        return Err(problem);
+    }
     if pack::IS_USED && !is_build {
         if let Some(found) = pack::load(&api, &format!("{}/{}", run.store.shared, pack::FILE)) {
             run.store.packed = found.names;
