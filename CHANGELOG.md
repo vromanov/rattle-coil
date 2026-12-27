@@ -17,6 +17,8 @@ The first version that others can use.
 - `docs` names Coil's commands, and reads a long document by its headings.
 - A file with CR LF line ends is refused before anything is proved, with the cure.
 - `examples/longest`: a small program with a proved library.
+- `trial`, `build` and `all` say it when a verdict is less than it reads for Windows: a library that names Windows
+  alone, and a `cfg` on the target in a `.rs` file.
 - `lay`, `prepare` and `authors`: a toolchain built from its sources.
 - `dll` and `rattle`: `antt.dll` and `rattle.exe` built on Windows from a fork of the port, the same bytes from any
   folder, with a map of the functions of `rattle.exe`.
