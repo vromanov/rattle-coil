@@ -144,6 +144,13 @@ impl Slots {
         }
     }
 
+    /// Frees each place that is held: a run that goes on must not wait for itself.
+    pub fn free_all(&mut self) {
+        while let Some(&(number, _, _)) = self.held.first() {
+            self.free(number);
+        }
+    }
+
     pub fn free(&mut self, number: usize) {
         if let Some(at) = self.held.iter().position(|&(held, _, _)| held == number) {
             let (_, mutex, pipe) = self.held.remove(at);

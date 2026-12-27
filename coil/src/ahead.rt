@@ -229,6 +229,8 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut BTreeMap<
             close(&api, job);
         }
     }
+    // After a failure places are still held, and the commands that follow need them.
+    pool.slots.free_all();
     let dropped = drop_copies(&mut projects);
     for project in projects {
         project.opened.close()?;
