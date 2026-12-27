@@ -9,7 +9,7 @@ use std::path::Path;
 /// The file in a stage that the sandbox names to the step's program.
 pub const IN_STAGE: &str = "found.store";
 /// The line in which the program counts: the proofs that the file gave, those of the file that the kernel refused, and
-/// all proofs, with tabs between.
+/// all proofs that it asked the file for, with tabs between.
 const COUNTS: &str = "FOUND\t";
 /// In the line with which `antt.dll` ends its process when a stored proof broke it.
 pub const GAVE_UP: &str = "this run ends here";
@@ -54,6 +54,10 @@ pub fn remove(stage: &str) -> Result<(), String> {
     std::fs::remove_file(&put).map_err(|error| format!("{put} can't be removed: {error}"))
 }
 
+fn number(field: &str) -> u64 {
+    field.parse().unwrap_or(0)
+}
+
 /// Takes the line of the counts out of what the program printed, and says them in words.
 pub fn say(said: &mut String, name: &str) {
     let mut rest = String::new();
@@ -63,15 +67,20 @@ pub fn say(said: &mut String, name: &str) {
             continue;
         }
         let fields: Vec<&str> = line.trim_end().split('\t').collect();
-        // A run that looked at no proof says nothing.
-        if fields.len() == 4 && fields[3] != "0" {
-            let (used, refused, all) = (fields[1], fields[2], fields[3]);
-            let unfit = if refused == "0" {
-                String::new()
-            } else {
-                format!(". {refused} no longer fitted and were searched")
-            };
-            println!("coil: {name}: {used} of {all} proofs were found earlier, and the kernel checked them again{unfit}");
+        if fields.len() == 4 {
+            let (used, refused, asked) = (number(fields[1]), number(fields[2]), number(fields[3]));
+            // A step that took none says nothing of the store.
+            if used > 0 {
+                let searched = asked.saturating_sub(used);
+                let others = if searched == 0 {
+                    String::new()
+                } else if refused == 0 {
+                    format!(". {searched} were searched")
+                } else {
+                    format!(". {searched} were searched, {refused} of them because the earlier proof no longer fitted")
+                };
+                println!("coil: {name}: {used} of {asked} proofs came from an earlier build and were checked again{others}");
+            }
         }
     }
     *said = rest;
