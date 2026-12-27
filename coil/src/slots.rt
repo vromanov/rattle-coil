@@ -1,0 +1,148 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
+//! The limit of the whole computer on the programs that prove at once, over every home. A place is a mutex of Windows
+//! with a name that all runs know, and Windows frees it when its holder dies. A holder says who it is in the name of a
+//! pipe, which is gone with it too: a run that has to wait reads those names and says once for whom. Nothing here is
+//! promised.
+
+use crate::win::{Api, STEP_LIMIT, WAITING, call, close, failed, limit, local_time, span};
+use windows::wide;
+
+/// No more places than this, however large the computer is: the waits of one run take at most 64 programs.
+const MOST: usize = 12;
+/// The memory that a place stands for, and the processors.
+const BYTES_EACH: u64 = 8 << 30;
+const PROCESSORS_EACH: usize = 4;
+
+const PIPES: &str = "\\\\.\\pipe\\";
+const HELD: &str = "coil.slot.";
+
+/// The places that this run holds: each the number, its mutex and the pipe that says who holds it.
+pub struct Slots {
+    api: Api,
+    held: Vec<(usize, usize, usize)>,
+}
+
+/// The number of places of this computer: one for each four processors and each 8 GB of its memory, at least one.
+pub fn places(api: &Api) -> Result<usize, String> {
+    // MEMORYSTATUSEX: its size and the load, then the physical memory, all and free.
+    let mut status: [u64; 8] = [64, 0, 0, 0, 0, 0, 0, 0];
+    if call(api.kernel.get("GlobalMemoryStatusEx"), &[status.as_mut_ptr() as usize]) as u32 == 0 {
+        return Err(failed("GlobalMemoryStatusEx"));
+    }
+    // ALL_PROCESSOR_GROUPS
+    let processors = call(api.kernel.get("GetActiveProcessorCount"), &[0xffff]) as u32 as usize;
+    // What a computer calls 64 GB is a little less.
+    let memory = ((status[1] + (BYTES_EACH / 2)) / BYTES_EACH) as usize;
+    Ok((processors / PROCESSORS_EACH).min(memory).clamp(1, MOST))
+}
+
+/// What the run was asked, in the name of its pipe: the words after `coil`, and since when. A name has no `\`.
+fn label() -> String {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    words.join(" ").replace('\\', "/").chars().take(180).collect()
+}
+
+/// Who holds a place, by the names of the pipes: the command, its folder and since when.
+fn holders(api: &Api) -> Vec<String> {
+    let pattern = wide(&format!("{PIPES}*"));
+    // WIN32_FIND_DATAW: the name is at the 23rd of its numbers of 16 bits.
+    let mut data: Vec<u16> = vec![0; 320];
+    let find = call(api.kernel.get("FindFirstFileW"), &[pattern.as_ptr() as usize, data.as_mut_ptr() as usize]);
+    let mut found = Vec::new();
+    if find == usize::MAX {
+        return found;
+    }
+    loop {
+        let name = &data[22..282];
+        let length = name.iter().position(|&unit| unit == 0).unwrap_or(name.len());
+        let name = String::from_utf16_lossy(&name[..length]);
+        if let Some(rest) = name.strip_prefix(HELD) {
+            if let Some((_, who)) = rest.split_once('|') {
+                found.push(String::from(who));
+            }
+        }
+        if call(api.kernel.get("FindNextFileW"), &[find, data.as_mut_ptr() as usize]) as u32 == 0 {
+            break;
+        }
+    }
+    call(api.kernel.get("FindClose"), &[find]);
+    found.sort();
+    found.dedup();
+    found
+}
+
+impl Slots {
+    pub fn new(api: Api) -> Slots {
+        Slots { api, held: Vec::new() }
+    }
+
+    /// How many places this run holds.
+    pub fn count(&self) -> usize {
+        self.held.len()
+    }
+
+    /// Takes a free place and gives its number, or nothing if all are held.
+    pub fn take(&mut self) -> Result<Option<usize>, String> {
+        for number in 0..places(&self.api)? {
+            // A thread can take its own mutex again, so what this run holds is passed over.
+            if self.held.iter().any(|&(held, _, _)| held == number) {
+                continue;
+            }
+            let name = wide(&format!("Global\\coil.place.{number}"));
+            let mutex = call(self.api.kernel.get("CreateMutexW"), &[0, 0, name.as_ptr() as usize]);
+            // One of another user's runs, which this one may not open, holds its place.
+            if mutex == 0 {
+                continue;
+            }
+            // WAIT_OBJECT_0, or WAIT_ABANDONED: its holder died.
+            let taken = call(self.api.kernel.get("WaitForSingleObject"), &[mutex, 0]) as u32;
+            if taken != 0 && taken != 0x80 {
+                close(&self.api, mutex);
+                continue;
+            }
+            let since = local_time(&self.api);
+            let pipe = wide(&format!("{PIPES}{HELD}{number}|`{}` since {since}", label()));
+            // PIPE_ACCESS_DUPLEX, bytes, one of its name.
+            let pipe = call(self.api.kernel.get("CreateNamedPipeW"), &[pipe.as_ptr() as usize, 3, 0, 1, 0, 0, 0, 0]);
+            self.held.push((number, mutex, pipe));
+            return Ok(Some(number));
+        }
+        Ok(None)
+    }
+
+    /// Takes a place, and waits for one while all are held. If it has to, it says once for whom, and it gives up after
+    /// `STEP_LIMIT`.
+    pub fn wait(&mut self) -> Result<usize, String> {
+        let mut said = false;
+        let started = std::time::Instant::now();
+        let longest = limit(STEP_LIMIT);
+        loop {
+            if let Some(number) = self.take()? {
+                return Ok(number);
+            }
+            if !said {
+                let who = holders(&self.api);
+                let who = if who.is_empty() { String::from("other runs of coil") } else { who.join(", ") };
+                eprintln!("{WAITING}a place, all {} of this computer prove for {who}", places(&self.api)?);
+                said = true;
+            }
+            if started.elapsed().as_secs() >= longest {
+                let gone = span(longest);
+                return Err(format!("gave up after {gone} of waiting for a place: all places of this computer stayed held"));
+            }
+            call(self.api.kernel.get("Sleep"), &[200]);
+        }
+    }
+
+    pub fn free(&mut self, number: usize) {
+        if let Some(at) = self.held.iter().position(|&(held, _, _)| held == number) {
+            let (_, mutex, pipe) = self.held.remove(at);
+            if pipe != usize::MAX {
+                close(&self.api, pipe);
+            }
+            call(self.api.kernel.get("ReleaseMutex"), &[mutex]);
+            close(&self.api, mutex);
+        }
+    }
+}

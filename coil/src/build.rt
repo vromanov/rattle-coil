@@ -306,6 +306,11 @@ pub fn question(reading: &mut Reading, folder: &str, name: &str, words: &str) ->
     }
 }
 
+/// Whether a build of the library in this folder proves it: its rule can be read and leaves it a verdict.
+pub fn has_verdict(folder: &str) -> bool {
+    rules::rule(&format!("{folder}/BUILD.bazel")).is_ok_and(|rule| !is_without_verdict(&rule))
+}
+
 /// What the files say against a build of the library in this folder before any step of it runs, if anything.
 pub fn fault(folder: &str, name: &str) -> Option<String> {
     let found = match rules::rule(&format!("{folder}/BUILD.bazel")) {

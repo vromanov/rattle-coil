@@ -1,0 +1,177 @@
+//! Not part of the key of kept answers: nothing here may decide a verdict.
+//!
+//! Proves the steps of all libraries of a project together, several at once, before `all` builds each one: a build then
+//! finds them made and judges them as always. So nothing here says a word about a library. A step that fails here is
+//! left for the build, which runs it alone and tells what it says. Each program that runs has a stage of its own, so it
+//! sees its step's inputs only, and takes a place of the computer's limit. Nothing here is promised.
+
+use crate::slots::{self, Slots};
+use crate::trial::{self, Call, Opened, Unmade, is_shared, said_in, texts};
+use plan::{Kind, Step};
+use std::time::Instant;
+
+/// What all programs of this run may hold together, for each place, and at least.
+const MEMORY_EACH: u64 = 6 << 30;
+const MEMORY_AT_LEAST: u64 = 16 << 30;
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Waiting,
+    Running,
+    Made,
+    /// Refused or without an answer, or below one that is: the build tells it.
+    Left,
+}
+
+/// Whether a step that reads `input` reads what one that writes `output` wrote.
+fn reads(input: &str, output: &str) -> bool {
+    let input = input.trim_end_matches('/');
+    output == input || output.strip_prefix(input).is_some_and(|rest| rest.starts_with('/'))
+        || input.strip_prefix(output).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// For each step the steps that write what it reads.
+fn needed(steps: &[Step]) -> Vec<Vec<usize>> {
+    let outputs: Vec<Vec<String>> = steps.iter().map(|step| texts(&step.outputs)).collect();
+    steps.iter().enumerate().map(|(at, step)| {
+        let inputs = texts(&step.inputs);
+        (0..at).filter(|&before| {
+            outputs[before].iter().any(|output| inputs.iter().any(|input| reads(input, output)))
+        }).collect()
+    }).collect()
+}
+
+/// Proves what the builds of these libraries of one project need.
+pub fn prove(project: &str, names: &[String]) -> Result<(), String> {
+    let mut opened = trial::open_all(project, names, "all")?;
+    let done = side_by_side(&mut opened);
+    opened.close()?;
+    done
+}
+
+/// A step whose program runs.
+struct Proving {
+    at: usize,
+    running: crate::sandbox::Running,
+    open: Unmade,
+    call: Call,
+    slot: usize,
+}
+
+fn side_by_side(opened: &mut Opened) -> Result<(), String> {
+    let Opened { run, tools, planned, names, api, .. } = opened;
+    let steps = &planned.steps;
+    let name_of = |step: &Step| {
+        let library = step.library.and_then(|number| names.get(number)).map_or("logic", |name| name.as_str());
+        format!("{library}.{}", crate::kind_name(&step.kind))
+    };
+    let first_output = |step: &Step| step.outputs.first().map(|output| crate::trial::text(output)).unwrap_or_default();
+    let mut state = vec![State::Waiting; steps.len()];
+    // The logic's digests and what all projects share come first, one at a time, as each run does them.
+    for (at, step) in steps.iter().enumerate() {
+        match step.kind {
+            Kind::Hashes => {
+                let outputs = texts(&step.outputs);
+                let Some(to) = outputs.first() else {
+                    return Err(String::from("the step of the logic's digests has no output"));
+                };
+                run.write_hashes(tools, to)?;
+            }
+            _ if is_shared(&first_output(step)) => {
+                if run.make(step, &name_of(step))?.is_err() {
+                    return Ok(());
+                }
+            }
+            _ => continue,
+        }
+        state[at] = State::Made;
+    }
+
+    let needed = needed(steps);
+    let mut slots = Slots::new(*api);
+    let places = slots::places(api)?;
+    let mut job = 0;
+    let mut proving: Vec<Proving> = Vec::new();
+    // What the programs took, to say it at the end: their seconds on a processor and how many ran at once at most.
+    let (mut busy_in_all, mut most, mut proved) = (0.0, 0, 0);
+    let started = Instant::now();
+    loop {
+        let mut is_full = false;
+        // The plan's order: a step comes after all that it reads from, so one pass carries a made one on.
+        for at in 0..steps.len() {
+            if state[at] != State::Waiting {
+                continue;
+            }
+            if needed[at].iter().any(|&before| state[before] == State::Left) {
+                state[at] = State::Left;
+                continue;
+            }
+            if needed[at].iter().any(|&before| state[before] != State::Made) {
+                continue;
+            }
+            let Some(slot) = slots.take()? else {
+                is_full = true;
+                break;
+            };
+            let step = &steps[at];
+            let name = name_of(step);
+            // The first stage that no running program has: one that was linked before has the logic.
+            run.store.seat = 0;
+            while proving.iter().any(|one| one.call.stage == run.store.stage_of(crate::kind_name(&step.kind))) {
+                run.store.seat += 1;
+            }
+            let Some(open) = run.unmade(step, &name)? else {
+                state[at] = State::Made;
+                slots.free(slot);
+                continue;
+            };
+            let call = run.staged(step, &name, None)?;
+            let Some(sandbox) = &run.sandbox else {
+                return Err(String::from("there is no sandbox"));
+            };
+            if job == 0 {
+                job = sandbox.steps_job((MEMORY_EACH * places as u64).max(MEMORY_AT_LEAST))?;
+            }
+            let running = sandbox.begin(&call.program, &call.words, &call.stage, &call.scratch, &call.log, job)?;
+            run.ran += 1;
+            state[at] = State::Running;
+            proving.push(Proving { at, running, open, call, slot });
+            most = most.max(proving.len());
+            proved += 1;
+        }
+        if proving.is_empty() {
+            if !is_full {
+                let took = started.elapsed().as_secs_f64();
+                let gigabytes = run.sandbox.as_ref().filter(|_| job != 0).map_or(0.0, |sandbox| sandbox.peak(job) as f64 / 1e9);
+                run.clock.say(&format!(
+                    "  side by side: {proved} steps in {took:.0} s, {most} at once at most, {:.1} processors busy on \
+                    average, {gigabytes:.1} GB at most", busy_in_all / took.max(1.0)
+                ));
+                return Ok(());
+            }
+            // Others hold all places: the first that is free starts the next step.
+            let slot = slots.wait()?;
+            slots.free(slot);
+            continue;
+        }
+        let Some(sandbox) = &run.sandbox else {
+            return Err(String::from("there is no sandbox"));
+        };
+        let waited: Vec<&crate::sandbox::Running> = proving.iter().map(|one| &one.running).collect();
+        let ended = sandbox.wait_any(&waited)?;
+        let one = proving.remove(ended);
+        let (code, busy) = sandbox.finish(one.running)?;
+        busy_in_all += busy;
+        let step = &steps[one.at];
+        let name = name_of(step);
+        let said = said_in(&one.call.log)?;
+        run.clock.say(&format!("  {name}: proved beside {} others, {busy:.2} s on a processor", proving.len()));
+        // Its outputs lie in the stage that it ran in.
+        run.store.stage = one.call.stage;
+        state[one.at] = match run.made(step, &name, one.open, code, said)? {
+            Ok(()) => State::Made,
+            Err(_) => State::Left,
+        };
+        slots.free(one.slot);
+    }
+}

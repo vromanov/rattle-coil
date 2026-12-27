@@ -28,6 +28,10 @@ builds: 2 of 2 as wanted, 0 of them known before
 bugs: 2 of 2 as wanted, 0 of them known before
 ```
 
+- `all` first proves the steps of its libraries together, those of one project at once and several side by side. The
+  builds then find them proved and give their verdicts as `build` alone does.
+- Each program that proves takes a place of the computer: one for each 4 processors and 8 GB of memory, at most 12, over
+  every home. A run that finds none free waits, and says once for whom: the command and since when.
 - `trial` ends with 0 if the crate passes, with 1 if it doesn't, and with 2 if `coil` can't tell. A passing trial is no
   verdict.
 - `build` ends with 0 if it says `verdict: the whole crate is proved` or `verdict: proved, if these hold` with the list

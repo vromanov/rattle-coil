@@ -99,6 +99,8 @@ pub struct Store {
     stages: String,
     /// The folder of the stages of a build's steps, which the libraries of the project share.
     build_stages: String,
+    /// Which of the build's stages the next step takes.
+    pub seat: usize,
     /// The file that keeps the digests of the store's files between runs.
     cache: String,
     /// Every file of the logic, as the plan names it. Each is the toolchain's: `coil` writes none.
@@ -238,6 +240,7 @@ impl Store {
             stage: String::new(),
             stages: format!("{state}/stage/{library}"),
             build_stages: format!("{state}/stage/{BUILD_STAGES}"),
+            seat: 0,
             cache: format!("{state}/digests"),
             logic: logic.into_iter().collect(),
             digests: BTreeMap::new(),
@@ -280,13 +283,18 @@ impl Store {
     /// nothing in its stage, so the libraries share those, and the logic is linked once, not for each library anew.
     /// The compiler's steps take no logic: in the prover's stage each would delete it, and the next link it again.
     pub fn use_stage(&mut self, kind: &str) {
-        self.stage = if kind == "trial" || kind.starts_with("bug") {
-            format!("{}/{kind}", self.stages)
-        } else if kind == "interface" || kind == "bodies" {
-            format!("{}/compiler", self.build_stages)
-        } else {
-            format!("{}/prover", self.build_stages)
-        };
+        self.stage = self.stage_of(kind);
+    }
+
+    /// The stage that `use_stage` takes for this kind of step. Programs that run at the same time have a build's stage
+    /// each: `seat` numbers them, and 0 is the one of a run that has one program at a time.
+    pub fn stage_of(&self, kind: &str) -> String {
+        if kind == "trial" || kind.starts_with("bug") {
+            return format!("{}/{kind}", self.stages);
+        }
+        let who = if kind == "interface" || kind == "bodies" { "compiler" } else { "prover" };
+        let seat = if self.seat == 0 { String::new() } else { self.seat.to_string() };
+        format!("{}/{who}{seat}", self.build_stages)
     }
 
     pub fn exists(&self, path: &str) -> bool {

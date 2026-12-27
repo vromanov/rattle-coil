@@ -10,6 +10,7 @@ use crate::crates::Known;
 use crate::notes;
 use crate::project::{self, Places};
 use crate::sandbox::{self, Sandbox};
+use crate::slots::Slots;
 use crate::sha::hex_digest;
 use crate::store::{self, Store};
 use crate::tool::files::shown_line;
@@ -97,6 +98,24 @@ pub fn as_windows(path: &str) -> String {
 }
 
 /// One run of `coil`.
+/// A program to start in a stage that holds its inputs.
+pub struct Call {
+    pub program: String,
+    pub words: Vec<String>,
+    pub stage: String,
+    pub scratch: String,
+    pub log: String,
+}
+
+/// A step that has to run: what its record is made of, and where it goes.
+pub struct Unmade {
+    inputs: Vec<Read>,
+    wanted: Vec<String>,
+    kept: String,
+    earlier: String,
+    is_own: bool,
+}
+
 pub struct Run {
     pub store: Store,
     pub clock: Clock,
@@ -105,7 +124,7 @@ pub struct Run {
     pub state: String,
     /// The digests of the compiler and of its library, which each step's text begins with.
     program: Vec<Vec<u8>>,
-    ran: usize,
+    pub ran: usize,
     /// The trial runs even if its answer is kept, when its stage has no cache of AnTT: what is checked after it starts
     /// from that cache.
     pub needs_cache: bool,
@@ -133,7 +152,7 @@ impl Run {
         format!("{step} gave no answer: {why}\ncoil: that says nothing about the library. {RUN_AGAIN}")
     }
 
-    fn lock_shared(&mut self) -> Result<(), String> {
+    pub fn lock_shared(&mut self) -> Result<(), String> {
         if self.shared_lock.is_none() {
             let file = format!("{}/lock", self.store.shared);
             let what = "another run that proves what all projects share";
@@ -142,7 +161,7 @@ impl Run {
         Ok(())
     }
 
-    fn unlock_shared(&mut self) {
+    pub fn unlock_shared(&mut self) {
         if let Some(held) = self.shared_lock.take() {
             close(&self.store.api, held);
         }
@@ -227,7 +246,7 @@ impl Run {
 
     /// The digest of each logic library's files, as the logic step reads it: of the logic, or of the logic of a verdict,
     /// which has more libraries, when the list that the step writes is that one. The answer is whether it changed.
-    fn write_hashes(&mut self, tools: &Tools, to: &str) -> Result<bool, String> {
+    pub fn write_hashes(&mut self, tools: &Tools, to: &str) -> Result<bool, String> {
         let is_linux = to.as_bytes() == tools.linux_hashes.as_slice();
         let mut files = texts(&tools.logic_files);
         if is_linux {
@@ -287,7 +306,7 @@ impl Run {
 
     /// The record of a step that wrote these files: what it was made from, and what each of them holds now. So a file
     /// that isn't what the step wrote is not taken for it.
-    fn record(&mut self, step: &Step, name: &str, inputs: &[Read], written: &[&String]) -> Result<Vec<u8>, String> {
+    fn record(&mut self, step: &Step, name: &str, inputs: &[Read], written: &[String]) -> Result<Vec<u8>, String> {
         let started = Instant::now();
         let read_before = self.store.files_read;
         let mut all = Vec::new();
@@ -307,26 +326,21 @@ impl Run {
     /// Runs the step's program in the sandbox, with the stage holding its inputs, and the cache of AnTT that the step
     /// had before, if one is named. It gives the exit code and the log.
     fn start(&mut self, step: &Step, name: &str, cache: Option<&str>) -> Result<(u32, String), String> {
-        self.open_stage(crate::kind_name(&step.kind))?;
-        self.grant_toolchain(step)?;
-        let staged = Instant::now();
-        self.store.stage_inputs(&texts(&step.inputs), cache)?;
-        let stage = self.store.stage.clone();
-        self.clock.phase("the stage", staged);
-        let scratch = format!("{stage}/tmp");
-        let (program, words) = self.command(step, name)?;
-        let log = self.log(name);
+        let call = self.staged(step, name, cache)?;
+        // One place of the computer's limit, which all runs share.
+        let mut slots = Slots::new(self.store.api);
+        let slot = slots.wait()?;
         let mut tries = 0;
         let (code, said) = loop {
             let Some(sandbox) = &self.sandbox else {
                 return Err(String::from("there is no sandbox"));
             };
             let ran = Instant::now();
-            let (code, busy) = sandbox.run(&program, &words, &stage, &scratch, &log)?;
+            let (code, busy) = sandbox.run(&call.program, &call.words, &call.stage, &call.scratch, &call.log)?;
             // Much less time on a processor than in all means that it waited, for a processor or for the disk.
             let took = ran.elapsed().as_secs_f64();
             self.clock.say(&format!("  the program of {name}: {took:.2} s, {busy:.2} s on a processor"));
-            let said = said_in(&log)?;
+            let said = said_in(&call.log)?;
             // A file that another program holds for a moment says nothing: the program starts again.
             if code == 0 || tries == BUSY_TRIES || !said.contains(BUSY) {
                 break (code, said);
@@ -336,11 +350,26 @@ impl Run {
             wait_busy(&self.store.api, tries);
             // A cache that the step was at when it ended is not one.
             if let Some(cache) = cache {
-                self.store.remove(&format!("{stage}/{cache}"))?;
+                self.store.remove(&format!("{}/{cache}", call.stage))?;
             }
         };
+        slots.free(slot);
         self.ran += 1;
         Ok((code, said))
+    }
+
+    /// Puts the step's inputs into its stage, and says what to start there.
+    pub fn staged(&mut self, step: &Step, name: &str, cache: Option<&str>) -> Result<Call, String> {
+        self.open_stage(crate::kind_name(&step.kind))?;
+        self.grant_toolchain(step)?;
+        let staged = Instant::now();
+        self.store.stage_inputs(&texts(&step.inputs), cache)?;
+        let stage = self.store.stage.clone();
+        self.clock.phase("the stage", staged);
+        let scratch = format!("{stage}/tmp");
+        let (program, words) = self.command(step, name)?;
+        let log = self.log(name);
+        Ok(Call { program, words, stage, scratch, log })
     }
 
     /// Makes the folders that the step writes to in the stage, and gives its program's file and words. Words that are
@@ -394,24 +423,14 @@ impl Run {
     }
 
     /// Runs a step that writes files, unless they are those of this text. `Err` has what it printed.
-    fn make(&mut self, step: &Step, name: &str) -> Result<Result<(), (u32, String)>, String> {
+    pub fn make(&mut self, step: &Step, name: &str) -> Result<Result<(), (u32, String)>, String> {
         let outputs = texts(&step.outputs);
-        let Some(first) = outputs.first() else {
-            return Ok(Ok(()));
-        };
-        // The record of a step is where its outputs are.
-        let is_common = is_shared(first);
-        let part = if is_common { &self.store.shared } else { &self.state };
-        let kept = format!("{part}/kept/{first}");
-        let mut inputs = self.inputs_of(step, name)?;
-        // A step's cache of AnTT is no output that anything reads: only a trial's is kept.
-        let wanted: Vec<&String> = outputs.iter().filter(|output| !output.ends_with(".cache")).collect();
-        if self.is_made(step, name, &kept, &inputs, &wanted)? {
-            return Ok(Ok(()));
-        }
         // What all projects share is proved by one run at a time, and only to prove it is its lock taken.
-        let is_locking = is_common && self.shared_lock.is_none();
+        let is_locking = outputs.first().is_some_and(|first| is_shared(first)) && self.shared_lock.is_none();
         if is_locking {
+            if self.open_step(step, name)?.is_none() {
+                return Ok(Ok(()));
+            }
             self.lock_shared()?;
             // Another run may have proved it meanwhile: its files are read again.
             for output in &outputs {
@@ -420,47 +439,59 @@ impl Run {
             for input in texts(&step.inputs) {
                 self.store.forget(&input);
             }
-            inputs = self.inputs_of(step, name)?;
-            if self.is_made(step, name, &kept, &inputs, &wanted)? {
-                self.unlock_shared();
-                return Ok(Ok(()));
-            }
         }
-        let done = self.prove(step, name, &kept, &inputs, &wanted);
+        let done = self.make_held(step, name);
         if is_locking {
             self.unlock_shared();
         }
         done
     }
 
-    /// Whether the step's outputs are there, with the record of what its inputs give now.
-    fn is_made(&mut self, step: &Step, name: &str, kept: &str, inputs: &[Read], wanted: &[&String]) -> Result<bool, String> {
-        let made = wanted.iter().all(|output| self.store.exists(&self.store.home(output)));
-        if !made || !self.store.exists(kept) {
-            return Ok(false);
-        }
-        let now = self.record(step, name, inputs, wanted)?;
-        Ok(!keep::has_to_run(&store::read(kept)?, &now))
-    }
-
-    /// Makes the step's outputs, or takes those of an earlier run.
-    fn prove(
-        &mut self,
-        step: &Step,
-        name: &str,
-        kept: &str,
-        inputs: &[Read],
-        wanted: &[&String],
-    ) -> Result<Result<(), (u32, String)>, String> {
-        let outputs = texts(&step.outputs);
-        let Some(first) = outputs.first() else {
+    fn make_held(&mut self, step: &Step, name: &str) -> Result<Result<(), (u32, String)>, String> {
+        let Some(open) = self.unmade(step, name)? else {
             return Ok(Ok(()));
         };
+        let (code, said) = self.start(step, name, None)?;
+        self.made(step, name, open, code, said)
+    }
+
+    /// The record, the inputs and the outputs of a step whose outputs aren't those of this text, or nothing.
+    fn open_step(&mut self, step: &Step, name: &str) -> Result<Option<(String, Vec<Read>, Vec<String>)>, String> {
+        let outputs = texts(&step.outputs);
+        let Some(first) = outputs.first() else {
+            return Ok(None);
+        };
+        // The record of a step is where its outputs are.
+        let part = if is_shared(first) { &self.store.shared } else { &self.state };
+        let kept = format!("{part}/kept/{first}");
+        let inputs = self.inputs_of(step, name)?;
+        // A step's cache of AnTT is no output that anything reads: only a trial's is kept.
+        let wanted: Vec<String> = outputs.iter().filter(|output| !output.ends_with(".cache")).cloned().collect();
+        let made = wanted.iter().all(|output| self.store.exists(&self.store.home(output)));
+        if made && self.store.exists(&kept) {
+            let now = self.record(step, name, &inputs, &wanted)?;
+            if !keep::has_to_run(&store::read(&kept)?, &now) {
+                return Ok(None);
+            }
+        }
+        Ok(Some((kept, inputs, wanted)))
+    }
+
+    /// The step that has to run, or nothing if its outputs are there, or those of an earlier run of the same inputs. Of
+    /// what all projects share only `make` asks this: it holds the lock.
+    pub fn unmade(&mut self, step: &Step, name: &str) -> Result<Option<Unmade>, String> {
+        let Some((kept, inputs, wanted)) = self.open_step(step, name)? else {
+            return Ok(None);
+        };
+        let outputs = texts(&step.outputs);
+        let Some(first) = outputs.first() else {
+            return Ok(None);
+        };
         // What the step wrote last isn't what its inputs give now, and a step that fails must leave no sign of it.
-        self.store.remove(kept)?;
+        self.store.remove(&kept)?;
         // A library of the project goes back and forth between versions of its text, as with `git switch`.
         let is_own = first.starts_with("crates/");
-        let earlier = self.earlier(first, &keep::text(&self.program, &step.words, inputs))?;
+        let earlier = self.earlier(first, &keep::text(&self.program, &step.words, &inputs))?;
         let its_record = format!("{earlier}/text");
         // A run that was killed while it dropped an old entry can leave its record without its files.
         let is_whole = (0..wanted.len()).all(|number| self.store.exists(&format!("{earlier}/{number}")));
@@ -469,14 +500,20 @@ impl Run {
                 self.store.forget(output);
                 self.store.name_again(&format!("{earlier}/{number}"), &self.store.home(output))?;
             }
-            let now = self.record(step, name, inputs, wanted)?;
+            let now = self.record(step, name, &inputs, &wanted)?;
             if !keep::has_to_run(&store::read(&its_record)?, &now) {
-                store::write(kept, &now)?;
+                store::write(&kept, &now)?;
                 self.clock.say(&format!("  {name}: the outputs of an earlier run"));
-                return Ok(Ok(()));
+                return Ok(None);
             }
         }
-        let (code, mut said) = self.start(step, name, None)?;
+        Ok(Some(Unmade { inputs, wanted, kept, earlier, is_own }))
+    }
+
+    /// Takes over what the step's program wrote into the stage that `store` names, if it ended well.
+    pub fn made(&mut self, step: &Step, name: &str, open: Unmade, code: u32, mut said: String)
+        -> Result<Result<(), (u32, String)>, String> {
+        let Unmade { inputs, wanted, kept, earlier, is_own } = open;
         // With too little memory a verdict writes another program and ends with 0: that answers nothing.
         if code == 0 && said.contains("isn't optimized") {
             said.push_str(&format!("error: {name} wrote a program that isn't optimized: it lacked memory\n"));
@@ -490,11 +527,11 @@ impl Run {
             }
             return Ok(Err((code, said)));
         }
-        for output in wanted {
+        for output in &wanted {
             self.store.keep_output(output).map_err(|error| format!("{name} ended well and wrote no {output}: {error}"))?;
         }
-        let now = self.record(step, name, inputs, wanted)?;
-        store::write(kept, &now)?;
+        let now = self.record(step, name, &inputs, &wanted)?;
+        store::write(&kept, &now)?;
         if is_own {
             let homes: Vec<String> = wanted.iter().map(|output| self.store.home(output)).collect();
             self.remember(&earlier, &kept, &homes)?;
@@ -705,7 +742,7 @@ fn forget_old(api: &Api, state: &str, named: &str) -> Result<(), String> {
 
 /// A state that is opened for one library: its project is read into the store, and its trial is planned.
 pub struct Opened {
-    api: Api,
+    pub api: Api,
     held: usize,
     pub run: Run,
     pub tools: Tools,
@@ -807,7 +844,20 @@ pub fn open(folder: &str, command: &str, is_build: bool) -> Result<Opened, Strin
 pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<String>) -> Result<Opened, String> {
     let api = Api::open()?;
     let (project_folder, name) = library_folder(&api, folder)?;
-    let (project_folder, name) = (project_folder.as_str(), name.as_str());
+    open_named(api, &project_folder, std::slice::from_ref(&name), command, is_build, own_state)
+}
+
+/// The state for the build of these libraries of one project, with one plan for all of them.
+pub fn open_all(project_folder: &str, names: &[String], command: &str) -> Result<Opened, String> {
+    open_named(Api::open()?, project_folder, names, command, true, None)
+}
+
+fn open_named(
+    api: Api, project_folder: &str, asked: &[String], command: &str, is_build: bool, own_state: Option<String>,
+) -> Result<Opened, String> {
+    let Some(name) = asked.first().map(String::as_str) else {
+        return Err(String::from("no library to open"));
+    };
     let folder = format!("{project_folder}/{name}");
     let folder = folder.as_str();
     let toolchain_folder = toolchain_folder();
@@ -834,7 +884,8 @@ pub fn open_in(folder: &str, command: &str, is_build: bool, own_state: Option<St
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
     let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder.clone(), crates: Known::new() };
     // A build proves each library's tests, as Bazel does.
-    let libraries = project::libraries(&api, &[format!("crates/{name}")], "", &toolchain, &mut places, is_build)?;
+    let roots: Vec<String> = asked.iter().map(|name| format!("crates/{name}")).collect();
+    let libraries = project::libraries(&api, &roots, "", &toolchain, &mut places, is_build)?;
     let processors = "8";
     let tools = project::tools(&toolchain, "", processors, &places)?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();

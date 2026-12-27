@@ -736,6 +736,22 @@ impl Sandbox {
         Ok(job)
     }
 
+    /// A job for the steps of builds that run at once: together they have that much memory at most, on each processor.
+    /// They keep the priority of `coil`, as a step that runs alone does: below it they would wait for every other run.
+    pub fn steps_job(&self, memory: u64) -> Result<usize, String> {
+        let job = new_job(&self.api, 0)?;
+        // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, with JOB_OBJECT_LIMIT_JOB_MEMORY and KILL_ON_JOB_CLOSE.
+        let mut limits: [u64; 18] = [0; 18];
+        limits[2] = 0x200 | 0x2000;
+        limits[15] = memory;
+        if call(self.api.kernel.get("SetInformationJobObject"), &[job, 9, limits.as_ptr() as usize, 144]) as u32 == 0 {
+            let problem = failed("SetInformationJobObject");
+            close(&self.api, job);
+            return Err(problem);
+        }
+        Ok(job)
+    }
+
     /// The most memory that the programs of the job had together, in bytes.
     pub fn peak(&self, job: usize) -> u64 {
         let mut limits: [u64; 18] = [0; 18];

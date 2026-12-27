@@ -7,6 +7,7 @@ use crate::sandbox::Running;
 use crate::store;
 use crate::trial::{self, Run, conclude, no_answer, said_in, texts};
 use crate::win::{BUSY, BUSY_TRIES, is_error_console, wait_busy};
+use crate::slots::Slots;
 use plan::Step;
 use std::time::Instant;
 
@@ -62,7 +63,14 @@ pub fn tried(run: &mut Run, name: &str, step: &Step, variants: &[Variant], what:
         return Err(String::from("there is no sandbox"));
     };
     let fitting = sandbox.at_once(LEAST_AT_ONCE, MOST_AT_ONCE, FREE_BYTES_EACH)?;
-    let workers = fitting.min(variants.len()).max(1);
+    // Each worker has a place of the computer's limit: one is waited for, and more are taken if they are free.
+    let mut slots = Slots::new(run.store.api);
+    let mut held = vec![slots.wait()?];
+    while held.len() < fitting.min(variants.len()).max(1) {
+        let Some(slot) = slots.take()? else { break };
+        held.push(slot);
+    }
+    let workers = held.len();
     let job = sandbox.shared_job(MEMORY_BYTES_EACH * workers.max(4) as u64)?;
     let mut said: Vec<Printed> =
         variants.iter().map(|_| Printed { said: String::new(), no_answer: None, millis: 0 }).collect();

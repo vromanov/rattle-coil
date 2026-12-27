@@ -119,6 +119,28 @@ impl Usual {
     }
 }
 
+/// Proves the steps of the libraries whose build isn't known, those of one project together and several at once. The
+/// builds then find them made. A problem here stops nothing: each build goes on its own.
+fn prove_ahead(reading: &mut Reading, libraries: &[(String, String)], words: &[&str], left: &[String], again: bool) {
+    let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
+    for (folder, name) in libraries {
+        let is_known = !again && question(reading, folder, name, words).and_then(|question| question.recall()).is_some();
+        if left.contains(name) || is_known || !crate::build::has_verdict(folder) {
+            continue;
+        }
+        let project = folder.rsplit_once('/').map_or(".", |(project, _)| project);
+        match projects.iter_mut().find(|(known, _)| *known == project) {
+            Some((_, names)) => names.push(name.clone()),
+            None => projects.push((project, vec![name.clone()])),
+        }
+    }
+    for (project, names) in projects.into_iter().filter(|(_, names)| names.len() > 1) {
+        if let Err(problem) = crate::ahead::prove(project, &names) {
+            println!("coil: proving side by side stopped, so each build proves on its own: {problem}");
+        }
+    }
+}
+
 /// Builds each library and runs its bugs, one after the other. The answer is whether each is as wanted. What the files
 /// say against a library is told first and once. A run that ends with neither yes nor no is run once more if its failure
 /// can pass, and then told as that.
@@ -143,6 +165,7 @@ pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     }
     let build_words: &[&str] = if full { &["build", "--full"] } else { &["build"] };
     let stopped = stopped(&mut reading, &libraries, build_words, again);
+    prove_ahead(&mut reading, &libraries, build_words, &stopped, again);
     for (folder, name) in &libraries {
         if unfit.contains(name) && !stopped.contains(name) {
             tallies[1][1] += 1;
