@@ -164,7 +164,7 @@ for turn in range(5):
     said = []
     while time.monotonic() < until and all(one.poll() is None for one in runs):
         said = [log.read_text(errors="replace") for log in logs]
-        if any("another run proves what all projects share" in output for output in said):
+        if any("another run that proves what all projects share" in output for output in said):
             break
         time.sleep(0.2)
     said = [log.read_text(errors="replace") for log in logs]
@@ -173,7 +173,7 @@ for turn in range(5):
         one.kill()
         one.communicate()
         out.close()
-    one_waits = sum("another run proves what all projects share" in output for output in said) == 1
+    one_waits = sum("another run that proves what all projects share" in output for output in said) == 1
     check(f"two from nothing, turn {turn + 1}: one proves and one waits", alive and one_waits, said[0][-400:] + said[1][-400:])
 
 print(f"{len(failed)} failed")

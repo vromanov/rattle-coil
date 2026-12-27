@@ -49,10 +49,11 @@ archive = scratch / "out/coil-0.1.0-windows-x64.zip"
 with zipfile.ZipFile(archive) as zipped:
     held = sorted(zipped.namelist())
 wanted = sorted([
-    "coil.exe", *(f"licenses/{name}" for name in [*made, "contents"]), "toolchain/contents", "toolchain/placed",
+    "coil.exe", "docs/dev-drive.md", "docs/dev-drive.ps1", *(f"licenses/{name}" for name in [*made, "contents"]),
+    "toolchain/contents", "toolchain/placed",
     "toolchain/external/a", "toolchain/toolchain.txt", "toolchain/proved/k/store/proof", "toolchain/proved/k/granted",
 ])
-check("with what is listed, the marks and the licenses: no pack, lock, use or state", held == wanted, str(held))
+check("with what is listed, the marks, the licenses and the Dev Drive page: no pack, lock, use or state", held == wanted, str(held))
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 check("and its sum", (scratch / "out/SHA256SUMS").read_text() == f"{digest}  {archive.name}\n", "another sum")
 (toolchain / "proved/k/store/proof").unlink()
