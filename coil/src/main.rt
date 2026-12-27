@@ -26,6 +26,7 @@ mod exe;
 mod foreign;
 mod imports;
 mod lay;
+mod line_ends;
 mod answers;
 mod pack;
 mod place;
@@ -153,6 +154,9 @@ fn main() -> ExitCode {
         if let Err(problem) = win::Api::open().and_then(|api| chosen::choose(&api, asked)) {
             return answered(Err(problem));
         }
+    }
+    if let Err(problem) = line_ends::check(&words) {
+        return answered(Err(problem));
     }
     let done = match words.as_slice() {
         [command, folder, rest @ ..] if command == "trial" && rest.iter().all(|word| word == "--full") => {

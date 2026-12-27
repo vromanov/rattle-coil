@@ -1,0 +1,67 @@
+//! Refuses CR LF line ends where they would stop a run, before anything is proved: the prover takes LF only in a
+//! `.antt` file, and so does the reader of `bugs.toml`. Git on Windows often checks out with CR LF. Nothing here is
+//! promised: `tests/first_user.py` tries it.
+
+use crate::tool::crates::closure;
+use crate::tool::files::{full, is_dir, is_file, name_of, sorted};
+
+/// The line that keeps git from writing CR LF into the files of a folder and those below it.
+pub const ATTRIBUTES: &str = "* text=auto eol=lf";
+
+/// The files below the folder that a run can't take with CR LF. With `bugs`, also the sources: a bug replaces text in
+/// them, and `old` of `bugs.toml` has LF.
+fn refused(folder: &str, bugs: bool, found: &mut Vec<String>) {
+    for path in sorted(folder) {
+        let is_source = path.ends_with(".rt") || path.ends_with(".rs");
+        let is_read = path.ends_with(".antt") || bugs && (path.ends_with("/bugs.toml") || is_source);
+        // A file that can't be read is for the command to report.
+        if is_read && std::fs::read(&path).is_ok_and(|bytes| bytes.windows(2).any(|pair| pair == b"\r\n")) {
+            found.push(path);
+        }
+    }
+}
+
+/// The crate of the folder and each one below it. A folder that is no crate is for the command to report.
+fn crates_of(folder: &str) -> Vec<String> {
+    let folder = full(folder);
+    if !is_file(&format!("{folder}/BUILD.bazel")) {
+        return Vec::new();
+    }
+    closure(&folder, &format!("crates/{}", name_of(&folder))).into_iter().map(|(source, _)| source).collect()
+}
+
+/// Looks at the files that the command of these words reads.
+pub fn check(words: &[String]) -> Result<(), String> {
+    let mut found = Vec::new();
+    let mut named = words.iter().skip(1).filter(|word| !word.starts_with("--"));
+    match words.first().map(String::as_str) {
+        Some("trial" | "build" | "find" | "lazy" | "needless") => {
+            for folder in named.next().into_iter().flat_map(|folder| crates_of(folder)) {
+                refused(&folder, false, &mut found);
+            }
+        }
+        Some("bugs") => {
+            for (at, folder) in named.next().into_iter().flat_map(|folder| crates_of(folder)).enumerate() {
+                refused(&folder, at == 0, &mut found);
+            }
+        }
+        Some("all") => {
+            for folder in named.map(|folder| full(folder)).filter(|folder| is_dir(folder)) {
+                refused(&folder, true, &mut found);
+            }
+        }
+        _ => {}
+    }
+    let Some(first) = found.first() else {
+        return Ok(());
+    };
+    let more = match found.len() - 1 {
+        0 => String::new(),
+        1 => String::from(" (and 1 more file)"),
+        count => format!(" (and {count} more files)"),
+    };
+    Err(format!(
+        "{first}{more}: the file has CR LF line ends, and coil reads LF only. Nothing was proved. Save it with LF line \
+        ends, and put this line into .gitattributes, so that git doesn't bring CR LF back: {ATTRIBUTES}"
+    ))
+}
