@@ -21,6 +21,8 @@ The tests try `out/coil.exe` on folders that they make. They need Python. `SCRAT
 
 ```
 py -I tests/answers.py out/coil.exe SCRATCH EMPTY TOOLCHAIN     # a kept answer is of its text alone
+py -I tests/first_user.py out/coil.exe EMPTY TOOLCHAIN           # what a first user meets
+py -I tests/target_note.py out/coil.exe EMPTY TOOLCHAIN          # a verdict says what isn't proved for Windows
 py -I tests/key.py out/coil.exe PROJECT EMPTY TOOLCHAIN         # which changes of coil drop the kept answers
 py -I tests/logic.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # new digests of the logic drop a trial's cache
 py -I tests/place.py out/coil.exe PROJECT EMPTY TOOLCHAIN       # a toolchain at a new place, two first runs at once
@@ -35,8 +37,6 @@ py -I tests/edits.py out/coil.exe PROJECT EMPTY TOOLCHAIN        # a build sees 
 py -I tests/forgets.py out/coil.exe EMPTY TOOLCHAIN CRATES       # a plan that forgets a step is refused
 py -I tests/licenses.py SCRATCH                                  # a release's missing license is named
 py -I tests/archive.py EMPTY                                     # what the zip of a release holds
-py -I tests/first_user.py out/coil.exe EMPTY TOOLCHAIN           # what a first user meets
-py -I tests/target_note.py out/coil.exe EMPTY TOOLCHAIN          # a verdict says what isn't proved for Windows
 ```
 
 The two `sh` tests take the toolchain that `coil` takes. `PROJECT` is a folder with the library `words` of

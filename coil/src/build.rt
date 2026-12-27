@@ -3,10 +3,10 @@
 //! read. What the verdict takes as given comes from `judge`. Nothing here is promised.
 
 use crate::crates::Known;
-use crate::notes::{self, Notes};
 use crate::answers::{self, Answer, Question};
 use crate::chosen;
 use crate::place;
+use crate::notes::{self, Notes};
 use crate::pack::{self, Packed};
 use crate::project::{self, Places};
 use crate::rules;

@@ -4,10 +4,10 @@
 //! Each is a run of `coil` of its own, so one that fails leaves no state held. Nothing here is promised.
 
 use crate::answers;
-use crate::notes;
 use crate::sandbox;
 use crate::store;
 use crate::win::{Api, program_path};
+use crate::notes;
 use std::path::Path;
 
 /// The libraries that the words name: each a library's folder, or a folder with libraries in it.
@@ -50,12 +50,12 @@ fn reason(said: &str) -> String {
 pub fn all(words: &[String], full: bool, again: bool) -> Result<bool, String> {
     let api = Api::open()?;
     let libraries = named(&api, words)?;
+    // The libraries that have a `cfg` on the target: not all of them is proved for Windows.
+    let mut partly = Vec::new();
     let program = program_path(&api)?.replace('\\', "/");
     let logs = format!("{}/all/{}", crate::trial::home(), std::process::id());
     let (mut tallies, mut nothing, mut tried, mut failed) = ([[0; 3]; 2], Vec::new(), Vec::new(), Vec::new());
     let mut unanswered = Vec::new();
-    // The libraries that have a `cfg` on the target: not all of them is proved for Windows.
-    let mut partly = Vec::new();
     for (folder, name) in &libraries {
         let has_bugs = Path::new(&format!("{folder}/bugs.toml")).is_file();
         for (number, action) in ["build", "bugs"].into_iter().enumerate() {
