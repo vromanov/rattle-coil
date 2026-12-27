@@ -285,7 +285,8 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
     }
     let security: [u64; 3] = [sid as u64, held.as_ptr() as usize as u64, capabilities.len() as u64];
     let handles: [u64; 1] = [log as u64];
-    let count = if sid != 0 { 2 } else { 1 };
+    let jobs: [u64; 1] = [job as u64];
+    let count = if sid != 0 { 3 } else { 2 };
     let mut size: [u64; 1] = [0];
     call(kernel.get("InitializeProcThreadAttributeList"), &[0, count, 0, size.as_mut_ptr() as usize]);
     let mut attributes: Vec<u64> = vec![0; size[0] as usize / 8 + 1];
@@ -297,6 +298,12 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
     is_set = is_set && call(
         kernel.get("UpdateProcThreadAttribute"),
         &[attributes.as_mut_ptr() as usize, 0, 0x20002, handles.as_ptr() as usize, 8, 0, 0],
+    ) as u32 != 0;
+    // PROC_THREAD_ATTRIBUTE_JOB_LIST: the program is born in its job. Put there after its start, one whose `coil` was
+    // killed in between stayed suspended for good, and held its log, so that no later run could write it.
+    is_set = is_set && call(
+        kernel.get("UpdateProcThreadAttribute"),
+        &[attributes.as_mut_ptr() as usize, 0, 0x2000D, jobs.as_ptr() as usize, 8, 0, 0],
     ) as u32 != 0;
     // PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES
     if sid != 0 {
@@ -312,10 +319,10 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
         return Err(problem);
     }
     startup[13] = attributes.as_mut_ptr() as usize as u64;
-    // CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT. The priority is that of `coil`:
+    // CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT. The priority is that of `coil`:
     // below the normal one, a program that is held to eight processors can wait minutes for them while others compute
     // there.
-    let flags: usize = 0x4 | 0x400 | 0x8_0000 | if start.hidden { 0x0800_0000 } else { 0 }; // CREATE_NO_WINDOW
+    let flags: usize = 0x400 | 0x8_0000 | if start.hidden { 0x0800_0000 } else { 0 }; // CREATE_NO_WINDOW
     let program = path_units(start.program);
     let mut line = wide(&command_line(start.words));
     let folder = path_units(start.folder);
@@ -345,13 +352,6 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
         job: own, log, process: process[0] as usize, thread: process[1] as usize, name: String::from(name),
         said_in: String::from(start.log),
     };
-    if call(kernel.get("AssignProcessToJobObject"), &[job, running.process]) as u32 == 0 {
-        let problem = failed("AssignProcessToJobObject");
-        call(kernel.get("TerminateProcess"), &[running.process, 1]);
-        let _ = end(api, running, limit(STEP_LIMIT), None);
-        return Err(problem);
-    }
-    call(kernel.get("ResumeThread"), &[running.thread]);
     Ok(running)
 }
 

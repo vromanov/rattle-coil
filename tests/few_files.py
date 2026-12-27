@@ -7,6 +7,8 @@ SCRATCH doesn't exist yet: it gets two libraries of a few lines, the second on t
 at the end.
 """
 
+import ctypes
+import ctypes.wintypes
 import itertools
 import os
 import pathlib
@@ -126,6 +128,46 @@ def copied() -> list[str]:
     ]
 
 
+kernel = ctypes.WinDLL("kernel32")
+kernel.CreateToolhelp32Snapshot.restype = kernel.OpenProcess.restype = ctypes.wintypes.HANDLE
+
+
+class Process(ctypes.Structure):
+    """PROCESSENTRY32W"""
+
+    _fields_ = [
+        ("size", ctypes.wintypes.DWORD), ("usage", ctypes.wintypes.DWORD), ("id", ctypes.wintypes.DWORD),
+        ("heap", ctypes.c_size_t), ("module", ctypes.wintypes.DWORD), ("threads", ctypes.wintypes.DWORD),
+        ("parent", ctypes.wintypes.DWORD), ("priority", ctypes.c_long), ("flags", ctypes.wintypes.DWORD),
+        ("name", ctypes.c_wchar * 260),
+    ]
+
+
+def programs_of(parent: int) -> list[int]:
+    """The provers that the process has started and that are there now."""
+    snapshot = ctypes.wintypes.HANDLE(kernel.CreateToolhelp32Snapshot(2, 0))
+    entry = Process(size=ctypes.sizeof(Process))
+    found, more = [], kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+    while more:
+        if entry.parent == parent and entry.name == "rattle.exe":
+            found.append(entry.id)
+        more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+    kernel.CloseHandle(snapshot)
+    return found
+
+
+def ended(program: int) -> bool:
+    """Whether the process is gone within ten seconds. One that isn't is ended here: it is this test's."""
+    handle = ctypes.wintypes.HANDLE(kernel.OpenProcess(0x00100001, False, program))
+    if not handle:
+        return True
+    gone = kernel.WaitForSingleObject(handle, 10_000) == 0
+    if not gone:
+        kernel.TerminateProcess(handle, 1)
+    kernel.CloseHandle(handle)
+    return gone
+
+
 def flip(path: pathlib.Path) -> bytes:
     """Changes one byte in place, so each name of the file has it, and gives what was there."""
     before = path.read_bytes()
@@ -190,14 +232,33 @@ try:
         stale = [name for name in clean if made.get(name) != clean[name]]
         check(f"and what it keeps is what a run that wasn't killed makes ({count})", not stale, str(stale[:5]))
 
-    # What a run killed while it dropped an old entry leaves: the record, and not the files.
+    # A run that is killed as its program appears: the program ends with it, and holds no file of the state.
+    left, seen = [], 0
+    for count in range(8):
+        write(source, LOW + MORE.format(100 + count))
+        running, _ = start("build", "--again")
+        found: list[int] = []
+        while not found and running.poll() is None:
+            found = programs_of(running.pid)
+        running.kill()
+        running.wait()
+        seen += bool(found)
+        left += [program for program in found if not ended(program)]
+    check("a run killed as its program starts leaves no program behind", seen == 8 and not left, f"{seen} seen, {len(left)} left")
+    code, said, ran = run("build")
+    check("and the next run builds", code == 0, said[-600:])
+
+    # What a run killed while it dropped an old entry leaves: the record, and not the files. The text is one whose entry
+    # is still among the four that are kept of a step.
     lost = [path for path in under(state() / "earlier") if path.name == "0"]
     for path in lost:
         path.unlink()
-    write(source, LOW)
+    write(source, texts[2])
     code, said, ran = run("build")
     check("an entry that lost its files is not taken, and the build passes", bool(lost) and code == 0, said[-600:])
-    check("and its outputs are right", outputs() == first)
+    crates = scratch / "clean-2" / "store" / "crates"
+    wanted = {path.relative_to(crates).as_posix(): path.read_bytes() for path in under(crates)}
+    check("and its outputs are right", outputs() == wanted)
 
     # Two runs on one state at once: one waits for the other, and neither takes the other's files away.
     write(source, texts[4])
