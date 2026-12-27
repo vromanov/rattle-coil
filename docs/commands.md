@@ -10,7 +10,7 @@ below the current one, such as `lines`. The crates that they depend on are found
 |---|---|
 | `coil new FOLDER` | makes a crate that passes, to replace, with the crate `steps` beside it |
 | `coil new --extremes FOLDER` | makes a program for `extremes`, to fill in, with the library `probe` beside it |
-| `coil trial FOLDER [--full]` | shows the open goals of one crate. `--full` shows what is known at each |
+| `coil trial FOLDER [--full] [--cost]` | shows the open goals of one crate. `--full` shows what is known at each. `--cost` checks all of it anew and names the 10 declarations that take most checking steps |
 | `coil build FOLDER [--full] [--again]` | gives the verdict: proves the crate and all below it |
 | `coil bugs FOLDER [NAME...] [--full] [--again] [--alone]` | says which planted bugs of `bugs.toml` are refused |
 | `coil all FOLDER... [--full] [--again]` | `build` and `bugs` of each crate in the folders, and one summary |

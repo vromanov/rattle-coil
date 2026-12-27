@@ -511,6 +511,10 @@ impl Sandbox {
             format!("TEMP={scratch}"),
             format!("TMP={scratch}"),
         ];
+        // `trial --cost` sets it: a checker that knows it says what each declaration took.
+        if let Some(times) = crate::chosen::environment(&self.api, "RATTLE_TIMES") {
+            variables.push(format!("RATTLE_TIMES={times}"));
+        }
         if let Some(pack) = &self.pack {
             variables.push(format!("RATTLE_PACK={}", pack.replace('/', "\\")));
             variables.push(format!("RATTLE_PACK_ROOT={}\\external", folder.replace('/', "\\")));

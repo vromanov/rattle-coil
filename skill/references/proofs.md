@@ -55,6 +55,13 @@ for slices, lists and `==`, `at_bound` (`Rattle.core.specs.Lemmas.Unsafe.Element
 set, 19 of 72 hand proofs in six libraries became needless, in `tree` 11 of 14, in `button` and `list` none. What they cost a trial isn't measured yet, so measure it.
 **Before the proofs, the design.** `docs large` is one page: settle the promise, run and time the code before you prove it, write the plain version first, put the mathematics into
 lemmas that cite no goal, and keep guesses out of the proof by a check of their result. It calls proofs redone after a change of design the largest avoidable cost.
+**A goal that closes by itself can still be dear.** `coil trial CRATE --cost` names the 10 declarations that take most
+checking steps. A dear one gets cheaper by a proof that names what `grind` has to search for.
+In `map` of the disk map the `zooms` clause of `Browser::point` takes 3.6 million steps: `grind` has to find which branch
+returns a zoom, and that the map promises it fits. Ten lines say both and take 8 thousand:
+`λ zoom moves. elim known.match-area.branch [ inl way ↦ known.update-area.ensures.fits zoom (..) | inr way ↦ absurd (..) ]`.
+Write such a proof only where the steps matter. It costs two things: `coil needless` calls it needless, and `coil bugs`
+says `the proof doesn't fit` where it named the clause before.
 **What you prove by hand has to serve the next goal.** The answer to a goal, `f-returns`, fits this one place, and Rattle can't use it elsewhere. So take
 its general part out as a lemma about your notions, put that into the rule set, and look whether the goal and its neighbours now close by themselves.
 Keep in the rule set only lemmas without which a goal comes back.

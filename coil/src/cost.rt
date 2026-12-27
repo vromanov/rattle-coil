@@ -1,0 +1,67 @@
+//! `coil trial FOLDER --cost`: what each declaration of the library took to check.
+//!
+//! An `antt.dll` that knows `RATTLE_TIMES` writes a line on each declaration that it checks: `TIME`, the microseconds of
+//! elaboration and of the kernel, the checking steps of each, the module and the name, with tabs between.
+
+use std::collections::BTreeMap;
+
+const MARK: &str = "TIME\t";
+const SHOWN: usize = 10;
+
+/// Takes the lines of the times out of what a trial said, and gives them. What is kept of a trial never holds one.
+pub fn take(said: &mut String) -> Vec<String> {
+    let (mut times, mut rest) = (Vec::new(), String::new());
+    for line in said.split_inclusive('\n') {
+        if line.starts_with(MARK) {
+            times.push(String::from(line.trim_end()));
+        } else {
+            rest.push_str(line);
+        }
+    }
+    *said = rest;
+    times
+}
+
+/// The declarations that took most checking steps, as the lines that `trial --cost` prints.
+pub fn table(library: &str, times: &[String]) -> Vec<String> {
+    let mut by_name: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let (mut all_steps, mut all_micros) = (0u64, 0u64);
+    for line in times {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() != 7 {
+            continue;
+        }
+        let number = |at: usize| fields[at].parse::<u64>().unwrap_or(0);
+        let micros = number(1).saturating_add(number(2));
+        let steps = number(3).saturating_add(number(4));
+        let cost = by_name.entry(String::from(fields[6])).or_insert((0, 0));
+        *cost = (cost.0.saturating_add(steps), cost.1.saturating_add(micros));
+        all_steps = all_steps.saturating_add(steps);
+        all_micros = all_micros.saturating_add(micros);
+    }
+    if by_name.is_empty() {
+        return vec![String::from("no times: `--cost` takes an antt.dll that knows RATTLE_TIMES, and this toolchain's doesn't")];
+    }
+    let mut dearest: Vec<(u64, u64, String)> = by_name.into_iter().map(|(name, (steps, micros))| (steps, micros, name)).collect();
+    dearest.sort_by(|one, other| other.0.cmp(&one.0));
+    let mut lines = vec![
+        format!("{library}: {} million checking steps, {} s on the clock. The dearest:", millions(all_steps), tenths(all_micros)),
+        String::from("  million  share  clock  declaration"),
+    ];
+    for (steps, micros, name) in dearest.iter().take(SHOWN) {
+        let share = steps.saturating_mul(1000) / all_steps.max(1);
+        let share = format!("{}.{}%", share / 10, share % 10);
+        lines.push(format!("  {:>7}  {share:>5}  {:>5}  {name}", millions(*steps), tenths(*micros)));
+    }
+    lines
+}
+
+/// A count of steps in millions, with two places.
+fn millions(steps: u64) -> String {
+    format!("{}.{:02}", steps / 1_000_000, steps % 1_000_000 / 10_000)
+}
+
+/// Microseconds in seconds, with one place.
+fn tenths(micros: u64) -> String {
+    format!("{}.{}", micros / 1_000_000, micros % 1_000_000 / 100_000)
+}
