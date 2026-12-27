@@ -14,7 +14,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: vromanov/rattle-coil/.github/workflows/release-program.yml@2393595fdef7677c49845a7e046be958f2607e22
+    uses: vromanov/rattle-coil/.github/workflows/release-program.yml@de0fb2f2d409e7eff56eb33449189c375cfc6635
     with:
       name: diskmap
       crate: crates/diskmap
@@ -22,6 +22,6 @@ jobs:
       coil-version: 0.1.0
       coil-sha256: "" # the line of that release's SHA256SUMS
       dependencies: |
-        vromanov/rattle-base@dac8dfb40072bc0ccf2d9d7e845a27968e57e544
-        vromanov/rattle-gui@c685ccee74d2d756d59a06aca2004682a04ddeb2
-        vromanov/gui-hands@ff9ee908ea2b05cff2f3b6074aea30534b4c24e4
+        vromanov/rattle-base@31670fcb246c35e2f75ab2cab9f17ac0e1a9c586
+        vromanov/rattle-gui@6b2d39af71e4aa3468935866679e62964f3bcd91
+        vromanov/gui-hands@33edf91dcad6f9f162ed8d9eea651f580b911834

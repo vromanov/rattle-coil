@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   check:
-    uses: vromanov/rattle-coil/.github/workflows/check.yml@2393595fdef7677c49845a7e046be958f2607e22
+    uses: vromanov/rattle-coil/.github/workflows/check.yml@de0fb2f2d409e7eff56eb33449189c375cfc6635
     with:
       coil-version: 0.1.0
       coil-sha256: "" # the line of that release's SHA256SUMS
