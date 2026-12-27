@@ -377,9 +377,10 @@ fn standard_built(api: Api, toolchain_folder: &str, state: &str, crates: &[Crate
     let key = known.toolchain_key()?;
     known.save()?;
     let built = format!("{}/{}/store/external/rattle+/library", trial::shared_folders(toolchain_folder), &key[..16]);
+    // Both the interface and the bodies are read. A run that proved libraries alone made the interfaces only.
     let is_there = |built: &str| {
         crates.iter().all(|one| match &one.place {
-            Place::Standard(name) => Path::new(&format!("{built}/{name}/{name}.rti")).is_file(),
+            Place::Standard(name) => [".rti", ".rtb"].iter().all(|end| Path::new(&format!("{built}/{name}/{name}{end}")).is_file()),
             _ => true,
         })
     };
