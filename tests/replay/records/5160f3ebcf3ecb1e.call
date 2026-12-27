@@ -1,0 +1,5 @@
+code 0
+names external/rattle+/library/std/src/lib.rt
+out external/rattle+/library/std/std.rtb cc3933c306216d5d
+out external/rattle+/library/std/std.rtg 97023b195df2a592
+log

@@ -1,0 +1,12 @@
+code 0
+out external/rattle+/bazel/checked_linux_logic/RattleAssembly.Body.oantt 1c4d600a5395ecc1
+out external/rattle+/bazel/checked_linux_logic/RattleAssembly.Bytes.oantt 75a22122c2f49fb7
+out external/rattle+/bazel/checked_linux_logic/RattleAssembly.Calls.oantt a82df864a159ee58
+out external/rattle+/bazel/checked_linux_logic/RattleAssembly.Encoding.oantt 1d1ef16aa3eaa5df
+out external/rattle+/bazel/checked_linux_logic/begun 79ee3802326c3d38
+out external/rattle+/bazel/checked_linux_logic/carried/sum 15fadb02248849a2
+out external/rattle+/bazel/checked_linux_logic/filed-modules ee7d16048fd427c0
+out external/rattle+/bazel/checked_linux_logic/libraries 79ee3802326c3d38
+out external/rattle+/bazel/checked_linux_logic/link-records c88e82111d13e641
+out external/rattle+/bazel/checked_linux_logic/records/built-in ec8da67d7e626569
+log

@@ -1,0 +1,5 @@
+code 0
+names external/rattle+/library/alloc/src/lib.rt
+out external/rattle+/library/alloc/alloc.rtb 64e1500447ba2ea6
+out external/rattle+/library/alloc/alloc.rtg 7304b783f67e4332
+log

@@ -55,8 +55,16 @@ fn memory_status(api: &Api) -> Result<[u64; 8], String> {
     Ok(status)
 }
 
+/// Set to a number of GB, and so much is taken as free, resident and committed, in place of what the computer says.
+/// Tests do: a test's computer has as little memory as its case needs.
+const FREE_VARIABLE: &str = "COIL_FREE_GB";
+
 /// What is free now.
 pub fn free_memory(api: &Api) -> Result<Memory, String> {
+    if let Some(gigabytes) = std::env::var(FREE_VARIABLE).ok().and_then(|said| said.parse::<u64>().ok()) {
+        let bytes = gigabytes << 30;
+        return Ok(Memory { resident: bytes, committed: bytes });
+    }
     let status = memory_status(api)?;
     Ok(Memory { resident: status[2], committed: status[4] })
 }

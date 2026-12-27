@@ -40,8 +40,9 @@ bugs: 2 of 2 as wanted, 0 of them known before
   time it runs.
 - Each program that proves takes a place of the computer: one for each 2 processors and 4 GB of memory, at most 16, over
   every home. A run that finds no place waits, and says once for whom: the command and since when.
-- Beside others, `all` starts a program only if the computer keeps 8 GB of memory and 16 GB of commit free. What runs
-  can still grow to what its kind took before, and so can the new one. `coil` keeps those sizes in its home.
+- Beside others, `all` and `prepare` start a program only if the computer keeps 8 GB of memory and 16 GB of commit free.
+  What runs can still grow to what its kind took before, and so can the new one. `coil` keeps those sizes in its home.
+  Of the theorems of `core` and `std`, about 11 GB each, it knows the size before it has seen one.
 - `trial` ends with 0 if the crate passes, with 1 if it doesn't, and with 2 if `coil` can't tell. A passing trial is no
   verdict.
 - `build` ends with 0 if it says `verdict: the whole crate is proved` or `verdict: proved, if these hold` with the list
@@ -275,6 +276,7 @@ If the home's drive has clusters over 64 KB, `coil` says so once a day at most: 
 | `COIL_SWEEP_WAIT` | set it, and a run ends only when the clean-up after it has |
 | `COIL_CONTAINER` | a name, and the run's programs start in a container of that name's own. For tests alone, which delete it |
 | `COIL_PLACES` | a name, and the run counts places of its own with those of the same name. For tests alone: such a run keeps no limit with the others |
+| `COIL_FREE_GB` | a number of GB that is taken as free, resident and committed, in place of what Windows says. For tests alone: too high a number can end a run for lack of memory |
 | `COIL_TIMES` | set it, and each step prints its seconds. Where the time of each `all` went is in `all/times.log` of the home, set or not |
 | `COIL_WAIT_SECONDS` | the longest that `coil` waits for a lock or a program. Without it: an hour, and 4 hours for a whole command that `all` runs |
 

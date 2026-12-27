@@ -169,9 +169,24 @@ fn put(path: &str, text: &[u8]) -> Result<(), String> {
     fs::write(path, text).map_err(|error| format!("{path} can't be written: {error}"))
 }
 
+/// The program that this call builds without proofs, if it does.
+fn unproved_program(words: &[String]) -> Option<&str> {
+    if !words.iter().any(|word| word == "--unproved") {
+        return None;
+    }
+    let at = words.iter().position(|word| word == "--output")?;
+    words.get(at + 1).map(String::as_str).filter(|program| program.ends_with(".exe"))
+}
+
 /// Does what the record says the real program did, and gives its exit code.
 fn replay(records: &str, call: &str, made_of: &str, words: &[String]) -> Result<i32, String> {
     let Ok(record) = fs::read_to_string(format!("{records}/{call}.call")) else {
+        // A program that is built without its proofs, as `prepare`'s last check builds one, has no record: its call
+        // names a folder of that one run. The stand-in can't make a program that runs, and writes an empty one.
+        if let Some(program) = unproved_program(words) {
+            put(program, b"")?;
+            return Ok(0);
+        }
         println!("error: the stand-in has no record of this call ({call}): {}\n{made_of}", words.join(" "));
         return Ok(3);
     };
