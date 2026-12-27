@@ -350,6 +350,7 @@ pub fn build(folder: &str, full: bool, again: bool) -> Result<bool, String> {
         }
     }
     let mut opened = trial::open(folder, "build", true)?;
+    opened.run.stored = !again;
     let done = trial::steps(&mut opened.run, &opened.tools, &opened.planned, &opened.names);
     let mut answer = Answer::new();
     let proved = match done {

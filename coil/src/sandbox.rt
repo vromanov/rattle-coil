@@ -690,6 +690,11 @@ impl Sandbox {
         if let Some(times) = crate::chosen::environment(&self.api, "RATTLE_TIMES") {
             variables.push(format!("RATTLE_TIMES={times}"));
         }
+        // The proofs that an earlier build found, if the step was given them.
+        let stored = format!("{folder}/{}", crate::found::IN_STAGE);
+        if std::path::Path::new(&stored).is_file() {
+            variables.push(format!("RATTLE_FOUND={}", stored.replace('/', "\\")));
+        }
         if let Some(pack) = &self.pack {
             variables.push(format!("RATTLE_PACK={}", pack.replace('/', "\\")));
             variables.push(format!("RATTLE_PACK_ROOT={}\\external", folder.replace('/', "\\")));

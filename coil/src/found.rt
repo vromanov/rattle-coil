@@ -1,0 +1,71 @@
+//! The proofs that an earlier build found. An `antt.dll` that knows `RATTLE_FOUND` reads them from the file that it
+//! names, has the kernel check each against today's statement in place of a search, and writes the file anew. Nothing in
+//! the file is trusted, so it is no input of a step: a missing or old entry costs a search.
+//!
+//! The file of a step is kept in the state's `found` folder, and lies in the stage as `found.store` while it runs.
+
+use std::path::Path;
+
+/// The file in a stage that the sandbox names to the step's program.
+pub const IN_STAGE: &str = "found.store";
+/// The line in which the program counts: the proofs that the file gave, those of the file that the kernel refused, and
+/// all proofs, with tabs between.
+const COUNTS: &str = "FOUND\t";
+/// In the line with which `antt.dll` ends its process when a stored proof broke it.
+pub const GAVE_UP: &str = "this run ends here";
+
+/// Puts into the stage the file that is kept for the step whose first output is `first`, or an empty one.
+pub fn place(state: &str, stage: &str, first: &str) -> Result<String, String> {
+    let folder = format!("{state}/found");
+    let kept = format!("{folder}/{}", first.replace("/", "_"));
+    let put = format!("{stage}/{IN_STAGE}");
+    std::fs::create_dir_all(&folder).map_err(|error| format!("{folder} can't be made: {error}"))?;
+    let held = if Path::new(&kept).is_file() {
+        std::fs::read(&kept).map_err(|error| format!("{kept} can't be read: {error}"))?
+    } else {
+        Vec::new()
+    };
+    std::fs::write(&put, held).map_err(|error| format!("{put} can't be written: {error}"))?;
+    Ok(kept)
+}
+
+/// Takes the file back from the stage, unless the program wrote nothing into it, and removes it there.
+pub fn take(stage: &str, kept: &str) -> Result<(), String> {
+    let put = format!("{stage}/{IN_STAGE}");
+    let written = std::fs::read(&put).map_err(|error| format!("{put} can't be read: {error}"))?;
+    if !written.is_empty() {
+        std::fs::write(kept, written).map_err(|error| format!("{kept} can't be written: {error}"))?;
+    }
+    remove(stage)
+}
+
+/// Removes what an earlier run left in the stage.
+pub fn remove(stage: &str) -> Result<(), String> {
+    let put = format!("{stage}/{IN_STAGE}");
+    if !Path::new(&put).is_file() {
+        return Ok(());
+    }
+    std::fs::remove_file(&put).map_err(|error| format!("{put} can't be removed: {error}"))
+}
+
+/// Takes the line of the counts out of what the program printed, and says them in words.
+pub fn say(said: &mut String, name: &str) {
+    let mut rest = String::new();
+    for line in said.split_inclusive('\n') {
+        if !line.starts_with(COUNTS) {
+            rest.push_str(line);
+            continue;
+        }
+        let fields: Vec<&str> = line.trim_end().split('\t').collect();
+        if fields.len() == 4 {
+            let (used, refused, all) = (fields[1], fields[2], fields[3]);
+            let unfit = if refused == "0" {
+                String::new()
+            } else {
+                format!(". {refused} no longer fitted and were searched")
+            };
+            println!("coil: {name}: {used} of {all} proofs were found earlier, and the kernel checked them again{unfit}");
+        }
+    }
+    *said = rest;
+}

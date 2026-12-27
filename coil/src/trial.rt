@@ -5,6 +5,7 @@
 use crate::chosen;
 use crate::clock::Clock;
 use crate::cost;
+use crate::found;
 use crate::pack;
 use crate::crates::Known;
 use crate::notes;
@@ -139,6 +140,9 @@ pub struct Run {
     times: Vec<String>,
     /// The pack that the programs of a trial are given: its file and digest. A build checks from disk.
     pack: Option<(String, String)>,
+    /// Whether a theorem step of the project may take the proofs that an earlier one found. A build with `--again` may
+    /// not, so that there is always a way that uses none.
+    pub stored: bool,
 }
 
 /// Whether a step that writes this file is one that only the toolchain decides.
@@ -344,6 +348,14 @@ impl Run {
     /// had before, if one is named. It gives the exit code and the log.
     fn start(&mut self, step: &Step, name: &str, cache: Option<&str>) -> Result<(u32, String), String> {
         let call = self.staged(step, name, cache)?;
+        found::remove(&call.stage)?;
+        let outputs = texts(&step.outputs);
+        let kept = match outputs.first() {
+            Some(first) if self.stored && first.starts_with("crates/") && matches!(step.kind, Kind::Theorem) => {
+                Some(found::place(&self.state, &call.stage, first)?)
+            }
+            _ => None,
+        };
         // One place of the computer's limit, which all runs share.
         let mut slots = Slots::new(self.store.api);
         let slot = slots.wait()?;
@@ -372,6 +384,17 @@ impl Run {
         };
         slots.free(slot);
         self.ran += 1;
+        let mut said = said;
+        if let Some(kept) = kept {
+            found::take(&call.stage, &kept)?;
+            found::say(&mut said, name);
+            // A program that ended at a stored proof runs once more, without the store.
+            if code != 0 && said.contains(found::GAVE_UP) {
+                self.clock.say(&format!("  {name}: a stored proof broke the program, which runs again without them"));
+                self.stored = false;
+                return self.start(step, name, cache);
+            }
+        }
         Ok((code, said))
     }
 
@@ -973,7 +996,7 @@ fn open_named(
     mirror(&mut kept_files, &places, &libraries)?;
     clock.phase("the store", begun);
     let state = state.clone();
-    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new() };
+    let mut run = Run { store: kept_files, clock, sandbox: None, state, program, ran: 0, needs_cache: false, is_again: false, logic_changed: false, shared_lock: None, pack: None, times: Vec::new(), stored: false };
     open_shared(&mut run, anew)?;
     if pack::IS_USED && !is_build {
         if let Some(found) = pack::load(&api, &format!("{}/{}", run.store.shared, pack::FILE)) {
