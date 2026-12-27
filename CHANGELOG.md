@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The toolchain's `antt.dll` has 19 commits of [rattle-foundation](https://github.com/rattle-foundation/rattle). `grind`,
+  `cc` and `omega` prove more goals, and seven made-up texts that were read otherwise than written are refused. The
+  [fork's changelog](https://github.com/vromanov/rattle-windows/blob/main/CHANGELOG.md) names them.
+
 ### Fixed
 
 - `prepare` takes a toolchain with a file `name` into use only when that file is gone, as docs/commands.md says.

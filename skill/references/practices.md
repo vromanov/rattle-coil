@@ -128,6 +128,8 @@ A clause then reads `specs.listed result ≡ ...`.
   had nothing to say "Windows gave this". Define `pub Opened : (name : List ℕ) → (handle : ℕ) → Type 0` as `⊤` in a module of its own, neither `abbrev` nor
   `unfoldable`. The axiom ensures it, and the function's contract asks for it. Only the call can give one: `tt` and `unfolding` were both refused.
   An answer that can come twice also names the state before and after the call, so that asking again and dropping the first answer is refused.
+- **Take what the computer has as an input.** Processors, memory and drives come from the system as a number, and one proved function of that number decides. Its promise says that
+  the answer lies within what is there. A constant "the first eight processors" worked on the developer's computer, and no program started on one with four.
 - **Take `as u32` of a `BOOL`, `int` or `DWORD` that Windows returns.** The upper half of the register can hold anything.
 - **Give a parser real input besides its proof.** A function that refuses everything ends and never panics. A reader of NTFS passed a small image and
   refused a real disk, whose table was in 118 pieces. Make inputs with each rare shape: in pieces, spread over records, empty, cut off.
