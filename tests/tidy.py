@@ -4,7 +4,7 @@
 
 SCRATCH is an empty folder that stands for the folder of `coil`, `COIL_HOME`: the states are made under it, so no real one
 is touched.
-PROJECT has `steps`. The big files are allocated and never written: they take room on the disk, and no time.
+PROJECT has the crates `steps`, `buffer` and `words` of rattle-base. The big files are allocated and never written: they take room on the disk, and no time.
 """
 
 import ctypes
