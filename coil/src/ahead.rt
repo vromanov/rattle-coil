@@ -230,6 +230,15 @@ fn outputs_of(steps: &[Step]) -> Vec<Vec<String>> {
     steps.iter().map(|step| texts(&step.outputs)).collect()
 }
 
+/// For each of these steps of a plan the step of `steps` that writes what it writes, if one does. The step of the
+/// logic's digests has none: every project's run writes those first.
+fn same_steps(steps: &[Step], planned: &[Step]) -> Vec<Option<usize>> {
+    planned.iter().filter(|step| !matches!(step.kind, Kind::Hashes)).map(|step| {
+        let first = step.outputs.first().map(|output| trial::text(output))?;
+        steps.iter().position(|known| known.outputs.first().is_some_and(|output| trial::text(output) == first))
+    }).collect()
+}
+
 fn named(step: &Step, names: &[String]) -> String {
     let library = step.library.and_then(|number| names.get(number)).map_or("logic", |name| name.as_str());
     format!("{library}.{}", crate::kind_name(&step.kind))
@@ -269,7 +278,14 @@ fn planned(project: &mut Project, wanted: &Wanted, full: bool) -> Result<(), Str
         let Some(trial) = plan.steps.iter().position(|step| matches!(step.kind, Kind::Trial)) else {
             return Err(String::from("the plan has no step of a trial"));
         };
-        let below = writers(steps, &outputs, &plan.steps[trial], steps.len());
+        // All that the trial's plan has before the trial, not only what the trial reads: before the trial starts, the plan
+        // is walked, and a step that the pool still proves would then run a second time beside itself.
+        let mut below = writers(steps, &outputs, &plan.steps[trial], steps.len());
+        for at in same_steps(steps, &plan.steps[..trial]).into_iter().filter_map(|at| at) {
+            if !below.contains(&at) {
+                below.push(at);
+            }
+        }
         for &at in &below {
             project.is_wanted[at] = true;
         }
@@ -309,10 +325,7 @@ fn planned(project: &mut Project, wanted: &Wanted, full: bool) -> Result<(), Str
         };
         let (plan, names, libraries) = project.opened.build_of(&wanted.project, name)?;
         let steps = &project.opened.planned.steps;
-        let made: Vec<Option<usize>> = plan.steps.iter().filter(|step| !matches!(step.kind, Kind::Hashes)).map(|step| {
-            let first = step.outputs.first().map(|output| trial::text(output))?;
-            steps.iter().position(|known| known.outputs.first().is_some_and(|output| trial::text(output) == first))
-        }).collect();
+        let made = same_steps(steps, &plan.steps);
         let below: Vec<usize> = made.iter().filter_map(|&at| at).collect();
         if below.len() == made.len() {
             let name = name.clone();
@@ -342,6 +355,13 @@ pub fn prove(wanted: &[Wanted], full: bool, again: bool, answers: &mut Answers) 
     for job in [pool.steps_job, pool.copies_job] {
         if job != 0 {
             close(&api, job);
+        }
+    }
+    // Ended with its job, each program that still ran is taken in: its log's handle is this process's, and the commands
+    // that follow write that log.
+    for one in std::mem::take(&mut pool.proving) {
+        if let Some(sandbox) = &projects[one.project].opened.run.sandbox {
+            let _ = sandbox.finish(one.running);
         }
     }
     // After a failure places are still held, and the commands that follow need them.
