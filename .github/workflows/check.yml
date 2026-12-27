@@ -1,0 +1,118 @@
+# Proves the libraries of a repository and tries their planted bugs, with a released Coil: see docs/workflows.md.
+# Runs in this repository, and the other repositories call it. It is skipped while the repository is private.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      folders:
+        description: The folders that `coil all` takes, in the repository.
+        type: string
+        default: crates
+      dependencies:
+        description: The repositories that the crates build from, one `owner/name@commit` a line.
+        type: string
+        default: ""
+      coil-version:
+        type: string
+        required: true
+      coil-sha256:
+        description: The SHA-256 of that release's zip, from its SHA256SUMS.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The release that checks this repository itself. A caller names its own.
+  COIL_VERSION: ${{ inputs.coil-version || '0.1.0' }}
+  COIL_SHA256: ${{ inputs.coil-sha256 || '' }}
+  # What Coil may keep on the runner's disk.
+  COIL_LIMIT_GB: "9"
+
+jobs:
+  crates:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-2025
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Coil refuses a source with CR LF line ends.
+      - name: Keep line ends as git has them
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ${{ github.event.repository.name }}
+          persist-credentials: false
+
+      # Each lies beside the repository, as `crates.paths` expects.
+      - name: Check out the libraries below
+        env:
+          DEPENDENCIES: ${{ inputs.dependencies }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($line in ($env:DEPENDENCIES -split "`n" | ForEach-Object Trim | Where-Object { $_ })) {
+            $repository, $commit = $line -split '@'
+            if ($commit -notmatch '^[0-9a-f]{40}$') { throw "$line names no full commit" }
+            $folder = ($repository -split '/')[-1]
+            git init -q $folder
+            git -C $folder fetch -q --depth 1 "https://github.com/$repository" $commit
+            git -C $folder checkout -q FETCH_HEAD
+          }
+
+      - name: Get the pinned Coil
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:COIL_SHA256 -notmatch '^[0-9a-fA-F]{64}$') {
+            throw "No SHA-256 of Coil $env:COIL_VERSION is pinned. Take it from the release's SHA256SUMS."
+          }
+          $ProgressPreference = 'SilentlyContinue'
+          $zip = "$env:RUNNER_TEMP\coil.zip"
+          $release = "https://github.com/vromanov/rattle-coil/releases/download/v$env:COIL_VERSION"
+          Invoke-WebRequest "$release/coil-$env:COIL_VERSION-windows-x64.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:COIL_SHA256) { throw 'The zip is not the pinned one.' }
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\coil" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip -C "$env:RUNNER_TEMP\coil"
+          Remove-Item $zip
+          "$env:RUNNER_TEMP\coil" >> $env:GITHUB_PATH
+          # For the programs that call a C stand-in.
+          $gcc = Get-Command gcc.exe -ErrorAction Ignore
+          if ($gcc) { "COIL_GCC=$($gcc.Source)" >> $env:GITHUB_ENV }
+
+      # An answer is kept by its question: the files, Coil and the toolchain. So what did not change, and rests on
+      # nothing that did, is answered at once.
+      - name: Restore the kept answers
+        id: answers
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\coil\answers
+          key: coil-answers-${{ env.COIL_SHA256 }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: coil-answers-${{ env.COIL_SHA256 }}-
+
+      # A pull request takes the kept answers. `main` checks all anew.
+      - name: coil all
+        working-directory: ${{ github.event.repository.name }}
+        env:
+          FOLDERS: ${{ inputs.folders || 'judge keep link plan table' }}
+        run: |
+          $words = @(-split $env:FOLDERS)
+          if ($env:GITHUB_EVENT_NAME -eq 'push') { $words += '--again' }
+          coil all @words
+
+      - name: Keep the answers
+        if: ${{ always() && steps.answers.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\coil\answers
+          key: ${{ steps.answers.outputs.cache-primary-key }}

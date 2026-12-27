@@ -1,0 +1,17 @@
+# Goes to .github/workflows/check.yml of rattle-base: see docs/workflows.md of rattle-coil.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: vromanov/rattle-coil/.github/workflows/check.yml@COIL_COMMIT
+    with:
+      coil-version: 0.1.0
+      coil-sha256: "" # the line of that release's SHA256SUMS

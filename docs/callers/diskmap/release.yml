@@ -1,0 +1,27 @@
+# Goes to .github/workflows/release.yml of diskmap: see docs/workflows.md of rattle-coil.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: vromanov/rattle-coil/.github/workflows/release-program.yml@COIL_COMMIT
+    with:
+      name: diskmap
+      crate: crates/diskmap
+      try: --scan crates
+      coil-version: 0.1.0
+      coil-sha256: "" # the line of that release's SHA256SUMS
+      dependencies: |
+        vromanov/rattle-base@533f7feb453e2ebbe27855ba326fa3522f582521
+        vromanov/rattle-gui@c084a41d9f5afdd9d35e813057e554723bd68d12
+        vromanov/gui-hands@10997870a49ce11e02222d3b88abc5f230668597
