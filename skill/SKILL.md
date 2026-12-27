@@ -89,6 +89,7 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
 2. Write the promises before the proofs. [practices.md](references/practices.md) says how to state them.
    Run `promises` until it finds no gap.
 3. Run `trial` before you write any proof: Rattle tries each goal first. For a goal that stays open, run `find`: a lemma can close it.
+   `fails at NAME = VALUE` below a goal means that it is false there, and the kernel checked it: fix the code or the promise, look for no proof.
    Write a proof by hand only for a goal that `trial` prints as open and `find` has no lemma for, never ahead of it. For those read [proofs.md](references/proofs.md).
 4. Run `build`. Only its verdict counts, `trial` checks less. After a change of a type or a promise, build each crate that uses it too.
 5. Write about 10 bugs into `bugs.toml` and run `bugs`. One of them gives a lazy answer, and one copies or allocates.
