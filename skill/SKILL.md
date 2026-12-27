@@ -38,7 +38,7 @@ Before you write, and to find what is there already:
 |---|---|
 | `coil new CRATE` | makes a new crate that passes, with the library `steps` beside it |
 | `coil new --extremes FOLDER` | makes the program that `coil extremes` runs, to fill in, with the library `probe` beside it |
-| `coil docs [NAME...]` | the authors' documents. Read `coil docs rattle` once before you write code, and `errors` for a message. A long one by part: `coil docs NAME parts`, then `coil docs NAME NUMBER` |
+| `coil docs [NAME...]` | the authors' documents. Read `coil docs rattle 2` to `8` once before you write code, one part at a time, and `errors` for a message. `coil docs NAME parts` lists the parts of any document |
 | `coil look WORD...` | what a function promises, and lemmas with the word: in the authors' library, in the crates here and in those of `crates.paths` |
 | `coil examples PATTERN...` | how the authors' own tests and proofs write something: the lines that a regular expression finds |
 | `coil show FILE:FROM-TO...` | lines of a file that `look`, `examples` or a document named, with the path as it was printed |
@@ -106,11 +106,11 @@ The whole list, with how to write each and who checks it: [promises.md](referenc
    A bug whose `old` isn't in the file exactly once ends `bugs` and `all` with 1, before anything is proved.
    Run `bugs` whole each time. It runs again only what your change can reach: the bugs of the function whose body you changed, or all of them after a changed promise.
    Spread the bugs over the functions. Two bugs of one function never share a run, and each run costs as much as a trial.
-   "The proof doesn't fit" can hide a hole: show that the promise itself forbids the bug.
+   `only NAME` and "the proof doesn't fit" mean that an invariant or a proof broke, and no clause of the promise was seen to fail. For a bug in a loop that is usual. It can hide a hole: show that the promise itself forbids the bug.
    A bug that adds a loop, or that breaks an `omega` inside an answer, is refused that way, so look whether `ensures fast` forbids it.
    Run `lazy` until it finds no hole: it asks of each contract whether it [forbids a lazy answer](references/practices.md#how-to-state-a-promise).
    Model the function and its bugs in a few lines of Python, and test them against the contract on all small inputs.
-6. Run the real code on all small inputs, count its steps, and look at the worst. Then add that shape to the crate's
+6. Run the real code on all small inputs and compare its answers with a plain model. Count the steps in the model, since `Steps` exists only in proofs, and look at the worst. Then add that shape to the crate's
    extremes and run `extremes`: a proof covers neither the stack, nor the time, nor how much memory `add` takes.
    Test `main` and everything else that has no promise in the usual way.
 7. Run `needless`: a hand proof that Rattle doesn't need hides what the promise forbids. Take out what it names, a lemma also from the `use` lines.

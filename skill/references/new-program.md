@@ -106,7 +106,7 @@ An open goal `loop-byte-preserved` doesn't say which part of the invariant fails
 
 Take the first that works. Each step is dearer than the one before.
 
-1. **Is it true?** If not, the code or the promise is wrong. Goals find bugs.
+1. **Is it true?** If not, the code or the promise is wrong. Goals find bugs. `fails at NAME = VALUE` below a goal says that it is false there.
 2. **A stronger invariant**, or a promise of the function that is called. This closes most goals.
 3. **`prove! { FACT };` in the body** for a fact that two goals need, see [proofs.md](proofs.md#the-steps). It is proved once, and Rattle uses it for all goals behind it.
 4. **`coil find lines`**: is there a lemma that closes the goal? It prints the line to write. About a function of your own `specs/` nobody has a lemma yet: go to 5.
@@ -139,7 +139,7 @@ A bug that passes is a gap in the promise, not in the proof.
 
 ## The verdict and the program
 
-`coil build lines` (14 s, 0.7 s if nothing changed) gives the verdict. Only then say "proved". `coil all .` does build and bugs of every library.
+`coil build lines` (14 s, 0.1 s if nothing changed) gives the verdict. Only then say "proved". `coil all .` does build and bugs of every library.
 
 `main` in `lines_exe/src/main.rt`, with `lines_exe/WINDOWS.bazel` that names it and its libraries. A program without
 proofs stands in `WINDOWS.bazel`, so that `coil all` doesn't take its folder for a crate to prove. It takes the lines
