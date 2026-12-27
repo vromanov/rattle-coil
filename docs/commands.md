@@ -102,7 +102,7 @@ count  (0, Steps::none())  refused: returns-clause-right
 | `coil docs [NAME...]` | the documents about the language, with `coil`'s commands in them |
 | `coil docs NAME parts` | the headings of a document |
 | `coil docs NAME PART` | one part: its number, or words of its heading |
-| `coil show FILE:FROM-TO...` | lines of a file that `look` or a document named |
+| `coil show FILE:FROM-TO\|FOLDER...` | lines of a file that `look` or a document named, or what stands in a folder, such as `rattle/tests/programs` |
 
 ```
 > coil look Vec::remove

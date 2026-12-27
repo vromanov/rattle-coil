@@ -749,10 +749,60 @@ pub fn examples(patterns: &[&str]) {
     }
 }
 
+/// What stands directly in the folder `name`: each of its folders with a `/` behind it, and each of its files.
+fn listed(all: &[(String, String)], name: &str) -> Vec<String> {
+    let below = format!("{name}/");
+    // The pack's names, and where what proves lies in the authors' checkout.
+    let proved: Vec<String> = PROVING.iter().map(|(theirs, _)| format!("{theirs}/")).collect();
+    let mut entries: Vec<String> = all.iter().map(|(known, _)| known).chain(proved.iter())
+        .filter_map(|known| known.strip_prefix(&below))
+        .filter(|rest| !rest.is_empty())
+        .map(|rest| String::from(rest.split_once('/').map_or(rest, |(folder, _)| &rest[..folder.len() + 1])))
+        .collect();
+    // A folder of what proves, or of one of our crates, lies on the disk.
+    let on_disk = proving(name).or_else(|| {
+        let (krate, rest) = name.split_once('/').unwrap_or((name, ""));
+        ours().into_iter().find(|(known, _)| known == krate).map(|(_, folder)| format!("{folder}/{rest}"))
+    });
+    if let Some(Ok(found)) = on_disk.map(fs::read_dir) {
+        for entry in found.flatten() {
+            let Ok(entry_name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let mark = if entry.path().is_dir() { "/" } else { "" };
+            entries.push(format!("{entry_name}{mark}"));
+        }
+    }
+    entries.sort();
+    entries.dedup();
+    entries
+}
+
+/// The folder's name, and what stands in it, in lines that aren't wider than the terminal's 120 columns.
+fn listing(name: &str, entries: &[String]) -> String {
+    let count = if entries.len() == 1 { "entry" } else { "entries" };
+    let mut out = format!("== {name}: {} {count}. `coil show {name}/ENTRY` shows one\n", entries.len());
+    let mut width = 0;
+    for entry in entries {
+        if width > 0 && width + 2 + entry.len() > 120 {
+            out.push('\n');
+            width = 0;
+        } else if width > 0 {
+            out.push_str("  ");
+            width += 2;
+        }
+        out.push_str(entry);
+        width += entry.len();
+    }
+    out.push('\n');
+    out
+}
+
 pub fn show(places: &[&str]) {
     let all = authors();
     for place in places {
         let (name, span) = place.split_once(':').unwrap_or((place, ""));
+        let name = name.trim_end_matches('/');
         let names = [String::from(name), format!("rattle/{name}"), format!("rattle/library/{name}")];
         // A name with `..` could lead out of the toolchain.
         let is_inside = !name.split(['/', '\\']).any(|part| part == "..") && !name.contains(':');
@@ -766,7 +816,13 @@ pub fn show(places: &[&str]) {
             is_file(&file).then(|| read(&file))
         });
         let Some(body) = body else {
-            fail(&format!("no file {name} in the sources. Give a path as look and examples print it"))
+            let folder = names.iter().filter(|_| is_inside)
+                .map(|name| (name, listed(&all, name))).find(|(_, entries)| !entries.is_empty());
+            let Some((folder, entries)) = folder else {
+                fail(&format!("no file or folder {name} in the sources. Give a path as look and examples print it"))
+            };
+            say(&listing(folder, &entries));
+            continue;
         };
         let (first, last) = span.split_once('-').unwrap_or((span, ""));
         let (first, last) = (first_word(first), first_word(last));

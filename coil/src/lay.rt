@@ -25,7 +25,7 @@ const TABLE: &str = "external/rattle++call_table+call_table/src";
 /// What `look`, `show`, `examples` and `docs` read of the checkout beside the library and the logic: the authors'
 /// documents, tests and examples.
 const AUTHORS: [&str; 5] = ["skills", "rattle/docs", "rattle/tests", "rattle/examples", "rattle/compiler/proving"];
-const TEXTS: [&str; 3] = [".rt", ".antt", ".md"];
+const TEXTS: [&str; 4] = [".rt", ".antt", ".md", "/BUILD.bazel"];
 const KIT_RULES: &str = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\nrattle_library(name = \"windows\", deps = [\"@rattle//library/std\"])\n";
 
 /// Copies the file, or the folder with all in it but what `skipped` names. A link of the checkout gives what it leads
