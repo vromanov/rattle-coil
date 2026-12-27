@@ -1,0 +1,244 @@
+//! Reads `FILE.map`, version 1, as `rattle compile` writes it beside a program, and the program's file with it. Any
+//! bytes give a program or a reason. Nothing here is promised but that it ends and never panics: what the answer
+//! rests on is that the map says where the items are.
+//!
+//! ```text
+//! coil-map 1 TARGET                      x86_64-linux or x86_64-windows
+//! l ADDRESS SIZE                         the list of pointers
+//! KIND KEY ADDRESS SIZE NAME             an item: f c v z t s
+//!   r OFFSET FIELD KEY                   near, lea:REG or word
+//!   p OFFSET KEY ADDEND                  a pointer
+//! ```
+
+use crate::image::{Image, bytes_at, entries, image};
+use crate::{Form, Item, Key, Kind, Program, Reference};
+
+/// Why a map and a program's file give no program. A number is that of a line of the map, counted from 1.
+#[derive(Copy, Clone, Drop)]
+pub enum Fault {
+    /// The first line isn't the header of a map of this version and of this target.
+    Header,
+    /// The file isn't a program of the target.
+    Image,
+    /// The list of pointers isn't where the program looks for it, or isn't a list.
+    List,
+    /// A line that is no line of a map.
+    Line(usize),
+    /// An item that doesn't stand after the one before it.
+    Order(usize),
+    /// An item whose bytes the file doesn't have.
+    Bytes(usize),
+}
+
+/// The code of a program: where it begins, and its bytes.
+#[derive(Drop)]
+pub struct Code {
+    pub start: u64,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub struct Read {
+    pub program: Program,
+    pub code: Vec<Code>,
+}
+
+fn digit(byte: u8) -> Option<u64> {
+    if byte >= b'0' && byte <= b'9' {
+        Some((byte - b'0') as u64)
+    } else if byte >= b'a' && byte <= b'f' {
+        Some((byte - b'a') as u64 + 10)
+    } else {
+        None
+    }
+}
+
+/// The number that the digits are, in base 10 or 16.
+fn number(word: &[u8], base: u64) -> Option<u64> {
+    if word.is_empty() {
+        return None;
+    }
+    let mut value: u64 = 0;
+    for &byte in word {
+        let digit = digit(byte)?;
+        if digit >= base {
+            return None;
+        }
+        value = value.checked_mul(base)?.checked_add(digit)?;
+    }
+    Some(value)
+}
+
+fn key(word: &[u8]) -> Option<Key> {
+    if word.len() != 32 {
+        return None;
+    }
+    Some(Key { high: number(word.get(..16)?, 16)?, low: number(word.get(16..)?, 16)? })
+}
+
+fn kind(word: &[u8]) -> Option<Kind> {
+    if word == b"f" {
+        Some(Kind::Function)
+    } else if word == b"c" {
+        Some(Kind::Constant)
+    } else if word == b"v" {
+        Some(Kind::Variable)
+    } else if word == b"z" {
+        Some(Kind::Zeroed)
+    } else if word == b"t" {
+        Some(Kind::Local)
+    } else if word == b"s" {
+        Some(Kind::System)
+    } else {
+        None
+    }
+}
+
+fn field(word: &[u8]) -> Option<Form> {
+    if word == b"near" {
+        return Some(Form::Near);
+    }
+    if word == b"word" {
+        return Some(Form::Word);
+    }
+    if word.get(..4)? != b"lea:" {
+        return None;
+    }
+    let register = number(word.get(4..)?, 10)?;
+    if register >= 16 {
+        return None;
+    }
+    Some(Form::Lea(register as u8))
+}
+
+/// `r OFFSET FIELD KEY` or `p OFFSET KEY ADDEND`, after its two spaces.
+fn reference(words: &[&[u8]]) -> Option<Reference> {
+    let tag: &[u8] = words.get(0)?;
+    let offset = number(words.get(1)?, 10)?;
+    if words.len() != 4 {
+        return None;
+    }
+    if tag == b"r" {
+        Some(Reference { offset, form: field(words.get(2)?)?, target: key(words.get(3)?)? })
+    } else if tag == b"p" {
+        Some(Reference { offset, form: Form::Pointer(number(words.get(3)?, 10)?), target: key(words.get(2)?)? })
+    } else {
+        None
+    }
+}
+
+/// The words from the fifth on, with their spaces.
+fn name(words: &[&[u8]]) -> Vec<u8> {
+    let mut name = Vec::new();
+    for at in 4..words.len() {
+        if at > 4 {
+            name.push(b' ');
+        }
+        if let Some(word) = words.get(at) {
+            name.extend_from_slice(word);
+        }
+    }
+    name
+}
+
+/// The item of a line `KIND KEY ADDRESS SIZE NAME`, with its bytes from the file.
+fn item(words: &[&[u8]], file: &[u8], image: &Image, line: usize) -> Result<Item, Fault> {
+    let (Some(first), Some(second), Some(third), Some(fourth)) = (words.get(0), words.get(1), words.get(2), words.get(3))
+    else {
+        return Err(Fault::Line(line));
+    };
+    let (Some(kind), Some(key), Some(address), Some(size)) =
+        (kind(first), key(second), number(third, 16), number(fourth, 10))
+    else {
+        return Err(Fault::Line(line));
+    };
+    let mut bytes = Vec::new();
+    if !matches!(kind, Kind::Zeroed | Kind::Local | Kind::System) {
+        let Some(part) = bytes_at(file, &image.segments, address, size) else {
+            return Err(Fault::Bytes(line));
+        };
+        bytes.extend_from_slice(part);
+    }
+    Ok(Item { name: name(words), kind, key, address, size, bytes, references: Vec::new() })
+}
+
+/// The list of pointers that the line `l ADDRESS SIZE` names, if the program looks for its list there.
+fn list_line(line: &[u8], file: &[u8], image: &Image) -> Option<Vec<crate::Entry>> {
+    let words: Vec<&[u8]> = line.split(|&byte| byte == b' ').collect();
+    let (address, size) = (number(words.get(1)?, 16)?, number(words.get(2)?, 10)?);
+    if words.len() != 3 || *words.get(0)? != b"l" {
+        return None;
+    }
+    let (own_address, own_size) = image.list?;
+    if own_address != address || own_size.is_some_and(|own| own != size) {
+        return None;
+    }
+    entries(bytes_at(file, &image.segments, address, size)?)
+}
+
+fn codes(file: &[u8], image: &Image) -> Option<Vec<Code>> {
+    let mut codes = Vec::new();
+    for segment in &image.segments {
+        if segment.is_code {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(bytes_at(file, &image.segments, segment.address, segment.size)?);
+            codes.push(Code { start: segment.address, bytes });
+        }
+    }
+    Some(codes)
+}
+
+/// The program that the map and the file give, for the target that is asked for.
+pub fn read(map: &[u8], file: &[u8], is_windows: bool) -> Result<Read, Fault> {
+    let header: &[u8] = if is_windows { b"coil-map 1 x86_64-windows" } else { b"coil-map 1 x86_64-linux" };
+    let Some(image) = image(file, is_windows) else {
+        return Err(Fault::Image);
+    };
+    let Some(code) = codes(file, &image) else {
+        return Err(Fault::Image);
+    };
+    let mut pointers = None;
+    let mut items: Vec<Item> = Vec::new();
+    let mut current: Option<Item> = None;
+    let mut end: u64 = 0;
+    let mut line_number: usize = 0;
+    for line in map.split(|&byte| byte == b'\n') {
+        line_number = line_number.saturating_add(1);
+        if line_number == 1 {
+            if line != header {
+                return Err(Fault::Header);
+            }
+        } else if line_number == 2 {
+            let Some(entries) = list_line(line, file, &image) else {
+                return Err(Fault::List);
+            };
+            pointers = Some(entries);
+        } else if line.starts_with(b"  ") {
+            let Some(rest) = line.get(2..) else {
+                return Err(Fault::Line(line_number));
+            };
+            let words: Vec<&[u8]> = rest.split(|&byte| byte == b' ').collect();
+            let (Some(reference), Some(item)) = (reference(&words), current.as_mut()) else {
+                return Err(Fault::Line(line_number));
+            };
+            item.references.push(reference);
+        } else if !line.is_empty() {
+            let words: Vec<&[u8]> = line.split(|&byte| byte == b' ').collect();
+            let next = item(&words, file, &image, line_number)?;
+            if next.address < end {
+                return Err(Fault::Order(line_number));
+            }
+            end = next.address.saturating_add(next.size);
+            if let Some(done) = current.replace(next) {
+                items.push(done);
+            }
+        }
+    }
+    if let Some(done) = current {
+        items.push(done);
+    }
+    let Some(pointers) = pointers else {
+        return Err(Fault::List);
+    };
+    Ok(Read { program: Program { items, pointers }, code })
+}

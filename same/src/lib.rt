@@ -4,7 +4,11 @@
 //! Not part of the key of kept answers: nothing here may decide a verdict.
 //!
 //! Whether the program for Windows has the machine code of the proved program for Linux. Each program is a list of its
-//! items, as `FILE.map` names them, with the bytes of each. It reads no file.
+//! items, as `FILE.map` names them, with the bytes of each, and the list of the pointers that it fills in as it starts.
+//! `map` reads them from a map and a program's file.
+
+pub mod image;
+pub mod map;
 
 /// The name of an item, the same for both targets.
 #[derive(Copy, Clone, Drop)]
@@ -20,8 +24,18 @@ pub enum Form {
     Near,
     /// A whole `lea` of 7 bytes into this register: the distance from its end.
     Lea(u8),
-    /// 8 bytes: the address of the item, plus this.
+    /// 8 bytes: the distance from their own start to the item.
+    Word,
+    /// 8 bytes of data that the program's list of pointers fills with the address of the item, plus this. The bytes
+    /// themselves are the data's.
     Pointer(u64),
+}
+
+/// An entry of a program's list of pointers: as it starts, it writes the target's address at the place.
+#[derive(Copy, Clone, Drop)]
+pub struct Entry {
+    pub place: u64,
+    pub target: u64,
 }
 
 /// A place in an item that names another: an `r` or a `p` line of the map.
@@ -46,12 +60,14 @@ pub enum Kind {
 
 #[derive(Drop)]
 pub struct Item {
+    /// What the map calls it, for a report.
+    pub name: Vec<u8>,
     pub kind: Kind,
     pub key: Key,
     /// As the program's own section table counts it.
     pub address: u64,
     pub size: u64,
-    /// The bytes in the program's file: none of an item that is zeroed or of a thread.
+    /// The bytes in the program's file: none of an item that is zeroed, of a thread or of the system layer.
     pub bytes: Vec<u8>,
     pub references: Vec<Reference>,
 }
@@ -85,6 +101,7 @@ fn is_form(one: Form, other: Form) -> bool
     match (one, other) {
         (Form::Near, Form::Near) => true,
         (Form::Lea(a), Form::Lea(b)) => a == b,
+        (Form::Word, Form::Word) => true,
         (Form::Pointer(a), Form::Pointer(b)) => a == b,
         _ => false,
     }
@@ -98,6 +115,7 @@ fn length_of(form: Form) -> u64
     match form {
         Form::Near => 4,
         Form::Lea(_) => 7,
+        Form::Word => 8,
         Form::Pointer(_) => 8,
     }
 }
@@ -111,7 +129,8 @@ fn is_own(reference: Reference, at: u64) -> bool
     let (from, count) = match reference.form {
         Form::Near => (0, 4),
         Form::Lea(_) => (3, 4),
-        Form::Pointer(_) => (0, 8),
+        Form::Word => (0, 8),
+        Form::Pointer(_) => (0, 0),
     };
     if reference.offset > at {
         return false;
@@ -246,8 +265,22 @@ fn is_after_jump(bytes: &[u8], at: usize) -> bool
     at >= 2 && bytes[at - 2] == 0x0F && last >= 0x80 && last <= 0x8F
 }
 
+/// Whether a distance of 8 bytes, with its sign, leads from `from` to `to`.
+fn leads_far(distance: u64, from: u64, to: u64) -> bool
+    requires { from < 0x1_0000_0000_0000 }
+    requires { to < 0x1_0000_0000_0000 }
+    ensures { result ≡ specs.leads_far distance from to }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if distance < 0x8000_0000_0000_0000 {
+        distance < 0x1_0000_0000_0000 && from + distance == to
+    } else {
+        u64::MAX - distance < 0x1_0000_0000_0000 && from == to + (u64::MAX - distance) + 1
+    }
+}
+
 /// Whether the place in the bytes of an item at `address` reaches the item at `target`, in the form that it says. An
-/// address that no program of this size has reaches nothing.
+/// address that no program of this size has reaches nothing, and a pointer is not read from the bytes.
 fn reaches(bytes: &[u8], at: u64, form: Form, address: u64, target: u64) -> bool
     ensures { result ≡ specs.reaches bytes.now at form address target }
     spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
@@ -267,37 +300,103 @@ fn reaches(bytes: &[u8], at: u64, form: Form, address: u64, target: u64) -> bool
                 && bytes[at + 2] == 0x05 + register % 8 * 8
                 && leads(four(bytes, at + 3), address + at as u64 + 7, target)
         }
-        Form::Pointer(addend) => {
-            left >= 8 && addend < 0x1_0000_0000 && four(bytes, at) + four(bytes, at + 4) * 0x1_0000_0000 == target + addend
-        }
+        Form::Word => left >= 8 && leads_far(four(bytes, at) + four(bytes, at + 4) * 0x1_0000_0000, address + at as u64, target),
+        Form::Pointer(_) => false,
     }
 }
 
+/// Whether the list has an entry that writes this address at this place.
+/// Steps: one for each entry.
+fn is_listed(list: &[Entry], place: u64, target: u64) -> bool
+    ensures { result ≡ specs.is_listed list.now place target }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    for &entry in list {
+        if entry.place == place && entry.target == target {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the reference of an item at `address` reaches the item at `target`: a pointer by the list, any other place
+/// by the item's bytes.
+fn leads_to(item: &Item, reference: Reference, target: u64, list: &[Entry]) -> bool
+    ensures { result ≡ specs.leads_to item.now reference target list.now }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let Form::Pointer(addend) = reference.form else {
+        return reaches(&item.bytes, reference.offset, reference.form, item.address, target);
+    };
+    item.address < 0x1000_0000_0000
+        && target < 0x1000_0000_0000
+        && reference.offset < 0x1_0000_0000
+        && addend < 0x1_0000_0000
+        && is_listed(list, item.address + reference.offset, target + addend)
+}
+
 /// Whether each reference of the item reaches the item that it names, among these items.
-/// Steps: for each reference, one for each item.
-fn all_reach(item: &Item, items: &[Item]) -> bool
-    ensures { result ≡ specs.all_reach item.now items.now item.now.references }
-    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+/// Steps: for each reference, one for each item and entry.
+fn all_reach(item: &Item, items: &[Item], list: &[Entry]) -> bool
+    ensures { result ≡ specs.all_reach item.now items.now list.now item.now.references }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
     for &reference in &item.references {
         let Some(target) = address_of(items, reference.target) else {
             return false;
         };
-        if !reaches(&item.bytes, reference.offset, reference.form, item.address, target) {
+        if !leads_to(item, reference, target, list) {
             return false;
         }
     }
     true
 }
 
+/// A program: its items in the order of their addresses, and the list of the pointers that it fills in.
+#[derive(Drop)]
+pub struct Program {
+    pub items: Vec<Item>,
+    pub pointers: Vec<Entry>,
+}
+
+/// The name of the item that begins at `address` and has bytes: what runs when the address is called.
+/// Steps: one for each item.
+fn runs_at(items: &[Item], address: u64) -> Option<Key>
+    ensures { result ≡ specs.runs_at items.now address }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    for item in items {
+        if item.address == address && item.size > 0 {
+            return Some(item.key);
+        }
+    }
+    None
+}
+
+/// Whether the two items lead on as their sizes say. A function of no bytes is a second name of the place where the next
+/// one begins, and calling it runs that one: so it has to be the same one in both programs.
+/// Steps: one for each item.
+fn leads_on(one: &Item, other: &Item, linux: &Program, windows: &Program) -> bool
+    ensures { result ≡ specs.leads_on one.now other.now linux.now windows.now }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if one.size != 0 || !matches!(one.kind, Kind::Function) {
+        return true;
+    }
+    let (Some(first), Some(second)) = (runs_at(&linux.items, one.address), runs_at(&windows.items, other.address)) else {
+        return false;
+    };
+    is_key(first, second)
+}
+
 /// Whether the two are of one kind and size, with the same bytes outside the references, the same references, and each
 /// reference of both reaching the item of its name.
-/// Steps: for each reference, one for each item, and one for each byte and reference.
-fn is_like(one: &Item, other: &Item, linux: &[Item], windows: &[Item]) -> bool
+/// Steps: for each reference, one for each item and entry, and one for each byte and reference.
+fn is_like(one: &Item, other: &Item, linux: &Program, windows: &Program) -> bool
     ensures { result ≡ specs.like one.now other.now linux.now windows.now }
     spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
 {
-    if !is_kind(one.kind, other.kind) || one.size != other.size {
+    if !is_kind(one.kind, other.kind) || one.size != other.size || !leads_on(one, other, linux, windows) {
         return false;
     }
     if matches!(one.kind, Kind::Zeroed | Kind::Local) {
@@ -309,17 +408,17 @@ fn is_like(one: &Item, other: &Item, linux: &[Item], windows: &[Item]) -> bool
         && is_in_order(&one.references, one.size)
         && are_same(&one.references, &other.references)
         && is_same_outside(&one.bytes, &other.bytes, &one.references)
-        && all_reach(one, linux)
-        && all_reach(other, windows)
+        && all_reach(one, &linux.items, &linux.pointers)
+        && all_reach(other, &windows.items, &windows.pointers)
 }
 
 /// Whether Windows has this item of Linux: the first item of its name is like it.
 /// Steps: one for each item, and those of `is_like`.
-pub fn is_matched(one: &Item, linux: &[Item], windows: &[Item]) -> bool
+pub fn is_matched(one: &Item, linux: &Program, windows: &Program) -> bool
     ensures { result ≡ specs.is_matched one.now linux.now windows.now }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
-    for other in windows {
+    for other in &windows.items {
         if is_key(other.key, one.key) {
             return is_like(one, other, linux, windows);
         }
@@ -329,14 +428,76 @@ pub fn is_matched(one: &Item, linux: &[Item], windows: &[Item]) -> bool
 
 /// The place of the first item of the program that Windows doesn't have, or none if it has them all. The system layer is
 /// not asked for.
-/// Steps: for each item, one for each item, byte and reference.
-pub fn differing(linux: &[Item], windows: &[Item]) -> Option<usize>
-    ensures { result ≡ specs.differing linux.now linux.now windows.now 0 }
+/// Steps: for each item, those of `is_matched`.
+pub fn differing(linux: &Program, windows: &Program) -> Option<usize>
+    ensures { result ≡ specs.differing linux.now.items linux.now windows.now 0 }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     let mut at = 0;
-    while at < linux.len() {
-        if !matches!(linux[at].kind, Kind::System) && !is_matched(&linux[at], linux, windows) {
+    while at < linux.items.len() {
+        if !matches!(linux.items[at].kind, Kind::System) && !is_matched(&linux.items[at], linux, windows) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Whether a pointer of this item writes at the entry's place the address that the entry has.
+/// Steps: for each reference, one for each item.
+fn is_pointer_of(item: &Item, items: &[Item], entry: Entry) -> bool
+    ensures { result ≡ specs.is_pointer_of item.now items.now entry item.now.references }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    for &reference in &item.references {
+        let Form::Pointer(addend) = reference.form else {
+            continue;
+        };
+        if item.address >= 0x1000_0000_0000 || reference.offset >= 0x1_0000_0000 || addend >= 0x1_0000_0000 {
+            continue;
+        }
+        if item.address + reference.offset != entry.place {
+            continue;
+        }
+        let Some(target) = address_of(items, reference.target) else {
+            continue;
+        };
+        if target < 0x1000_0000_0000 && target + addend == entry.target {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the entry is one that the program's items name: a pointer of one of them, or a place of the system layer, of
+/// which nothing is asked.
+/// Steps: for each item, those of `is_pointer_of`.
+fn is_named(entry: Entry, items: &[Item]) -> bool
+    ensures { result ≡ specs.is_named entry items.now items.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    for item in items {
+        if matches!(item.kind, Kind::System) {
+            if entry.place >= item.address && entry.place - item.address < item.size {
+                return true;
+            }
+        } else if is_pointer_of(item, items, entry) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The place in the list of the first entry that no pointer of an item names, or none. A program changes its data by
+/// each entry, so an entry that nothing names would change what was compared.
+/// Steps: for each entry, those of `is_named`.
+pub fn stray(program: &Program) -> Option<usize>
+    ensures { result ≡ specs.stray program.now.pointers program.now.items 0 }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut at = 0;
+    while at < program.pointers.len() {
+        if !is_named(program.pointers[at], &program.items) {
             return Some(at);
         }
         at += 1;
@@ -353,7 +514,13 @@ pub fn first_bare(items: &[Item], start: u64, code: &[u8], filler: u8) -> Option
 {
     let mut at = 0;
     for item in items {
-        if !matches!(item.kind, Kind::Function | Kind::System) {
+        let has_code = match item.kind {
+            Kind::Function => true,
+            // The system layer has data too, which stands outside the code.
+            Kind::System => item.address >= start && item.address - start < code.len() as u64,
+            _ => false,
+        };
+        if !has_code {
             continue;
         }
         if item.address < start || item.address - start < at as u64 || item.address - start > code.len() as u64 {

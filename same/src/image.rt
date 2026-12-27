@@ -1,0 +1,163 @@
+//! Reads where a program's file keeps the bytes of an address: the load segments of a Linux program, the sections of
+//! a Windows one. Any bytes give an answer or none. Nothing here is promised but that it ends and never panics.
+
+use crate::Entry;
+
+/// Bytes of the file that the program has at an address.
+#[derive(Copy, Clone, Drop)]
+pub struct Segment {
+    /// As the program's own section table counts it: no image base.
+    pub address: u64,
+    pub offset: u64,
+    /// How many of the bytes the file has.
+    pub size: u64,
+    /// Whether they are run.
+    pub is_code: bool,
+}
+
+#[derive(Drop)]
+pub struct Image {
+    pub segments: Vec<Segment>,
+    /// Where the program itself finds its list of pointers, and the list's size: for Linux by its dynamic table, for
+    /// Windows the start of `.rdata`, with no size.
+    pub list: Option<(u64, Option<u64>)>,
+}
+
+// The sums of these three are within a `u64`, so nothing is ever cut off.
+fn two(bytes: &[u8], at: usize) -> Option<u64> {
+    let part = bytes.get(at..)?;
+    Some((*part.get(0)? as u64).saturating_add((*part.get(1)? as u64).saturating_mul(256)))
+}
+
+fn four(bytes: &[u8], at: usize) -> Option<u64> {
+    let part = bytes.get(at..)?;
+    Some(two(part, 0)?.saturating_add(two(part, 2)?.saturating_mul(0x1_0000)))
+}
+
+pub fn eight(bytes: &[u8], at: usize) -> Option<u64> {
+    let part = bytes.get(at..)?;
+    Some(four(part, 0)?.saturating_add(four(part, 4)?.saturating_mul(0x1_0000_0000)))
+}
+
+/// The record of `size` bytes at number `index` of a table that begins at `start`.
+fn record(file: &[u8], start: u64, index: u64, size: u64) -> Option<&[u8]> {
+    let from = index.checked_mul(size)?.checked_add(start)?;
+    if from > file.len() as u64 {
+        return None;
+    }
+    file.get(from as usize..)?.get(..size as usize)
+}
+
+/// The program headers of a Linux program.
+fn linux(file: &[u8]) -> Option<Image> {
+    let start = eight(file, 32)?;
+    let count = two(file, 56)?;
+    let mut segments = Vec::new();
+    let mut list = None;
+    for index in 0..count {
+        let header = record(file, start, index, 56)?;
+        let kind = four(header, 0)?;
+        let offset = eight(header, 8)?;
+        let size = eight(header, 32)?;
+        if kind == 1 {
+            segments.push(Segment { address: eight(header, 16)?, offset, size, is_code: four(header, 4)? % 2 == 1 });
+        } else if kind == 2 {
+            list = dynamic(file, offset, size / 16);
+        }
+    }
+    Some(Image { segments, list })
+}
+
+/// The address and size of the list of pointers, as the dynamic table of `count` entries says them.
+fn dynamic(file: &[u8], start: u64, count: u64) -> Option<(u64, Option<u64>)> {
+    let mut address = None;
+    let mut size = None;
+    for index in 0..count {
+        let entry = record(file, start, index, 16)?;
+        let tag = eight(entry, 0)?;
+        if tag == 0 {
+            break;
+        }
+        if tag == 7 {
+            address = Some(eight(entry, 8)?);
+        } else if tag == 8 {
+            size = Some(eight(entry, 8)?);
+        }
+    }
+    Some((address?, Some(size?)))
+}
+
+/// The section headers of a Windows program.
+fn windows(file: &[u8]) -> Option<Image> {
+    let coff = four(file, 0x3C)?;
+    let header = record(file, coff, 0, 24)?;
+    if four(header, 0)? != 0x4550 {
+        return None;
+    }
+    let count = two(header, 6)?;
+    let start = coff.checked_add(24)?.checked_add(two(header, 20)?)?;
+    let mut segments = Vec::new();
+    let mut list = None;
+    for index in 0..count {
+        let section = record(file, start, index, 40)?;
+        let address = four(section, 12)?;
+        if section.get(..8)? == b".rdata\0\0" {
+            list = Some((address, None));
+        }
+        segments.push(Segment {
+            address,
+            offset: four(section, 20)?,
+            size: four(section, 16)?,
+            is_code: four(section, 36)? / 0x2000_0000 % 2 == 1,
+        });
+    }
+    Some(Image { segments, list })
+}
+
+/// The program in the file, of the target that is asked for.
+pub fn image(file: &[u8], is_windows: bool) -> Option<Image> {
+    if is_windows {
+        if two(file, 0)? != 0x5A4D {
+            return None;
+        }
+        windows(file)
+    } else {
+        if four(file, 0)? != 0x464C_457F {
+            return None;
+        }
+        linux(file)
+    }
+}
+
+/// The `size` bytes that the program has at `address`, if one segment has them all in the file.
+pub fn bytes_at<'a>(file: &'a [u8], segments: &[Segment], address: u64, size: u64) -> Option<&'a [u8]> {
+    for segment in segments {
+        if address >= segment.address && address - segment.address <= segment.size {
+            let skipped = address - segment.address;
+            if size <= segment.size - skipped {
+                let from = segment.offset.checked_add(skipped)?;
+                if from > file.len() as u64 || size > file.len() as u64 {
+                    return None;
+                }
+                return file.get(from as usize..)?.get(..size as usize);
+            }
+        }
+    }
+    None
+}
+
+/// The entries of the list of pointers: 24 bytes each, `(place, 8, target)`.
+pub fn entries(list: &[u8]) -> Option<Vec<Entry>> {
+    if list.len() % 24 != 0 {
+        return None;
+    }
+    let mut entries = Vec::new();
+    for index in 0..list.len() / 24 {
+        let entry = record(list, 0, index as u64, 24)?;
+        if eight(entry, 8)? != 8 {
+            return None;
+        }
+        entries.push(Entry { place: eight(entry, 0)?, target: eight(entry, 16)? });
+    }
+    Some(entries)
+}

@@ -4,9 +4,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.same.crate.given use
   is_in_some-given, is_same_outside-given, is_in_order-given, are_same-given, address_of-given, all_reach-given,
-  is_matched-given, differing-given, first_bare-given
+  is_matched-given, differing-given, first_bare-given, is_listed-given, is_pointer_of-given, is_named-given, stray-given, runs_at-given
 from Rattle.same.specs use
-  is_in_some as spec-is_in_some, agree as spec-agree, is_in_order as spec-is_in_order, are_same as spec-are_same, address_of as spec-address_of, all_reach as spec-all_reach, found_like as spec-found_like, differing as spec-differing, bare as spec-bare, first_bare as spec-first_bare, or_else as spec-or_else, first_not as spec-first_not
+  is_in_some as spec-is_in_some, agree as spec-agree, is_in_order as spec-is_in_order, are_same as spec-are_same, address_of as spec-address_of, all_reach as spec-all_reach, found_like as spec-found_like, differing as spec-differing, is_listed as spec-is_listed, is_pointer_of as spec-is_pointer_of, is_named as spec-is_named, stray as spec-stray, runs_at as spec-runs_at, bare as spec-bare, first_bare as spec-first_bare, or_else as spec-or_else, first_not as spec-first_not
 from RattleGenerated.Prelude use ◌≡◌, cond, ltb
 from native.List use drop, length, take
 from std.Option use some
@@ -47,24 +47,52 @@ address_of = record {
 abbrev pub all_reach {𝓁} : all_reach-given {𝓁, _}
 all_reach = record {
   loop-reference = λ now.
-    spec-all_reach now.item.now now.items.now now.reference-iterator
-    ≡ spec-all_reach now.item.now now.items.now now.item.now.references;
+    spec-all_reach now.item.now now.items.now now.list.now now.reference-iterator
+    ≡ spec-all_reach now.item.now now.items.now now.list.now now.item.now.references;
+}
+
+abbrev pub is_listed {𝓁} : is_listed-given {𝓁, _}
+is_listed = record {
+  loop-entry = λ now.
+    spec-is_listed now.entry-iterator now.place now.target ≡ spec-is_listed now.list.now now.place now.target;
 }
 
 abbrev pub is_matched {𝓁} : is_matched-given {𝓁, _}
 is_matched = record {
   loop-other = λ now.
     spec-found_like now.one.now now.linux.now now.windows.now now.other-iterator
-    ≡ spec-found_like now.one.now now.linux.now now.windows.now now.windows.now;
+    ≡ spec-found_like now.one.now now.linux.now now.windows.now now.windows.now.items;
 }
 
 abbrev pub differing {𝓁} : differing-given {𝓁, _}
 differing = record {
   loop-at = λ now.
-    (now.at ≤ length now.linux.now)
-    × (spec-differing (drop now.at now.linux.now) now.linux.now now.windows.now now.at
-       ≡ spec-differing now.linux.now now.linux.now now.windows.now 0);
-  loop-at-measure = λ now. length now.linux - now.at;
+    (now.at ≤ length now.linux.now.items)
+    × (spec-differing (drop now.at now.linux.now.items) now.linux.now now.windows.now now.at
+       ≡ spec-differing now.linux.now.items now.linux.now now.windows.now 0);
+  loop-at-measure = λ now. length now.linux.items - now.at;
+}
+
+abbrev pub is_pointer_of {𝓁} : is_pointer_of-given {𝓁, _}
+is_pointer_of = record {
+  loop-reference = λ now.
+    spec-is_pointer_of now.item.now now.items.now now.entry now.reference-iterator
+    ≡ spec-is_pointer_of now.item.now now.items.now now.entry now.item.now.references;
+}
+
+abbrev pub is_named {𝓁} : is_named-given {𝓁, _}
+is_named = record {
+  loop-item = λ now.
+    spec-is_named now.entry now.items.now now.item-iterator ≡ spec-is_named now.entry now.items.now now.items.now;
+}
+
+abbrev pub stray {𝓁} : stray-given {𝓁, _}
+stray = record {
+  loop-at = λ now.
+    (now.at ≤ length now.program.now.pointers)
+    × (spec-stray (drop now.at now.program.now.pointers) now.program.now.items now.at
+       ≡ spec-stray now.program.now.pointers now.program.now.items 0);
+  loop-at-measure = λ now. length now.program.pointers - now.at;
 }
 
 abbrev pub first_bare {𝓁} : first_bare-given {𝓁, _}
@@ -85,4 +113,9 @@ first_bare = record {
     × (spec-first_not now.filler (drop now.at now.code.now) now.at
        ≡ spec-first_bare now.items.now now.start now.code.now now.filler);
   loop-at-2-measure = λ now. length now.code - now.at;
+}
+
+abbrev pub runs_at {𝓁} : runs_at-given {𝓁, _}
+runs_at = record {
+  loop-item = λ now. spec-runs_at now.item-iterator now.address ≡ spec-runs_at now.items.now now.address;
 }

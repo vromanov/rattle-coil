@@ -3,20 +3,20 @@
 [[bug]]
 name = "lazy_same"
 meaning = "a lazy answer: Windows has every program"
-old = "    let mut at = 0;\n    while at < linux.len() {"
-new = "    if !windows.is_empty() {\n        return None;\n    }\n    let mut at = 0;\n    while at < linux.len() {"
+old = "    let mut at = 0;\n    while at < linux.items.len() {"
+new = "    if !windows.items.is_empty() {\n        return None;\n    }\n    let mut at = 0;\n    while at < linux.items.len() {"
 
 [[bug]]
 name = "system_asked_only"
 meaning = "no item of the program is compared, only the system layer"
-old = "if !matches!(linux[at].kind, Kind::System) && !is_matched("
-new = "if matches!(linux[at].kind, Kind::System) && !is_matched("
+old = "if !matches!(linux.items[at].kind, Kind::System) && !is_matched("
+new = "if matches!(linux.items[at].kind, Kind::System) && !is_matched("
 
 [[bug]]
 name = "size_not_compared"
 meaning = "an item that Windows has longer or shorter passes"
-old = "    if !is_kind(one.kind, other.kind) || one.size != other.size {"
-new = "    if !is_kind(one.kind, other.kind) {"
+old = "    if !is_kind(one.kind, other.kind) || one.size != other.size || "
+new = "    if !is_kind(one.kind, other.kind) || "
 
 [[bug]]
 name = "bytes_not_compared"
@@ -27,7 +27,7 @@ new = ""
 [[bug]]
 name = "other_side_not_reached"
 meaning = "a call in the Windows program may reach any place"
-old = "        && all_reach(other, windows)\n"
+old = "        && all_reach(other, &windows.items, &windows.pointers)\n"
 new = ""
 
 [[bug]]
@@ -71,3 +71,69 @@ name = "items_copied"
 meaning = "each look for a name copies the key list first"
 old = "    for item in items {\n        if is_key(item.key, key) {\n            return Some(item.address);"
 new = "    let mut seen: Vec<Key> = Vec::new();\n    for item in items {\n        seen.push(item.key);\n        if is_key(item.key, key) {\n            return Some(item.address);"
+
+[[bug]]
+name = "pointer_not_asked"
+meaning = "a pointer of the data that the program's list never fills passes"
+old = "        && is_listed(list, item.address + reference.offset, target + addend)"
+new = ""
+
+[[bug]]
+name = "addend_forgotten"
+meaning = "a pointer into the middle of an item may point to its start"
+old = "is_listed(list, item.address + reference.offset, target + addend)"
+new = "is_listed(list, item.address + reference.offset, target)"
+
+[[bug]]
+name = "any_entry_counts"
+meaning = "an entry at the right place with another target counts"
+old = "        if entry.place == place && entry.target == target {"
+new = "        if entry.place == place {"
+
+[[bug]]
+name = "stray_let_through"
+meaning = "an entry of the list that no item names passes"
+old = "        if !is_named(program.pointers[at], &program.items) {"
+new = "        if !is_named(program.pointers[at], &program.items) && program.items.is_empty() {"
+
+[[bug]]
+name = "one_byte_past_the_layer"
+meaning = "an entry right after an item of the system layer counts as in it"
+old = "entry.place - item.address < item.size"
+new = "entry.place - item.address <= item.size"
+
+[[bug]]
+name = "high_half_not_read"
+meaning = "only 4 of the 8 bytes of a distance are compared"
+old = "Form::Word => left >= 8 && leads_far(four(bytes, at) + four(bytes, at + 4) * 0x1_0000_0000,"
+new = "Form::Word => left >= 8 && leads_far(four(bytes, at),"
+
+[[bug]]
+name = "backwards_is_anywhere"
+meaning = "a distance to a lower address may lead to any place"
+old = "u64::MAX - distance < 0x1_0000_0000_0000 && from == to + (u64::MAX - distance) + 1"
+new = "u64::MAX - distance < 0x1_0000_0000_0000"
+
+[[bug]]
+name = "layer_outside_code_asked"
+meaning = "the data of the system layer counts as a function that stands in the wrong place"
+old = "Kind::System => item.address >= start && item.address - start < code.len() as u64,"
+new = "Kind::System => true,"
+
+[[bug]]
+name = "layer_never_code"
+meaning = "the functions of the system layer are taken for bytes that no item names"
+old = "Kind::System => item.address >= start && item.address - start < code.len() as u64,"
+new = "Kind::System => false,"
+
+[[bug]]
+name = "empty_function_leads_anywhere"
+meaning = "a second name of a function may stand before another one in the Windows program"
+old = "    is_key(first, second)"
+new = "    true"
+
+[[bug]]
+name = "runs_the_empty_one"
+meaning = "an empty function is taken to run another empty one"
+old = "        if item.address == address && item.size > 0 {"
+new = "        if item.address == address {"

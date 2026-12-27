@@ -5,7 +5,7 @@ from RattleGenerated.Prelude use
   Bool, List, [], Option, cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌*◌, ◌||◌, ◌∷◌
 from native.List use drop, get_elem?, take
 from std.Option use none, some
-from Rattle.same.types use Key, Form, Reference, Kind, Item
+from Rattle.same.types use Key, Form, Reference, Kind, Item, Entry, Program
 
 abbrev pub is_key : Key → Key → Bool
 is_key one other = eqb one.high other.high && eqb one.low other.low
@@ -22,24 +22,28 @@ is_kind _ _ = false
 abbrev pub is_form : Form → Form → Bool
 is_form Form.Near Form.Near = true
 is_form (Form.Lea a) (Form.Lea b) = eqb a b
+is_form Form.Word Form.Word = true
 is_form (Form.Pointer a) (Form.Pointer b) = eqb a b
 is_form _ _ = false
 
 abbrev pub length_of : Form → ℕ
 length_of Form.Near = 4
 length_of (Form.Lea r) = 7
+length_of Form.Word = 8
 length_of (Form.Pointer a) = 8
 
 -- The bytes of a place that each program has its own: from where, and how many.
 abbrev pub own_from : Form → ℕ
 own_from Form.Near = 0
 own_from (Form.Lea r) = 3
+own_from Form.Word = 0
 own_from (Form.Pointer a) = 0
 
 abbrev pub own_count : Form → ℕ
 own_count Form.Near = 4
 own_count (Form.Lea r) = 4
-own_count (Form.Pointer a) = 8
+own_count Form.Word = 8
+own_count (Form.Pointer a) = 0
 
 abbrev pub is_own : Reference → ℕ → Bool
 is_own r at =
@@ -100,65 +104,133 @@ is_after_jump bytes (suc at) =
   (eqb (byte bytes at) 232 || eqb (byte bytes at) 233)
   || (leb 1 at && (eqb (byte bytes (at - 1)) 15 && (leb 128 (byte bytes at) && leb (byte bytes at) 143)))
 
+abbrev pub leads_far : ℕ → ℕ → ℕ → Bool
+leads_far distance from to =
+  cond (ltb distance 9223372036854775808) (ltb distance 281474976710656 && eqb (from + distance) to)
+    (ltb (18446744073709551615 - distance) 281474976710656 && eqb from (to + (18446744073709551615 - distance) + 1))
+
 abbrev pub fits : List ℕ → ℕ → Form → ℕ → ℕ → Bool
 fits bytes at Form.Near address target =
   leb 4 (length bytes - at) && (is_after_jump bytes at && leads (four (drop at bytes)) (address + at + 4) target)
 fits bytes at (Form.Lea r) address target =
   leb 7 (length bytes - at) && (ltb r 16 && (eqb (byte bytes at) (72 + r / 8 * 4) && (eqb (byte bytes (at + 1)) 141
     && (eqb (byte bytes (at + 2)) (5 + r % 8 * 8) && leads (four (drop (at + 3) bytes)) (address + at + 7) target))))
-fits bytes at (Form.Pointer addend) address target =
-  leb 8 (length bytes - at) && (ltb addend 4294967296
-    && eqb (four (drop at bytes) + four (drop (at + 4) bytes) * 4294967296) (target + addend))
+fits bytes at Form.Word address target =
+  leb 8 (length bytes - at)
+    && leads_far (four (drop at bytes) + four (drop (at + 4) bytes) * 4294967296) (address + at) target
+fits bytes at (Form.Pointer addend) address target = false
 
 abbrev pub reaches : List ℕ → ℕ → Form → ℕ → ℕ → Bool
 reaches bytes at form address target =
   ltb address 17592186044416 && (ltb target 17592186044416 && (ltb (length bytes) 4294967296
     && (leb at (length bytes) && fits bytes at form address target)))
 
-abbrev pub leads_to : Item → Reference → Option ℕ → Bool
-leads_to item r none = false
-leads_to item r (some target) = reaches item.bytes r.offset r.form item.address target
+abbrev pub is_listed : List Entry → ℕ → ℕ → Bool
+is_listed [] place target = false
+is_listed (e ∷ rest) place target = (eqb e.place place && eqb e.target target) || is_listed rest place target
 
-abbrev pub all_reach : Item → List Item → List Reference → Bool
-all_reach item items [] = true
-all_reach item items (r ∷ rest) = leads_to item r (address_of items r.target) && all_reach item items rest
+-- A pointer reaches by the list, any other place by the item's bytes.
+abbrev pub leads_by : Form → Item → Reference → ℕ → List Entry → Bool
+leads_by (Form.Pointer addend) item r target list =
+  ltb item.address 17592186044416 && (ltb target 17592186044416 && (ltb r.offset 4294967296
+    && (ltb addend 4294967296 && is_listed list (item.address + r.offset) (target + addend))))
+leads_by form item r target list = reaches item.bytes r.offset form item.address target
+
+abbrev pub leads_to : Item → Reference → ℕ → List Entry → Bool
+leads_to item r target list = leads_by r.form item r target list
+
+abbrev pub reaching : Item → Reference → Option ℕ → List Entry → Bool
+reaching item r none list = false
+reaching item r (some target) list = leads_to item r target list
+
+abbrev pub all_reach : Item → List Item → List Entry → List Reference → Bool
+all_reach item items list [] = true
+all_reach item items list (r ∷ rest) = reaching item r (address_of items r.target) list && all_reach item items list rest
 
 abbrev pub has_bytes : Kind → Bool
 has_bytes Kind.Zeroed = false
 has_bytes Kind.Local = false
 has_bytes _ = true
 
-abbrev pub like : Item → Item → List Item → List Item → Bool
+abbrev pub runs_at : List Item → ℕ → Option Key
+runs_at [] address = none
+runs_at (i ∷ rest) address = cond (eqb i.address address && ltb 0 i.size) (some i.key) (runs_at rest address)
+
+abbrev pub is_empty_code : Kind → ℕ → Bool
+is_empty_code Kind.Function size = eqb size 0
+is_empty_code _ size = false
+
+abbrev pub is_same_run : Option Key → Option Key → Bool
+is_same_run (some a) (some b) = is_key a b
+is_same_run a b = false
+
+-- A function of no bytes runs what begins at its place: the same function in both.
+abbrev pub leads_on : Item → Item → Program → Program → Bool
+leads_on one other linux windows =
+  not (is_empty_code one.kind one.size)
+    || is_same_run (runs_at linux.items one.address) (runs_at windows.items other.address)
+
+abbrev pub like : Item → Item → Program → Program → Bool
 like one other linux windows =
-  is_kind one.kind other.kind && (eqb one.size other.size && (not (has_bytes one.kind)
+  is_kind one.kind other.kind && (eqb one.size other.size && (leads_on one other linux windows && (not (has_bytes one.kind)
     || (ltb one.size 4294967296 && (eqb (length one.bytes) one.size && (eqb (length other.bytes) one.size
     && (is_in_order 0 one.references one.size && (are_same one.references other.references
-    && (is_same_outside one.bytes other.bytes one.references && (all_reach one linux one.references
-    && all_reach other windows other.references)))))))))
+    && (is_same_outside one.bytes other.bytes one.references && (all_reach one linux.items linux.pointers one.references
+    && all_reach other windows.items windows.pointers other.references))))))))))
 
 -- The first item of this name, if it is like this one.
-abbrev pub found_like : Item → List Item → List Item → List Item → Bool
+abbrev pub found_like : Item → Program → Program → List Item → Bool
 found_like one linux windows [] = false
 found_like one linux windows (w ∷ rest) =
   cond (is_key w.key one.key) (like one w linux windows) (found_like one linux windows rest)
 
-abbrev pub is_matched : Item → List Item → List Item → Bool
-is_matched one linux windows = found_like one linux windows windows
+abbrev pub is_matched : Item → Program → Program → Bool
+is_matched one linux windows = found_like one linux windows windows.items
 
 abbrev pub is_asked : Kind → Bool
 is_asked Kind.System = false
 is_asked _ = true
 
-abbrev pub differing : List Item → List Item → List Item → ℕ → Option ℕ
+abbrev pub differing : List Item → Program → Program → ℕ → Option ℕ
 differing [] linux windows at = none
 differing (i ∷ rest) linux windows at =
   cond (is_asked i.kind && not (is_matched i linux windows)) (some at) (differing rest linux windows (suc at))
 
+-- A pointer of this item writes at the entry's place the address that the entry has.
+abbrev pub is_written : Item → Reference → Entry → ℕ → ℕ → Bool
+is_written item r entry addend target =
+  ltb item.address 17592186044416 && (ltb r.offset 4294967296 && (ltb addend 4294967296
+    && (eqb (item.address + r.offset) entry.place && (ltb target 17592186044416 && eqb (target + addend) entry.target))))
+
+abbrev pub is_written_by : Form → Item → Reference → Entry → Option ℕ → Bool
+is_written_by (Form.Pointer addend) item r entry (some target) = is_written item r entry addend target
+is_written_by form item r entry found = false
+
+abbrev pub is_pointer_of : Item → List Item → Entry → List Reference → Bool
+is_pointer_of item items entry [] = false
+is_pointer_of item items entry (r ∷ rest) =
+  is_written_by r.form item r entry (address_of items r.target) || is_pointer_of item items entry rest
+
+abbrev pub is_system : Kind → Bool
+is_system Kind.System = true
+is_system _ = false
+
+abbrev pub is_named : Entry → List Item → List Item → Bool
+is_named entry items [] = false
+is_named entry items (i ∷ rest) =
+  cond (is_system i.kind)
+    ((leb i.address entry.place && ltb (entry.place - i.address) i.size) || is_named entry items rest)
+    (is_pointer_of i items entry i.references || is_named entry items rest)
+
+abbrev pub stray : List Entry → List Item → ℕ → Option ℕ
+stray [] items at = none
+stray (e ∷ rest) items at = cond (is_named e items items) (stray rest items (suc at)) (some at)
+
 -- The items that have their bytes in the code.
-abbrev pub is_code : Kind → Bool
-is_code Kind.Function = true
-is_code Kind.System = true
-is_code _ = false
+abbrev pub is_code : Kind → ℕ → ℕ → ℕ → Bool
+is_code Kind.Function address start size = true
+is_code Kind.System address start size = leb start address && ltb (address - start) size
+is_code _ address start size = false
 
 -- The place of the first of these bytes that isn't the filler, counted from `at`.
 abbrev pub first_not : ℕ → List ℕ → ℕ → Option ℕ
@@ -178,7 +250,7 @@ is_misplaced i start code at = ltb i.address start || (ltb (i.address - start) a
 abbrev pub bare : List Item → ℕ → List ℕ → ℕ → ℕ → Option ℕ
 bare [] start code filler at = first_not filler (drop at code) at
 bare (i ∷ rest) start code filler at =
-  cond (is_code i.kind)
+  cond (is_code i.kind i.address start (length code))
     (cond (is_misplaced i start code at) (some at)
       (or_else (first_not filler (take (i.address - start - at) (drop at code)) at)
         (cond (ltb (length code - (i.address - start)) i.size) (some (i.address - start))
