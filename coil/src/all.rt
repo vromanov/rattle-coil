@@ -13,7 +13,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 
-/// The libraries that the words name: each a library's folder, or a folder with libraries in it.
+/// The libraries that lie in a folder, each with its name.
+fn libraries_in(api: &Api, folder: &str) -> Result<Vec<(String, String)>, String> {
+    let mut found = Vec::new();
+    for entry in crate::win::list(api, folder)? {
+        if Path::new(&format!("{folder}/{}/BUILD.bazel", entry.name)).is_file() {
+            found.push((format!("{folder}/{}", entry.name), entry.name));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The libraries that the words name: each a library's folder, or a folder with libraries in it. A word that names none
+/// is an error, also beside others: a run that left it out would end well and say nothing of it.
 fn named(api: &Api, words: &[String]) -> Result<Vec<(String, String)>, String> {
     let mut found = Vec::new();
     for word in words {
@@ -23,17 +36,14 @@ fn named(api: &Api, words: &[String]) -> Result<Vec<(String, String)>, String> {
             found.push((folder, name));
             continue;
         }
-        let mut below = Vec::new();
-        for entry in crate::win::list(api, &folder)? {
-            if Path::new(&format!("{folder}/{}/BUILD.bazel", entry.name)).is_file() {
-                below.push((format!("{folder}/{}", entry.name), entry.name));
-            }
+        let mut below = libraries_in(api, &folder)?;
+        if below.is_empty() {
+            let crates = format!("{folder}/crates");
+            let deeper = Path::new(&crates).is_dir() && !libraries_in(api, &crates)?.is_empty();
+            let hint = if deeper { format!(". Its libraries lie in {word}/crates: name that folder") } else { String::new() };
+            return Err(format!("no library in {word}{hint}"));
         }
-        below.sort();
         found.append(&mut below);
-    }
-    if found.is_empty() {
-        return Err(format!("no library in {}", words.join(" ")));
     }
     Ok(found)
 }

@@ -1,4 +1,5 @@
-"""`coil plan` and `coil plan-trial` take the folders that every other command takes.
+"""`coil plan` and `coil plan-trial` take the folders that every other command takes, and `coil all` refuses one that
+holds no library.
 
     py -I tests/plan.py COIL SCRATCH TOOLCHAIN
 
@@ -54,6 +55,14 @@ code, said = run(one, "plan", "nowhere")
 check("a folder that isn't there is named", code == 2 and "there is no folder" in said and "nowhere" in said, f"{code} {said[-400:]}")
 code, said = run(one, "plan")
 check("without a folder the usage is shown", code == 2 and "coil plan FOLDER..." in said, f"{code} {said[-400:]}")
+
+(scratch / "empty").mkdir()
+code, said = run(scratch, "all", "one", "empty")
+check("`all` refuses a folder without libraries beside another", code == 2 and "no library in empty" in said, f"{code} {said[-400:]}")
+(scratch / "whole").mkdir()
+other.rename(scratch / "whole" / "crates")
+code, said = run(scratch, "all", "one", "whole")
+check("and says where they lie", code == 2 and "Its libraries lie in whole/crates" in said, f"{code} {said[-400:]}")
 
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)
