@@ -60,6 +60,7 @@ py -I tests/waits.py out/coil.exe EMPTY TOOLCHAIN                # every wait is
 py -I tests/stages.py out/coil.exe EMPTY TOOLCHAIN               # a step sees its inputs alone in a shared stage
 py -I tests/sweep.py out/coil.exe EMPTY TOOLCHAIN                # no run waits for the clean-up
 py -I tests/blocked.py out/coil.exe EMPTY TOOLCHAIN SHARED       # a run that nobody reads holds up no other
+py -I tests/two_drives.py out/coil.exe TOOLCHAIN EMPTY_ON_ANOTHER_DRIVE  # home and toolchain on two drives
 py -I tests/drive.py out/coil.exe EMPTY [EMPTY_ON_LARGE_CLUSTERS] # the note of a drive with large clusters
 py -I tests/beside.py out/coil.exe SCRATCH NEW TOOLCHAIN         # side by side, within the computer's limit
 py -I tests/pool.py out/coil.exe NEW TOOLCHAIN                   # no false verdict from the pool of `all`

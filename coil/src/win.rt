@@ -146,7 +146,18 @@ pub fn close(api: &Api, handle: usize) {
     call(api.kernel.get("CloseHandle"), &[handle]);
 }
 
-/// A second name for the file.
+/// The drive that holds this path, as `D:/`, or the folder that a drive without a letter is mounted as.
+fn drive_of(api: &Api, path: &str) -> String {
+    let units = path_units(path);
+    let mut root: Vec<u16> = vec![0; 1024];
+    let words = [units.as_ptr() as usize, root.as_mut_ptr() as usize, root.len()];
+    let found = call(api.kernel.get("GetVolumePathNameW"), &words);
+    let named = if found as u32 == 0 { String::from(path) } else { text(&root) };
+    named.strip_prefix("\\\\?\\").unwrap_or(&named).replace('\\', "/")
+}
+
+/// A second name for the file, which Windows gives only on the file's own drive. What `coil` links comes from the
+/// toolchain's folder, or stays in the home.
 pub fn hard_link(api: &Api, new: &str, existing: &str) -> Result<(), String> {
     let new_units = path_units(new);
     let existing_units = path_units(existing);
@@ -154,7 +165,18 @@ pub fn hard_link(api: &Api, new: &str, existing: &str) -> Result<(), String> {
         api.kernel.get("CreateHardLinkW"),
         &[new_units.as_ptr() as usize, existing_units.as_ptr() as usize, 0],
     );
-    if done as u32 == 0 { Err(failed(&format!("linking {existing} as {new}"))) } else { Ok(()) }
+    if done as u32 != 0 {
+        return Ok(());
+    }
+    // ERROR_NOT_SAME_DEVICE
+    if last_error() == 17 {
+        let [from, to] = [existing, new].map(|path| drive_of(api, path));
+        return Err(format!(
+            "the toolchain lies on {from} and the home on {to}, but coil links the toolchain's files into the home, \
+             which Windows does within one drive only. Set COIL_HOME to a folder on {from}, or COIL_TOOLCHAIN to one on {to}"
+        ));
+    }
+    Err(failed(&format!("linking {existing} as {new}")))
 }
 
 /// Names that differ only in case are different files in this folder, and in the folders that are made in it.

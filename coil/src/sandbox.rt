@@ -9,7 +9,8 @@ use std::fs;
 use std::time::Instant;
 use windows::{text, wide};
 
-/// The job's caps. `verdict` writes another program with less than 10 GB.
+/// The job's cap. The verdict of the largest program that was tried ends well with 1.4 GB, and with an error under that.
+/// Its bytes are the same for each cap above.
 const MEMORY_BYTES: u64 = 14 << 30;
 
 /// The container as the programs of one state run in it.
