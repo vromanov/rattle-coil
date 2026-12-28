@@ -40,6 +40,8 @@ WORDS: dict[str, list[str]] = {
     "help": ["{coil}"],
     "exe_notes": ["{coil}", "{work}", "{toolchain}"],
     "little_memory": ["{coil}", "{work}", "{toolchain}"],
+    "damaged": ["{coil}", "{work}", "{toolchain}"],
+    "plan": ["{coil}", "{work}", "{toolchain}"],
 }
 
 

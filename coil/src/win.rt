@@ -176,6 +176,28 @@ pub fn case_sensitive(api: &Api, folder: &str) -> Result<(), String> {
     }
 }
 
+/// Gives the file the time of now as that of its last write, and changes nothing in it.
+pub fn touch(api: &Api, file: &str) -> Result<(), String> {
+    let units = path_units(file);
+    // FILE_WRITE_ATTRIBUTES, shared with all, OPEN_EXISTING.
+    let handle = call(api.kernel.get("CreateFileW"), &[units.as_ptr() as usize, 0x100, 7, 0, 3, 0x80, 0]);
+    if handle == usize::MAX {
+        return Err(failed(&format!("opening {file}")));
+    }
+    let mut now: [u64; 1] = [0];
+    call(api.kernel.get("GetSystemTimeAsFileTime"), &[now.as_mut_ptr() as usize]);
+    // FILE_BASIC_INFO: made, read, written, changed and the attributes. A 0 leaves what is there.
+    let times: [u64; 5] = [0, 0, now[0], 0, 0];
+    // FileBasicInfo
+    let done = call(api.kernel.get("SetFileInformationByHandle"), &[handle, 0, times.as_ptr() as usize, 40]);
+    let problem = if done as u32 == 0 { Some(failed(&format!("dating {file}"))) } else { None };
+    close(api, handle);
+    match problem {
+        Some(problem) => Err(problem),
+        None => Ok(()),
+    }
+}
+
 /// Holds the file open for this program alone, so that a second `coil` waits for no state that is in use.
 pub fn lock(api: &Api, file: &str) -> Result<usize, String> {
     let units = path_units(file);

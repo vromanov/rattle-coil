@@ -88,15 +88,13 @@ check("and its size", int(kept[1]) == status.st_size, str(kept))
 root = scratch / "planned"
 for library in ("steps", "buffer", "words"):
     shutil.copytree(project / library, root / "crates" / library)
-subprocess.run(["cmd", "/c", "mklink", "/J", str(root / "external"), str(toolchain / "external")], check=True, capture_output=True)
 needed: set[str] = set()
-words = [str(coil), "plan-trial", str(toolchain / "toolchain.txt"), "", "8", "crates/words"]
+words = [str(coil), "plan-trial", "crates/words"]
 plan = subprocess.run(words, cwd=root, env=environment, capture_output=True, encoding="utf-8", check=True).stdout
 for step in plan.split("\nstep "):
     lines = step.splitlines()
     if any(line.startswith("o crates/") for line in lines):
         needed |= {line.removeprefix("i external/") for line in lines if line.startswith("i external/")}
-os.rmdir(root / "external")
 discard(root)
 missing = [name for name in needed if name not in files and not any(one.startswith(name.rstrip("/") + "/") for one in files)]
 check(f"all {len(needed)} inputs of `words` below external are there", bool(needed) and not missing, str(missing[:5]))

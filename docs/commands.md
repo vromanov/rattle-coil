@@ -183,8 +183,8 @@ You need these only to build a toolchain from its sources, see [toolchain.md](to
 | `coil authors PORT TOOLCHAIN` | writes `authors.pack` into a toolchain |
 | `coil dll FORK FOLDER` | builds `antt.dll` from a checkout of the fork of the port, about 25 minutes and 10 GB of memory |
 | `coil rattle FORK FOLDER` | builds `rattle.exe` and the names of its functions, about 15 minutes and 17 GB of memory |
-| `coil plan TOOLCHAIN PREFIX THREADS FOLDER...` | prints the steps that a build needs. For work on `coil` |
-| `coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER` | prints the steps of a trial |
+| `coil plan FOLDER...` | prints the steps that a build of these libraries of one project needs: the words, inputs and outputs of each. For work on `coil` |
+| `coil plan-trial FOLDER` | prints the steps of a trial |
 
 A toolchain that others use is never changed. Without `FOLDER`, `coil lay` puts a new one below `toolchains` in the
 home folder. Only when `coil prepare` of it ends well, the file `current` there names it. So a failed or a half done

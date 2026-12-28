@@ -395,7 +395,9 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
     let security: [u64; 3] = [sid as u64, held.as_ptr() as usize as u64, capabilities.len() as u64];
     let handles: [u64; 1] = [log as u64];
     let jobs: [u64; 1] = [job as u64];
-    let count = if sid != 0 { 3 } else { 2 };
+    // PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT
+    let opts_out: [u32; 1] = [1];
+    let count = if sid != 0 { 4 } else { 2 };
     let mut size: [u64; 1] = [0];
     call(kernel.get("InitializeProcThreadAttributeList"), &[0, count, 0, size.as_mut_ptr() as usize]);
     let mut attributes: Vec<u64> = vec![0; size[0] as usize / 8 + 1];
@@ -419,6 +421,11 @@ fn begin(api: &Api, start: &Start, sid: usize, capabilities: &[usize]) -> Result
         is_set = is_set && call(
             kernel.get("UpdateProcThreadAttribute"),
             &[attributes.as_mut_ptr() as usize, 0, 0x20009, security.as_ptr() as usize, 24, 0, 0],
+        ) as u32 != 0;
+        // PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY: what Windows opens to every container stays shut.
+        is_set = is_set && call(
+            kernel.get("UpdateProcThreadAttribute"),
+            &[attributes.as_mut_ptr() as usize, 0, 0x2000F, opts_out.as_ptr() as usize, 4, 0, 0],
         ) as u32 != 0;
     }
     if !is_set {

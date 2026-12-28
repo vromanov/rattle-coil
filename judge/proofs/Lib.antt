@@ -9,6 +9,7 @@ pub mod Reports
 pub mod Steps
 pub mod Texts
 pub mod Tomls
+pub mod Verdict
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next as take_element
@@ -22,12 +23,14 @@ from Rattle.judge.crate.needs use
   needless-open_edge-returns-then-not-marked-clause-found-goal, needless-open_edge-loop-k-preserved-goal,
   needless-reach-loop-marked-init-goal, needless-reach-loop-marked-preserved-goal,
   needless-reach-loop-marked-smaller-goal, needless-without-loop-i-preserved-goal,
-  source-variants-returns-then-open-len-goal, source-variants_in-returns-goal
+  source-variants-returns-then-open-len-goal, source-variants_in-returns-goal, verdict-rests_on-returns-clause-conditional-goal
 from Rattle.judge.crate.proofs.Needless use closed_next, covers_itself, covers_set, front_is_take, grounded_set,
   grounded_start, marked_here, marked_past, open_at, open_below, take_all, unmarked_set, without_next, open_parts,
   without_gone
 from Rattle.judge.crate.proofs.Tomls use after_over, after_pair, after_table, front_is_taken, pair_is
 from Rattle.judge.crate.proofs.Steps use part_grows
+from Rattle.judge.crate.proofs.Verdict use some_marked
+from Rattle.judge.specs.Words use LISTED, UNKNOWN_CONDITION
 from Rattle.judge.crate.proofs.Lazy use says_next, says_of_next, unimport_other, unimport_word
 from std.Bool use false, true, ◌||◌
 from RattleGenerated.Prelude use leb
@@ -526,3 +529,7 @@ source-variants_in-returns known =
   let done : known.loop-i.i ≡ length known.args.body.now =
     omega (known.loop-i-test.is, known.loop-i.invariant.0, known.len.ensures.value) in
   grind (default_tactic, done, drop-length known.args.body.now)
+
+pub verdict-rests_on-returns-clause-conditional {𝓁} : verdict-rests_on-returns-clause-conditional-goal {𝓁}
+verdict-rests_on-returns-clause-conditional known held =
+  grind (default_tactic, some_marked LISTED UNKNOWN_CONDITION known.args.lines.now held)

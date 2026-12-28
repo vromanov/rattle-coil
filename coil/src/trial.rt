@@ -18,7 +18,7 @@ use crate::store::{self, Store};
 use crate::tool::files::shown_line;
 use crate::win::{Api, BUSY, BUSY_TRIES, RUN_AGAIN, close, wait_busy, full_path, list, program_path, stat, wait_lock};
 use keep::Read;
-use plan::{Kind, Step, Tools};
+use plan::{Kind, Library, Step, Tools};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
@@ -1064,6 +1064,42 @@ fn open_named(
     opened
 }
 
+/// The libraries that were asked for and all below them, and the steps that they need.
+pub struct Planned {
+    pub places: Places,
+    pub libraries: Vec<Library>,
+    pub tools: Tools,
+    pub plan: plan::Plan,
+    /// Where the compiler lies.
+    compiler: String,
+}
+
+impl Planned {
+    /// Has the verdict of a program write its MIR. It reads the compiler, so who only asks for a fault does without.
+    pub fn with_one_verdict(mut self) -> Result<Planned, String> {
+        crate::proved::one_verdict(&mut self.plan, &self.libraries, &self.places, &self.compiler)?;
+        Ok(self)
+    }
+}
+
+/// Reads the project and plans a build of these libraries, or a trial of the first.
+pub fn planned(api: &Api, project_folder: &str, asked: &[String], is_build: bool) -> Result<Planned, String> {
+    let toolchain_folder = toolchain_folder();
+    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
+    let compiler = format!("{toolchain_folder}/{}", toolchain.rattle);
+    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
+    // A build proves each library's tests, as Bazel does.
+    let roots: Vec<String> = asked.iter().map(|name| format!("crates/{name}")).collect();
+    let libraries = project::libraries(api, &roots, "", &toolchain, &mut places, is_build)?;
+    let processors = "8";
+    let tools = project::tools(&toolchain, "", processors, &places)?;
+    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
+    // The folder that was named comes first among the libraries.
+    let made = if is_build { plan::plan(&libraries, &tools) } else { plan::trial(&libraries, &tools, 0) };
+    let plan = made.map_err(|error| crate::refusal(&error, &names))?;
+    Ok(Planned { places, libraries, tools, plan, compiler })
+}
+
 /// `open_named` once it holds the state.
 fn open_locked(
     api: Api, held: usize, project_folder: &str, asked: &[String], command: &str, is_build: bool, anew: bool,
@@ -1080,18 +1116,9 @@ fn open_locked(
     let begun = Instant::now();
 
     crate::place::settle(&api, &toolchain_folder)?;
-    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
-    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder.clone(), crates: Known::new() };
-    // A build proves each library's tests, as Bazel does.
-    let roots: Vec<String> = asked.iter().map(|name| format!("crates/{name}")).collect();
-    let libraries = project::libraries(&api, &roots, "", &toolchain, &mut places, is_build)?;
-    let processors = "8";
-    let tools = project::tools(&toolchain, "", processors, &places)?;
+    let Planned { places, libraries, tools, plan: planned, .. } =
+        planned(&api, project_folder, asked, is_build)?.with_one_verdict()?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
-    // The folder that was named comes first among the libraries.
-    let made = if is_build { plan::plan(&libraries, &tools) } else { plan::trial(&libraries, &tools, 0) };
-    let mut planned = made.map_err(|error| crate::refusal(&error, &names))?;
-    crate::proved::one_verdict(&mut planned, &libraries, &places, &format!("{toolchain_folder}/{}", toolchain.rattle))?;
 
     clock.phase("reading the project and planning", begun);
     let begun = Instant::now();
@@ -1296,16 +1323,7 @@ pub fn plan_fault(folder: &str) -> Result<(), String> {
 
 /// `plan_fault` of several libraries of one project at once, which reads each of them and all below once.
 pub fn plans_fault(project_folder: &str, names: &[String]) -> Result<(), String> {
-    let api = Api::open()?;
-    let toolchain_folder = toolchain_folder();
-    let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
-    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
-    let roots: Vec<String> = names.iter().map(|name| format!("crates/{name}")).collect();
-    let libraries = project::libraries(&api, &roots, "", &toolchain, &mut places, true)?;
-    let tools = project::tools(&toolchain, "", "8", &places)?;
-    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
-    plan::plan(&libraries, &tools).map_err(|error| crate::refusal(&error, &names))?;
-    Ok(())
+    planned(&Api::open()?, project_folder, names, true).map(|_| ())
 }
 
 /// The trial of the library in this folder. With `is_costed`, all of the library is checked anew, and the dearest

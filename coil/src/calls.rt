@@ -6,7 +6,7 @@
 
 use crate::sha::hex_digest;
 use crate::store;
-use crate::win::{Api, list, stat};
+use crate::win::{Api, list, stat, touch};
 
 /// A call that no run made in so many days is forgotten.
 const KEPT_DAYS: u64 = 14;
@@ -103,7 +103,7 @@ fn why_not(api: &Api, state: &str, record: &[u8], label: &str) -> String {
     let folder = format!("{state}/calls");
     let last = last_of(api, &folder, label).ok().filter(|file| stat(api, file).is_some())
         .and_then(|file| store::read(&file).ok())
-        .and_then(|name| store::read(&format!("{folder}/{}", String::from_utf8_lossy(&name))).ok());
+        .and_then(|name| store::read_sealed(api, &format!("{folder}/{}", String::from_utf8_lossy(&name))).ok()?);
     match last.as_deref().map(split) {
         Some(Ok((_, _, before, _))) => differs(&parts(before), &parts(record)),
         _ => String::from("no file"),
@@ -116,14 +116,16 @@ pub fn recall(api: &Api, state: &str, record: &[u8], label: &str) -> Result<Answ
     if stat(api, &file).is_none() {
         return Err(why_not(api, state, record, label));
     }
-    let kept = store::read(&file)?;
+    let Some(kept) = store::read_sealed(api, &file)? else {
+        return Err(String::from("its file is damaged"));
+    };
     let (code, has_theorem, made_with, log) = split(&kept)?;
     if keep::has_to_run(made_with, record) {
         return Err(differs(&parts(made_with), &parts(record)));
     }
     let log = String::from_utf8(log.to_vec()).map_err(|_| String::from("its log is no text"))?;
-    // Written anew, so that what is used isn't forgotten. One that can't be written is only forgotten sooner.
-    let _ = store::write(&file, &kept);
+    // So that what is used isn't forgotten. One that can't be dated is only forgotten sooner.
+    let _ = touch(api, &file);
     Ok(Answered { code, has_theorem, log })
 }
 
@@ -135,7 +137,7 @@ pub fn keep(api: &Api, state: &str, record: &[u8], label: &str, answered: &Answe
     let mut kept = head.into_bytes();
     kept.extend_from_slice(record);
     kept.extend_from_slice(answered.log.as_bytes());
-    store::write(&format!("{folder}/{name}"), &kept)?;
+    store::write_sealed(api, &format!("{folder}/{name}"), &kept)?;
     store::write(&last_of(api, &folder, label)?, name.as_bytes())
 }
 

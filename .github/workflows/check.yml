@@ -48,10 +48,12 @@ jobs:
         shell: pwsh
     steps:
       # Coil refuses a source with CR LF line ends.
-      - name: Keep line ends as git has them
+      - &line-ends
+        name: Keep line ends as git has them
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ${{ github.event.repository.name }}
           persist-credentials: false
@@ -71,7 +73,8 @@ jobs:
             git -C $folder checkout -q FETCH_HEAD
           }
 
-      - name: Get the pinned Coil
+      - &pinned-coil
+        name: Get the pinned Coil
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           if ($env:COIL_SHA256 -notmatch '^[0-9a-fA-F]{64}$') {
@@ -110,23 +113,40 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'push') { $words += '--again' }
           coil all @words
 
-      # The other steps take a released Coil. This one takes the sources of this run, on a computer with 4 processors.
-      - name: Build coil from these sources, and let it work
-        if: ${{ !inputs.coil-version }}
-        working-directory: ${{ github.event.repository.name }}
-        env:
-          COIL_TOOLCHAIN: ${{ runner.temp }}\coil\toolchain
-          # On the drive of the toolchain: coil links its files.
-          COIL_HOME: ${{ runner.temp }}\coil
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          coil exe coil out/coil.exe
-          out\coil.exe exe coil out/again.exe
-          out\coil.exe trial judge
-
       - name: Keep the answers
         if: ${{ always() && steps.answers.outputs.cache-primary-key != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\coil\answers
           key: ${{ steps.answers.outputs.cache-primary-key }}
+
+  # The job above takes a released Coil. This one takes the sources of this run, beside it, on a computer with 4 processors.
+  coil:
+    if: ${{ !github.event.repository.private && !inputs.coil-version }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - *line-ends
+      - *checkout
+      - *pinned-coil
+
+      - name: Build coil from these sources, and let it work
+        working-directory: ${{ github.event.repository.name }}
+        env:
+          # On the drive of the toolchain: coil links its files.
+          COIL_HOME: ${{ runner.temp }}\coil
+          COIL_TOOLCHAIN: ${{ runner.temp }}\coil\toolchain
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          coil exe coil out/coil.exe
+          coil exe tests/replay out/replay.exe
+          out\coil.exe exe coil out/again.exe
+          out\coil.exe trial judge
+
+      # A stand-in answers for the prover, so these try coil alone.
+      - name: The tests that need no real prover
+        working-directory: ${{ github.event.repository.name }}
+        run: py -I tests/run.py out/coil.exe out/replay.exe "$env:RUNNER_TEMP\coil\toolchain" "$env:RUNNER_TEMP\tests"

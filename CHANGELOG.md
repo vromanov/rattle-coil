@@ -7,12 +7,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- `coil plan` and `coil plan-trial` take the folders of libraries, as every other command does. They wanted three more
+  words, one of them a file that the help called a toolchain.
+- A step's program runs in a less privileged AppContainer, which doesn't see what Windows opens to every container.
+- A pull request here is merged only after its checks, which now run the tests that need no real prover too.
 - The toolchain's `antt.dll` has 19 commits of [rattle-foundation](https://github.com/rattle-foundation/rattle). `grind`,
   `cc` and `omega` prove more goals, and seven made-up texts that were read otherwise than written are refused. The
   [fork's changelog](https://github.com/vromanov/rattle-windows/blob/main/CHANGELOG.md) names them.
 
 ### Fixed
 
+- A kept answer is taken only as it was written: its file begins with the SHA-256 of the rest. Before, any file in its
+  place gave the exit code 0, also an empty one, as a power cut can leave. An answer that is taken is no longer written
+  again, only dated anew.
+- A verdict whose list of conditions is in words that Coil doesn't know, or is empty, is said to be conditional. It was
+  "the whole crate is proved".
+- `exe --proved` refuses every `cfg` that picks by the target. It let `not(windows)`, `any(unix, ..)`, `target_env`,
+  `target_vendor` and a condition over several lines pass, and the program for Windows took the branch for Linux.
+- A changed pool of `coil all` drops the kept answers, as every other source of Coil does.
+- A folder that isn't there is named as such. It was "Windows error 2".
 - `prepare` takes a toolchain with a file `name` into use only when that file is gone, as docs/commands.md says.
 
 ## [0.1.0] - 2026-12-28

@@ -4,6 +4,7 @@
 //! what a line names and which folder holds the crate, are the proved ones of its `judge`. `trial`, `build`, `bugs`,
 //! `all`, `plan` and `exe` all ask here. Nothing here is promised.
 
+use windows::last_error;
 use crate::win::{Api, call, close, failed, path_units};
 use judge::paths::{self, Place};
 use std::path::Path;
@@ -27,7 +28,8 @@ pub fn real(api: &Api, folder: &str) -> Result<String, String> {
     // Opened only to ask about it (no access), shared with all, the folder itself (FILE_FLAG_BACKUP_SEMANTICS).
     let handle = call(api.kernel.get("CreateFileW"), &[from.as_ptr() as usize, 0, 7, 0, 3, 0x0200_0000, 0]);
     if handle == usize::MAX {
-        return Err(failed(&format!("opening {folder}")));
+        // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND
+        return Err(if matches!(last_error(), 2 | 3) { format!("there is no folder {folder}") } else { failed(&format!("opening {folder}")) });
     }
     let mut units: Vec<u16> = vec![0; 32_768];
     let length = call(api.kernel.get("GetFinalPathNameByHandleW"), &[handle, units.as_mut_ptr() as usize, units.len(), 0]) as u32;
