@@ -129,7 +129,7 @@ text, `coil` and toolchain get it in 0.1 s, in each copy of a repository.
 ## What is proved, and what isn't
 
 `coil` skips a step when nothing that it was made from changed. That decision is itself proved, in
-[`keep`](keep/src/lib.rt):
+[`keep`](crates/keep/src/lib.rt):
 
 ```rust
 pub fn has_to_run(made_with: &[u8], now: &[u8]) -> bool
@@ -142,7 +142,7 @@ the name and digest of each input. The first clause says: a step is skipped only
 says: if both are the same, it is skipped. It holds for every pair, not for those that a test tried.
 
 Also proved: the order of the steps, and that no step or file is forgotten (`plan`), and which crates a program
-needs (`link`).
+needs (`link`). The proved libraries lie in [`crates`](crates).
 
 Not proved:
 
@@ -166,8 +166,8 @@ Not proved:
 ## Build from source and test
 
 ```
-coil exe coil out/coil.exe            # coil itself
-coil all judge keep link plan same table examples/luhn   # the proof and the planted bugs of its libraries
+coil exe coil out/coil.exe      # coil itself
+coil all crates examples/luhn   # the proof and the planted bugs of its libraries
 ```
 
 [The toolchain](docs/toolchain.md) says how to make a toolchain from the sources.

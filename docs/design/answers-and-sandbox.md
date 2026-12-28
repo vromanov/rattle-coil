@@ -11,7 +11,7 @@ The order of the steps comes from the crate `plan`, and whether a step has to ru
 
 `keep` promises that a step is skipped only if the program's digests, all words, and the name and digest of each
 input are those with which its outputs were made. Two different steps never have the same text. No promise says that
-the words are the ones that the compiler needs. `plan/src/check.rt` proves that a theorem's words name each spec and
+the words are the ones that the compiler needs. `crates/plan/src/check.rt` proves that a theorem's words name each spec and
 proof file of its library, and the stand-in of `tests/replay` refuses a call that names other library files than the
 real prover was given.
 

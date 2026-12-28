@@ -103,7 +103,7 @@ library `same` compares the two, and FILE is written only if all of this holds:
   such a pointer.
 - Each byte of the Linux code that isn't padding belongs to an item of the map.
 
-`same` is proved: `coil build same`. What it doesn't cover:
+`same` is proved: `coil build crates/same`. What it doesn't cover:
 
 | Not covered | Why |
 |---|---|

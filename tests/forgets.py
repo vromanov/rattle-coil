@@ -18,11 +18,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import own  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
-PROJECT = HERE.parent
 # What a plan reads of a library.
 PARTS = ("BUILD.bazel", "src", "specs", "lemmas", "proofs")
 STANDARD = "external/rattle+/library"
-# name: (what is forgotten, the text in plan/src/make.rt, what stands for it, the command that asks)
+# name: (what is forgotten, the text in crates/plan/src/make.rt, what stands for it, the command that asks)
 MUTATIONS = {
     "proof_file": (
         "a proof file is no input of a theorem step",
@@ -125,9 +124,8 @@ def main() -> int:
         for name in names:
             meaning, old, new, command = MUTATIONS[name]
             tree = work / name
-            for part in own.crates():
-                shutil.copytree(PROJECT / part, tree / part)
-            source = tree / "plan" / "src" / "make.rt"
+            own.lay(tree)
+            source = tree / "crates/plan/src/make.rt"
             text = source.read_text(encoding="utf-8")
             if text.count(old) != 1:
                 print(f"{name}: the text to mutate is in make.rt {text.count(old)} times")

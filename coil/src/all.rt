@@ -40,7 +40,7 @@ fn named(api: &Api, words: &[String]) -> Result<Vec<(String, String)>, String> {
         if below.is_empty() {
             let crates = format!("{folder}/crates");
             let deeper = Path::new(&crates).is_dir() && !libraries_in(api, &crates)?.is_empty();
-            let hint = if deeper { format!(". Its libraries lie in {word}/crates: name that folder") } else { String::new() };
+            let hint = if deeper { format!(": its libraries lie in {word}/crates, so name that folder") } else { String::new() };
             return Err(format!("no library in {word}{hint}"));
         }
         found.append(&mut below);
