@@ -14,7 +14,7 @@ below the current one, such as `lines`. The crates that they depend on are found
 | `coil trial FOLDER [--full] [--cost]` | shows the open goals of one crate. `--full` shows what is known at each. `--cost` checks all of it anew and names the 10 declarations that take most checking steps |
 | `coil build FOLDER [--full] [--again]` | gives the verdict: proves the crate and all below it |
 | `coil bugs FOLDER [NAME...] [--full] [--again] [--alone]` | says which planted bugs of `bugs.toml` are refused |
-| `coil all FOLDER... [--full] [--again] [--sample]` | `build` and `bugs` of each crate in the folders, and one summary |
+| `coil all FOLDER... [--full] [--again] [--sample]` | `build` and `bugs` of each crate in the folders, and one summary. A folder without crates is refused |
 
 ```
 > coil trial lines
