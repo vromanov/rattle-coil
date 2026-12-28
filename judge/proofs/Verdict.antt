@@ -1,0 +1,11 @@
+-- What a verdict rests on: a list of conditions always gives one. Only lists are here.
+from Prim.Native.Nat use ℕ
+from Rattle.judge.specs use has_marked, is_empty, marked
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+pub some_marked : (mark put : List ℕ) (lines : List (List ℕ)) → has_marked mark lines ≡ true
+  → is_empty (marked mark put lines) ≡ false
+some_marked mark put [] held = absurd (grind only held)
+some_marked mark put (line ∷ rest) held = grind (has_marked, marked, is_empty, some_marked mark put rest)

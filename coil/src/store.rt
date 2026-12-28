@@ -61,6 +61,28 @@ pub fn write(path: &str, data: &[u8]) -> Result<(), String> {
     fs::rename(&new, path).map_err(|error| format!("{path} can't be written: {error}"))
 }
 
+/// The digest of what follows it, and its line end.
+const SEAL: usize = 65;
+
+/// Writes the file with the digest of `data` before it, for an answer that a later run takes without a proof.
+pub fn write_sealed(api: &Api, path: &str, data: &[u8]) -> Result<(), String> {
+    let mut sealed = format!("{}\n", hex_digest(api, data)?).into_bytes();
+    sealed.extend_from_slice(data);
+    write(path, &sealed)
+}
+
+/// What `write_sealed` wrote there, and nothing if the file holds anything else. A computer that loses its power can
+/// leave a file with the right name and length, and zeros in it.
+pub fn read_sealed(api: &Api, path: &str) -> Result<Option<Vec<u8>>, String> {
+    let mut data = read(path)?;
+    if data.len() < SEAL {
+        return Ok(None);
+    }
+    let rest = data.split_off(SEAL);
+    let now = format!("{}\n", hex_digest(api, &rest)?);
+    Ok((!keep::has_to_run(&data, now.as_bytes())).then_some(rest))
+}
+
 /// Deletes the file or the folder with all in it, if it is there. Of a junction only the junction goes.
 pub fn remove(api: &Api, path: &str) -> Result<(), String> {
     // Written below `\\?\`, Windows takes each name as it is, such as one that ends in a dot.

@@ -48,12 +48,14 @@ FORMS = {
     "unix": ("#[cfg(unix)]\npub const N: u8 = 1;\n#[cfg(not(unix))]\npub const N: u8 = 2;\n", 1),
     "family": ("\n#[cfg(any(test, target_family = \"wasm\"))]\npub const N: u8 = 1;\n", 2),
     "env": ("#[cfg(not(target_env = \"sgx\"))]\npub const N: u8 = 1;\n", 1),
+    "vendor": ("#[cfg(target_vendor = \"pc\")]\npub const N: u8 = 1;\n", 1),
+    "lines": ("#[cfg(any(\n    test,\n    windows\n))]\npub const N: u8 = 1;\n", 1),
     "attribute": ("#[cfg_attr(windows, allow(dead_code))]\npub const N: u8 = 1;\n", 1),
 }
 # Words that look like it and pick nothing by the target.
 LOOKALIKES = ("// #[cfg(windows)]\n/* cfg!(unix) /* nested */ cfg(target_os) */\n"
               "pub const TEXT: &str = \"#[cfg(windows)]\";\npub const RAW: &str = r#\"a \" cfg!(unix)\"#;\n"
-              "#[cfg(test)]\npub const IN_TESTS: u8 = 1;\npub fn windows(unix: u8) -> u8 {\n    unix\n}\n")
+              "#[cfg(test)]\npub const IN_TESTS: u8 = 1;\n#[cfg(target_arch = \"x86_64\")]\npub const WIDE: u8 = 1;\npub fn windows(unix: u8) -> u8 {\n    unix\n}\n")
 
 
 def check(name: str, holds: bool, detail: str = "") -> None:

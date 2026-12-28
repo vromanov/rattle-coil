@@ -54,7 +54,8 @@ they read the files themselves.
   toolchain, the shared parts and its own stage, and the stage is made to hold the inputs of the step and nothing else.
   Besides them a trial reads the prover's cache, which lets it skip a proof that it checked before and so saves time
   alone. A call that no run made or took for 14 days is forgotten.
-- A file of a kept call or refusal says how long its parts are, and one that doesn't end there isn't taken.
+- Each kept answer, refusal and call begins with the SHA-256 of what follows. One that holds anything else, as a file
+  can after a power cut, isn't taken, and the question is asked again.
   When a run takes no kept refusal or call, the log of times of the state says why: there is none, or the first
   part of the key that differs from what was kept last.
 
@@ -74,7 +75,8 @@ file. The next run says what was deleted.
 ## The sandbox
 
 A step's program runs in a Windows AppContainer without network, with at most 8 processors and 14 GB, in a folder of
-its own, the **stage**. If `coil` ends, its programs end.
+its own, the **stage**. The container is a less privileged one (LPAC): what Windows opens to every AppContainer stays
+shut for it, except what it also opens to these, such as its own libraries in `System32`. If `coil` ends, its programs end.
 
 Before a step, the stage is made to hold the step's declared inputs and nothing else. So a step that reads anything
 else by name fails at once.
@@ -91,9 +93,9 @@ one for a symbolic link that it can't read.
 
 | The sandbox may | Where |
 |---|---|
-| read | the toolchain and the shared part |
+| read | the toolchain, the shared part, and what Windows opens to every less privileged container |
 | change | the stages of its own project |
-| nothing else | your project is copied into the stage, and is never changed |
+| not reach | your project: it is copied into the stage, and is never changed |
 
 A folder of the prover's outputs has to tell upper from lower case. Windows sets that only for someone with full
 control of the folder, so `coil` grants it to you where your disk gives less.

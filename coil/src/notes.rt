@@ -15,8 +15,14 @@ pub const PICKED: &str = "a `cfg` picks code by the target here, and what Window
 pub const PARTLY: &str = "verdict: proved for Linux, but not what a `cfg` gives Windows";
 const ALONE: &str = "`targets` names x86_64-windows alone, but the verdict is about the Linux build";
 
-/// The names in a `cfg` that pick by the target.
-const TARGET_NAMES: [&str; 5] = ["target_os", "target_family", "target_env", "windows", "unix"];
+/// What a `cfg` can ask of the target that has one answer for Linux and Windows, as both are x86-64 here.
+const SAME_FOR_BOTH: [&str; 5] =
+    ["target_arch", "target_endian", "target_feature", "target_has_atomic", "target_pointer_width"];
+
+/// Whether this name in a `cfg` picks by the target. A `target_` that is new here counts too.
+fn is_of_the_target(name: &str) -> bool {
+    matches!(name, "windows" | "unix") || (name.starts_with("target_") && !SAME_FOR_BOTH.contains(&name))
+}
 
 pub struct Notes {
     pub lines: Vec<String>,
@@ -137,7 +143,7 @@ fn picks(words: &[(Word, usize)]) -> Vec<usize> {
                 Word::Mark(')') => depth -= 1,
                 // Behind the first `,` of a `cfg_attr` stands what it gives, not what picks.
                 Word::Mark(',') if depth == 1 && name == "cfg_attr" => break,
-                Word::Name(inside) if TARGET_NAMES.contains(&inside.as_str()) => {
+                Word::Name(inside) if is_of_the_target(inside) => {
                     found.push(*line);
                     break;
                 }
@@ -149,6 +155,11 @@ fn picks(words: &[(Word, usize)]) -> Vec<usize> {
         }
     }
     found
+}
+
+/// Whether the source has a `cfg` that picks by the target.
+pub fn names_the_target(source: &str) -> bool {
+    !picks(&words(source)).is_empty()
 }
 
 /// The line of a `#![targets(..)]` that names Windows and nothing else.

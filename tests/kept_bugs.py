@@ -167,7 +167,7 @@ for kept in cut:
     kept.write_bytes(kept.read_bytes()[:-100])
 before_cut = len(logged())
 as_new_coil("cut calls", ALL)
-check("cut calls: the log says why", "doesn't end where its head says" in logged()[before_cut:], logged()[before_cut:][-800:])
+check("cut calls: the log says why", "its file is damaged" in logged()[before_cut:], logged()[before_cut:][-800:])
 # Another prover: its digest is a part of each call's record. The stand-in answers as it did.
 with (toolchain / "external/rattle+/antt.dll").open("ab") as prover:
     prover.write(b"changed")

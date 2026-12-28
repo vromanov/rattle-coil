@@ -5,7 +5,7 @@ job is skipped.
 
 | File | Runs on | What it does |
 |---|---|---|
-| [check.yml](../.github/workflows/check.yml) | pull requests and `main`, here and in the repositories that call it | `coil all` with a released Coil |
+| [check.yml](../.github/workflows/check.yml) | pull requests and `main`, here and in the repositories that call it | `coil all` with a released Coil. Here also, beside it: Coil from these sources builds itself, and the tests that need no real prover |
 | [release.yml](../.github/workflows/release.yml) | a tag `v*` here | drafts a release with Coil's zip |
 | [release-program.yml](../.github/workflows/release-program.yml) | called on a tag `v*` of a program | drafts a release with the program's zip |
 | [callers/](callers) | | the files that the other repositories take into their `.github/workflows/` |

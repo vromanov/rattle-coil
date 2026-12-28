@@ -12,7 +12,7 @@ use crate::store::{self, Store};
 use crate::trial::{Opened, text, texts};
 use plan::{Kind, Step};
 use std::collections::BTreeMap;
-use crate::win::{Api, IS_FOLDER, list, local_time, program_path, stat};
+use crate::win::{Api, IS_FOLDER, list, local_time, program_path, stat, touch};
 
 /// An answer that no run asked for in so many days is deleted.
 const KEPT_DAYS: u64 = 30;
@@ -220,7 +220,7 @@ impl Question {
     /// question and what was said.
     pub fn keep_refusal(&self, said: &str) -> Result<(), String> {
         let kept = format!("{} {}\n{}{said}", self.text.len(), said.len(), self.text);
-        store::write(&self.kept(), kept.as_bytes())?;
+        store::write_sealed(&self.api, &self.kept(), kept.as_bytes())?;
         let folder = format!("{}/answers", crate::trial::home());
         store::write(&calls::last_of(&self.api, &folder, &self.label)?, self.key.as_bytes())
     }
@@ -231,11 +231,13 @@ impl Question {
         if stat(&self.api, &kept).is_none() {
             return Err(self.why_not());
         }
-        let data = store::read(&kept)?;
+        let Some(data) = store::read_sealed(&self.api, &kept)? else {
+            return Err(String::from("its file is damaged"));
+        };
         let Some((_, said)) = split_refusal(&data) else {
             return Err(String::from("its file doesn't end where its head says"));
         };
-        let _ = store::write(&kept, &data);
+        let _ = touch(&self.api, &kept);
         Ok(String::from_utf8_lossy(said).into_owned())
     }
 
@@ -244,7 +246,7 @@ impl Question {
         let folder = format!("{}/answers", crate::trial::home());
         let last = calls::last_of(&self.api, &folder, &self.label).ok().filter(|file| stat(&self.api, file).is_some())
             .and_then(|file| store::read(&file).ok())
-            .and_then(|key| store::read(&format!("{folder}/{}", String::from_utf8_lossy(&key))).ok());
+            .and_then(|key| store::read_sealed(&self.api, &format!("{folder}/{}", String::from_utf8_lossy(&key))).ok()?);
         match last.as_deref().and_then(split_refusal) {
             Some((before, _)) => calls::differs(&lines(&String::from_utf8_lossy(before)), &lines(&self.text)),
             None => String::from("no file"),
@@ -357,12 +359,13 @@ impl Question {
         format!("{}/answers/{}", crate::trial::home(), self.key)
     }
 
-    /// The answer that an earlier run of the same question had, if it is kept. It is kept anew from now.
+    /// The answer that an earlier run of the same question had, if it is kept, whole and as it was written. Its days are
+    /// counted anew from now.
     pub fn recall(&self) -> Option<String> {
         let kept = self.kept();
-        let answer = store::read(&kept).ok()?;
-        let _ = store::write(&kept, &answer);
-        Some(String::from_utf8_lossy(&answer).into_owned())
+        let answer = store::read_sealed(&self.api, &kept).ok()??;
+        let _ = touch(&self.api, &kept);
+        String::from_utf8(answer).ok()
     }
 
     /// Whether the files are still those of the question: those of the project, and the copies in `store` that the run
@@ -395,7 +398,7 @@ impl Question {
             "{}Known since {}: the text, coil and the toolchain are the same. --again checks anew\n",
             answer.text, local_time(&self.api)
         );
-        store::write(&kept, text.as_bytes())?;
+        store::write_sealed(&self.api, &kept, text.as_bytes())?;
         let folder = format!("{}/answers", crate::trial::home());
         let now = stat(&self.api, &kept).map_or(0, |(_, _, written)| written);
         for entry in list(&self.api, &folder)? {

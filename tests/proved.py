@@ -65,17 +65,24 @@ fn main() {
     println!("{}", system::name());
 }
 """
-# Only a `.rs` file can name the system in a `cfg`.
-SYSTEM = """#[cfg(target_os = "linux")]
-pub fn name() -> &'static str {
-    "linux"
+# Only a `.rs` file can name the system in a `cfg`. What holds on Linux, and what holds on Windows, in each form.
+CONDITIONS = {
+    "the system": ('target_os = "linux"', 'target_os = "windows"'),
+    "a name alone": ("unix", "windows"),
+    "not": ("not(windows)", "not(unix)"),
+    "any": ("any(unix, test)", "all(not(test), not(unix))"),
+    "the vendor": ('not(target_vendor = "pc")', 'target_vendor = "pc"'),
+    "the environment": ('not(target_env = "msvc")', 'target_env = "msvc"'),
+    "several lines": ('\n    target_os = "linux"\n', '\n    target_os = "windows"\n'),
 }
 
-#[cfg(target_os = "windows")]
-pub fn name() -> &'static str {
-    "windows"
-}
-"""
+
+def of_the_system(form: str) -> str:
+    """A source with one function for each system, picked by this form of a condition."""
+    parts = zip(CONDITIONS[form], ("linux", "windows"))
+    return "\n".join(f"#[cfg({condition})]\npub fn name() -> &'static str {{\n    \"{name}\"\n}}\n" for condition, name in parts)
+
+
 # The port's smallest `asm fn`, which a file of MIR can't hold.
 ASSEMBLY = {
     "src/main.rt": """#![targets("x86_64-linux")]
@@ -305,14 +312,15 @@ if len(states) == 1:
 
 # ---- what is refused
 
-for name, source, words in (("foreign", EXTERN, "which is foreign"), ("branch", BRANCH, "`cfg` on the system")):
-    crate = write_crate(name, source)
-    if name == "branch":
-        (crate / "src" / "system.rs").write_text(SYSTEM, encoding="utf-8", newline="\n")
-    made = scratch / "out" / f"{name}.exe"
+crate, made = write_crate("foreign", EXTERN), scratch / "out" / "foreign.exe"
+code, said = run("exe", crate, made, "--proved")
+check("a program with foreign code is refused", code != 0 and "which is foreign" in said and not made.exists(), f"{code} {said[-500:]}")
+crate, made = write_crate("branch", BRANCH), scratch / "out" / "branch.exe"
+for form in CONDITIONS:
+    (crate / "src" / "system.rs").write_text(of_the_system(form), encoding="utf-8", newline="\n")
     code, said = run("exe", crate, made, "--proved")
-    check(f"a program with {'foreign code' if name == 'foreign' else 'a `cfg`'} is refused",
-          code != 0 and words in said and not made.exists(), f"{code} {said[-500:]}")
+    check(f"a program with a `cfg` is refused, {form}",
+          code != 0 and "`cfg` on the system" in said and not made.exists(), f"{code} {said[-500:]}")
 
 crate = write_crate("assembly", ASSEMBLY["src/main.rt"])
 for file in ("specs/Lib.antt", "proofs/Lib.antt"):

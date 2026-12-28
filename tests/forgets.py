@@ -8,6 +8,7 @@ toolchain folder, whose standard library the plans read, and CRATES a folder of 
 `crates` of rattle-base. The exit code is 0 if every mutated coil refuses to give the plan.
 """
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -78,24 +79,29 @@ def copy_parts(source: pathlib.Path, target: pathlib.Path) -> None:
 
 
 def lay_root(root: pathlib.Path, toolchain: pathlib.Path, crates: pathlib.Path) -> None:
-    """The folder that the plans are asked in: the crates in `crates`, and the standard library."""
+    """The folder that the plans are asked in: the crates in `crates`, and a toolchain that has the standard library alone."""
+    root.mkdir(parents=True)
+    shutil.copyfile(HERE / "toolchain.txt", root / "toolchain.txt")
     for library in sorted((toolchain / STANDARD).iterdir()):
         copy_parts(library, root / STANDARD / library.name)
     for crate in sorted(crates.iterdir()):
         if (crate / "BUILD.bazel").is_file():
             copy_parts(crate, root / "crates" / crate.name)
+    # A plan asks the compiler whether it writes maps.
+    (root / STANDARD).parent.joinpath("rattle").write_bytes(b"")
 
 
-def build(coil: pathlib.Path, tree: pathlib.Path) -> subprocess.CompletedProcess[str]:
+def build(coil: pathlib.Path, tree: pathlib.Path, toolchain: pathlib.Path) -> subprocess.CompletedProcess[str]:
     (tree / "out").mkdir()
     words = ["exe", str(tree / "coil"), str(tree / "out" / "coil.exe")]
-    return subprocess.run([str(coil), *words], capture_output=True, text=True)
+    environment = os.environ | {"COIL_TOOLCHAIN": str(toolchain), "COIL_HOME": str(tree.parent / "home")}
+    return subprocess.run([str(coil), *words], env=environment, capture_output=True, text=True)
 
 
 def ask(coil: pathlib.Path, command: str, root: pathlib.Path) -> subprocess.CompletedProcess[str]:
     folders = ["crates/words"] if command == "plan-trial" else sorted(f"crates/{p.name}" for p in (root / "crates").iterdir())
-    toolchain = (HERE / "toolchain.txt").as_posix()
-    return subprocess.run([str(coil), command, toolchain, "", "8", *folders], cwd=root, capture_output=True, text=True)
+    environment = os.environ | {"COIL_TOOLCHAIN": str(root), "COIL_HOME": str(root.parent / "home")}
+    return subprocess.run([str(coil), command, *folders], cwd=root, env=environment, capture_output=True, text=True)
 
 
 def main() -> int:
@@ -128,7 +134,7 @@ def main() -> int:
                 failed += 1
                 continue
             source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
-            built = build(coil, tree)
+            built = build(coil, tree, toolchain)
             if built.returncode:
                 print(f"{name}: broken, it doesn't build: {(built.stdout + built.stderr)[-300:]}")
                 failed += 1

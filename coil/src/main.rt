@@ -68,7 +68,7 @@ use plan::{Error, Kind, Step};
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: coil new FOLDER\n       coil new --program FOLDER\n       coil new --extremes FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO|FOLDER...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full] [--cost]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again] [--alone]\n       coil all FOLDER... [--full] [--again] [--sample]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain] [--full]\n       coil exe CRATE FILE.exe --proved [--layer]\n       coil same LINUX WINDOWS\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil dll FORK FOLDER\n       coil rattle FORK FOLDER\n       coil plan TOOLCHAIN PREFIX THREADS FOLDER...\n       coil plan-trial TOOLCHAIN PREFIX THREADS FOLDER\n       coil help\n       coil version";
+const USAGE: &str = "usage: coil new FOLDER\n       coil new --program FOLDER\n       coil new --extremes FOLDER\n       coil promises FOLDER\n       coil needless FOLDER [--lemmas] [--write FOLDER] [--again]\n       coil find FOLDER [GOAL...] [--again]\n       coil lazy FOLDER [FUNCTION...] [--full] [--again]\n       coil run CRATE[:NAME] [WORD...]\n       coil extremes CRATE[:NAME]\n       coil look WORD...\n       coil examples PATTERN...\n       coil docs [NAME...]\n       coil show FILE:FROM-TO|FOLDER...\n       coil authors PORT TOOLCHAIN\n       coil trial FOLDER [--full] [--cost]\n       coil build FOLDER [--full] [--again]\n       coil bugs FOLDER [NAME...] [--full] [--again] [--alone]\n       coil all FOLDER... [--full] [--again] [--sample]\n       coil prepare [TOOLCHAIN] [--full]\n       coil exe CRATE[:NAME] FILE [--target x86_64-linux] [--plain] [--full]\n       coil exe CRATE FILE.exe --proved [--layer]\n       coil same LINUX WINDOWS\n       coil lay LINES PORT PROGRAMS [FOLDER]\n       coil dll FORK FOLDER\n       coil rattle FORK FOLDER\n       coil plan FOLDER...\n       coil plan-trial FOLDER\n       coil help\n       coil version";
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -133,17 +133,22 @@ fn refusal(error: &Error, names: &[String]) -> String {
     }
 }
 
-/// `trial` gives the steps of a trial of the first folder's library, and not those of the whole project.
-fn show_plan(toolchain: &str, prefix: &str, threads: &str, folders: &[String], trial: bool) -> Result<(), String> {
-    let toolchain = project::toolchain(toolchain)?;
-    let mut places = project::Places { project: String::new(), toolchain: String::new(), crates: crates::Known::new() };
-    let libraries = project::libraries(&win::Api::open()?, folders, prefix, &toolchain, &mut places, !trial)?;
-    let tools = project::tools(&toolchain, prefix, threads, &places)?;
-    let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();
-    // The folders that were named come first among the libraries.
-    let planned = if trial { plan::trial(&libraries, &tools, 0) } else { plan::plan(&libraries, &tools) };
-    let made = planned.map_err(|error| refusal(&error, &names))?;
-    let out = shown(&made.steps, &names);
+/// Prints the steps of a build of these libraries, or of a trial of the first. All lie in the folder of one project.
+fn show_plan(folders: &[String], is_trial: bool) -> Result<(), String> {
+    let api = win::Api::open()?;
+    let mut project = None;
+    let mut asked = Vec::new();
+    for folder in folders {
+        let (its, name) = trial::library_folder(&api, folder)?;
+        if project.as_ref().is_some_and(|known| *known != its) {
+            return Err(format!("{folder} lies in another folder than the libraries before it: ask for each project alone"));
+        }
+        project = Some(its);
+        asked.push(name);
+    }
+    let made = trial::planned(&api, &project.unwrap_or_default(), &asked, !is_trial)?.with_one_verdict()?;
+    let names: Vec<String> = made.libraries.iter().map(|library| text(&library.name)).collect();
+    let out = shown(&made.plan.steps, &names);
     std::io::stdout().write_all(out.as_bytes()).map_err(|error| format!("the plan can't be printed: {error}"))
 }
 
@@ -211,8 +216,8 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
-    // The toolchain is settled once, before anything reads it. The commands that name their own don't take one.
-    if !matches!(words.first().map(String::as_str), Some("lay" | "plan" | "plan-trial")) {
+    // The toolchain is settled once, before anything reads it. `lay` makes one, and takes none.
+    if words.first().map(String::as_str) != Some("lay") {
         let asked = match words.as_slice() {
             [command, rest @ ..] if command == "prepare" => rest.iter().find(|word| !is_flag(word)).map(String::as_str),
             _ => None,
@@ -309,12 +314,8 @@ fn main() -> ExitCode {
         }
         // Started by a run for what it mustn't wait for, and no command of a user.
         [command, words @ ..] if command == "sweep" => return answered(tidy::sweep(words)),
-        [command, toolchain, prefix, threads, folders @ ..] if command == "plan" && !folders.is_empty() => {
-            show_plan(toolchain, prefix, threads, folders, false)
-        }
-        [command, toolchain, prefix, threads, folder] if command == "plan-trial" => {
-            show_plan(toolchain, prefix, threads, std::slice::from_ref(folder), true)
-        }
+        [command, folders @ ..] if command == "plan" && !folders.is_empty() => show_plan(folders, false),
+        [command, folder] if command == "plan-trial" => show_plan(std::slice::from_ref(folder), true),
         _ => {
             let toolchain = trial::toolchain_folder();
             let name = project::name_of(&toolchain).map(|name| format!(" ({name})")).unwrap_or_default();

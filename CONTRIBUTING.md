@@ -46,6 +46,8 @@ py -I tests/target_note.py out/coil.exe EMPTY TOOLCHAIN          # a verdict say
 py -I tests/forgets.py out/coil.exe EMPTY TOOLCHAIN CRATES       # a plan that forgets a step is refused
 py -I tests/sample.py out/coil.exe NEW TOOLCHAIN                 # `all --sample` runs the marked bugs alone
 py -I tests/container.py out/coil.exe EMPTY TOOLCHAIN            # runs at once start their programs, none fails
+py -I tests/damaged.py out/coil.exe EMPTY TOOLCHAIN              # a damaged file is no answer
+py -I tests/plan.py out/coil.exe EMPTY TOOLCHAIN                 # `plan` takes the folders that all commands take
 py -I tests/licenses.py SCRATCH                                  # a release's missing license is named
 py -I tests/archive.py EMPTY                                     # what the zip of a release holds
 py -I tests/misfit.py out/coil.exe SCRATCH NEW TOOLCHAIN         # a fault of bugs.toml is told first
@@ -132,9 +134,8 @@ clause that a lazy body also meets says too little. Each new promise gets a plan
 - A pull request with passing checks is merged by squash, and the branch is deleted.
 - Outside contributors work in a fork.
 
-The full check runs on your computer. GitHub gives a free account no branch rules for a private repository, so while
-this repository is private the flow is kept by hand. Once it is public, the maintainer turns the rules on with one
-command:
+GitHub keeps this flow: no push to `main`, and no merge before the checks `crates` and `coil` have passed. The
+maintainer sets that up with one command:
 
 ```
 gh api repos/{owner}/{repo}/rulesets --method POST --input .github/ruleset.json

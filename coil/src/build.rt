@@ -79,7 +79,10 @@ fn given(store: &Store, planned: &plan::Plan, libraries: &[plan::Library]) -> Re
     }
     // A program's plan has one step of a verdict, which lists what it takes as given.
     for axioms in written.iter().filter(|file| file.ends_with(".verdict.axioms")) {
-        for line in String::from_utf8_lossy(&store::read(&kept(axioms))?).lines() {
+        let list = store::read(&kept(axioms))?;
+        let list = String::from_utf8_lossy(&list);
+        // The compiler writes this file only if the verdict takes something as given. So an empty one says that too.
+        for line in if list.trim().is_empty() { "an empty list" } else { &*list }.lines() {
             lines.push(format!("=== listed {line}").into_bytes());
         }
     }
