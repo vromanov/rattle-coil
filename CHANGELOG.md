@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `target_vendor` and a condition over several lines pass, and the program for Windows took the branch for Linux.
 - A changed pool of `coil all` drops the kept answers, as every other source of Coil does.
 - A folder that isn't there is named as such. It was "Windows error 2".
+- A home on another drive than the toolchain is named, with the two ways out. It was "linking ... failed, Windows error 17".
 - `coil all` refuses a folder without libraries. Beside other folders it was left out without a word, and the run ended
   well.
 - `prepare` takes a toolchain with a file `name` into use only when that file is gone, as docs/commands.md says.

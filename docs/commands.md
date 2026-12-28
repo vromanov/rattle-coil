@@ -287,6 +287,9 @@ The path of the home can have 100 characters at most, that of the toolchain 90, 
 toolchain, as that of a release does. A command that would write below a longer one says so and ends with 2: Windows ends
 a path at 260 characters. A project's folder can lie deeper.
 
+The home and the toolchain have to lie on one drive: `coil` links the toolchain's files into the home. If they don't, a
+`build` says so and ends with 2.
+
 If the home's drive has clusters over 64 KB, `coil` says so once a day at most: see [dev-drive.md](dev-drive.md).
 
 | Variable | Meaning |
