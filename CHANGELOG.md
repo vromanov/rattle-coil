@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `coil plan` and `coil plan-trial` take the folders of libraries, as every other command does. They wanted three more
   words, one of them a file that the help called a toolchain.
 - A step's program runs in a less privileged AppContainer, which doesn't see what Windows opens to every container.
+- Coil's proved libraries lie in `crates/`: `coil all crates` in a checkout proves them all.
 - A pull request here is merged only after its checks, which now run the tests that need no real prover too.
 - The toolchain's `antt.dll` has 19 commits of [rattle-foundation](https://github.com/rattle-foundation/rattle). `grind`,
   `cc` and `omega` prove more goals, and seven made-up texts that were read otherwise than written are refused. The

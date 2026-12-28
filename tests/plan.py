@@ -62,7 +62,7 @@ check("`all` refuses a folder without libraries beside another", code == 2 and "
 (scratch / "whole").mkdir()
 other.rename(scratch / "whole" / "crates")
 code, said = run(scratch, "all", "one", "whole")
-check("and says where they lie", code == 2 and "Its libraries lie in whole/crates" in said, f"{code} {said[-400:]}")
+check("and says where they lie", code == 2 and "no library in whole: its libraries lie in whole/crates" in said, f"{code} {said[-400:]}")
 
 print(f"{len(failed)} failed")
 sys.exit(1 if failed else 0)

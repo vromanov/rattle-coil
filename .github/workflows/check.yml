@@ -107,7 +107,7 @@ jobs:
       - name: coil all
         working-directory: ${{ github.event.repository.name }}
         env:
-          FOLDERS: ${{ inputs.folders || 'judge keep link plan same table examples/luhn' }}
+          FOLDERS: ${{ inputs.folders || 'crates examples/luhn' }}
         run: |
           $words = @(-split $env:FOLDERS)
           if ($env:GITHUB_EVENT_NAME -eq 'push') { $words += '--again' }
@@ -144,7 +144,7 @@ jobs:
           coil exe coil out/coil.exe
           coil exe tests/replay out/replay.exe
           out\coil.exe exe coil out/again.exe
-          out\coil.exe trial judge
+          out\coil.exe trial crates/judge
 
       # A stand-in answers for the prover, so these try coil alone.
       - name: The tests that need no real prover

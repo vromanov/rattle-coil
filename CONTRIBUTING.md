@@ -12,12 +12,15 @@ it has to do.
 You need a `coil.exe` to build `coil`, see [the toolchain](docs/toolchain.md). In the root of the repository:
 
 ```
-coil exe coil out/coil.exe            # the changed coil
-coil all judge keep link plan same table examples/luhn   # the proof and the planted bugs of its libraries
+coil exe coil out/coil.exe     # the changed coil
+coil all crates examples/luhn  # the proof and the planted bugs of its libraries
 ```
 
 While you work, `coil all ... --sample` is the quicker check: every library is built, and the bugs run of the libraries
 alone whose `bugs.toml` begins with `sample = true`. A pull request and a release take the whole `all`.
+
+What decides lies in `crates`, the proved libraries. `coil` itself starts programs and moves files. The file
+`crates.paths` tells `coil` where the libraries are.
 
 The tests try `out/coil.exe` on folders that they make. They need Python. `SCRATCH` is a folder for their files,
 `EMPTY` one that doesn't exist yet, and `CRATES` the folder `crates` of rattle-base.
@@ -143,7 +146,7 @@ gh api repos/{owner}/{repo}/rulesets --method POST --input .github/ruleset.json
 
 ## A pull request needs
 
-- `coil all judge keep link plan same table examples/luhn` as wanted,
+- `coil all crates examples/luhn` as wanted,
 - for a new or changed promise, a planted bug that it refuses,
 - a line in [CHANGELOG.md](CHANGELOG.md) under `Unreleased`, if a user notices the change.
 

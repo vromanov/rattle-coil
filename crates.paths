@@ -1,0 +1,2 @@
+# Where `//crates/NAME` in a rule of `coil/` lies. Coil looks beside the crate that names it, and in each folder here.
+crates

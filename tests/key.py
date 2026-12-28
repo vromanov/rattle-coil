@@ -21,7 +21,6 @@ coil, project, scratch, toolchain = (pathlib.Path(word).resolve() for word in sy
 for given in (toolchain,):
     if given.parent.name == "toolchains" and (given.parent.parent / "current").is_file():
         sys.exit(f"{given} is the installed toolchain that all runs use: give this test a toolchain of its own")
-repository = pathlib.Path(__file__).resolve().parents[1]
 environment = {name: value for name, value in os.environ.items() if not name.startswith("COIL_")}
 environment |= {"COIL_HOME": str(scratch), "COIL_TOOLCHAIN": str(toolchain)}
 # No clean-up goes on after a run: the test looks at its folders, and deletes them.
@@ -43,8 +42,7 @@ def run(program: pathlib.Path, *words: str) -> tuple[int, str]:
 
 
 source = scratch / "source"
-for crate in own.crates():
-    shutil.copytree(repository / crate, source / crate)
+own.lay(source)
 shutil.copytree(project / "steps", scratch / "project/steps")
 
 
@@ -88,7 +86,7 @@ check("each source that says it is out is out", not half, ", ".join(half))
 for number, file in enumerate(out):
     name = file.relative_to(source).as_posix()
     changed(f"a comment in {name}, which is out: the answer is kept", f"out{number}.exe", name, True)
-changed("a comment in judge: it asks again", "judge.exe", "judge/src/lib.rt", False)
+changed("a comment in judge: it asks again", "judge.exe", "crates/judge/src/lib.rt", False)
 changed("a comment in the build: it asks again", "build.exe", "coil/src/build.rt", False)
 changed("a new module that no list names: it asks again", "new.exe", "coil/src/later.rt", False, b"//! Later.\n")
 
