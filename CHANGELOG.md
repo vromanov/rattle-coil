@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `coil trial`, `bugs` and the other commands take the crates of a checkout of Rattle itself. They read `logic`, labels such
+  as `//compiler/backend/bodies:mir_library`, and sources that a rule writes. A crate whose `logic` lacks a library that it or
+  a crate below takes is refused, and so is a checkout whose library or logic isn't the toolchain's.
+
 ### Changed
 
 - `coil plan` and `coil plan-trial` take the folders of libraries, as every other command does. They wanted three more

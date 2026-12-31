@@ -21,6 +21,7 @@ from aside import discard  # noqa: E402
 
 # The words of each test, and whether it takes a test toolchain.
 WORDS: dict[str, list[str]] = {
+    "checkout": ["{coil}", "{work}/checkout"],
     "pool": ["{coil}", "{work}", "{toolchain}"],
     "few_files": ["{coil}", "{work}", "{toolchain}"],
     "licenses": ["{work}"],

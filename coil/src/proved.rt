@@ -40,9 +40,8 @@ fn source_with<'a>(libraries: impl Iterator<Item = &'a Library>, places: &Places
         if !folder.starts_with("crates/") {
             continue;
         }
-        let real = places.real(&folder);
         for file in texts(&library.sources) {
-            let data = store::read(&format!("{real}/{file}"))?;
+            let data = store::read(&format!("{}/{file}", places.part(&folder, &file)))?;
             if holds(&String::from_utf8_lossy(&data)) {
                 return Ok(Some(format!("{}/{file}", text(&library.name))));
             }
@@ -233,7 +232,7 @@ fn refusal(api: &Api, folder: &str) -> Result<(String, String), String> {
              coil 0.1.0 or later can, named in COIL_TOOLCHAIN"
         ));
     }
-    let mut places = Places { project: folder.clone(), toolchain: toolchain_folder, crates: Known::new() };
+    let mut places = Places { project: folder.clone(), toolchain: toolchain_folder, crates: Known::new(), generated: Vec::new() };
     let libraries = project::libraries(api, &[format!("crates/{name}")], "", &toolchain, &mut places, true)?;
     // The MIR is that of the Linux build, so the program for Windows would take the branch for Linux.
     if let Some(source) = source_with(libraries.iter(), &places, notes::names_the_target)? {

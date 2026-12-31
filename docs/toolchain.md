@@ -58,6 +58,19 @@ yourself is taken by `COIL_TOOLCHAIN` only.
 On a computer with 32 processors it takes about 4 minutes and up to 23 GB of memory. It needs about 12 GB of free
 memory: with little more than that it proves one part at a time, in about 7 minutes.
 
+## The crates of Rattle itself
+
+Many crates of Rattle's own repository name a `logic`: libraries that their proofs take beside the ones that each crate has.
+A toolchain for them is laid from that checkout, with two more kinds of line in the list:
+
+| Line | What it says |
+|---|---|
+| `more NAME=external/rattle+/FOLDER` | a library of the logic that only a crate takes whose `logic` names it. After the `logic` lines, each behind those that it imports |
+| `typed_later --then-typing` | the word that a newer compiler wants of a library's theorem, since a later step types its statics |
+
+`coil` refuses a checkout whose standard library or logic isn't the toolchain's. For the few crates whose sources a rule
+writes, run `generate_sources` of Rattle's `bootstrap/steps.sh` first: `coil` reads them from `build`.
+
 ## The C compiler
 
 `coil rattle` builds the port's layer for Linux's system calls, which is C and assembly. It takes GCC 13.2.0 and
