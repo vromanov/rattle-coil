@@ -180,6 +180,37 @@ fn unnamed(text: &str, comment: &str, more: &[String], named: &[String]) -> Opti
     None
 }
 
+/// Fails if a crate comes from a checkout of Rattle whose standard library or logic isn't the toolchain's: its proofs would be
+/// about other texts than the ones that lie beside it.
+fn check_checkout(root: &str, tools: &Toolchain, places: &Places) -> Result<(), String> {
+    let mut pairs = Vec::new();
+    for name in ["core", "os", "access", "global", "alloc", "heap", "std"] {
+        for part in ["src", "specs", "lemmas", "proofs"] {
+            pairs.push((format!("library/{name}"), format!("{}/{name}", tools.library), part, ""));
+        }
+    }
+    for one in &tools.logic {
+        // The call table isn't there: `lay` makes it from the model of x86.
+        if let Some((_, folder)) = one.split_once("=external/rattle+/") {
+            pairs.push((String::from(folder), format!("external/rattle+/{folder}"), ".", ".antt"));
+        }
+    }
+    for (own, laid, part, ending) in pairs {
+        let here = if own.starts_with("x86-model/") { format!("{root}/../{own}") } else { format!("{root}/{own}") };
+        let there = places.real(&laid);
+        let (mine, its) = (rules::files(&here, part, ending)?, rules::files(&there, part, ending)?);
+        let differing = if mine == its {
+            mine.into_iter().find(|file| fs::read(format!("{here}/{file}")).ok() != fs::read(format!("{there}/{file}")).ok())
+        } else {
+            mine.iter().find(|file| !its.contains(file)).or_else(|| its.iter().find(|file| !mine.contains(file))).cloned()
+        };
+        if let Some(file) = differing {
+            return Err(format!("{here}/{file} isn't what the toolchain {} has: `coil lay` one from this checkout", places.toolchain));
+        }
+    }
+    Ok(())
+}
+
 /// The libraries that the `logic` of the crate's rule names. It fails if the crate takes another one, which Bazel refuses,
 /// or if the toolchain lacks one.
 fn check_logic(places: &Places, folder: &str, rule: &Rule, library: &Library, tools: &Toolchain) -> Result<Vec<String>, String> {
@@ -301,6 +332,10 @@ pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain,
             let real = places.real(folder);
             places.crates.keep(api, last(folder), &real)?;
         }
+    }
+    let of_rattle = known.first().and_then(|first| root_of(&places.real(first)));
+    if let Some(root) = of_rattle.filter(|root| fs::metadata(format!("{root}/library/core/BUILD.bazel")).is_ok_and(|it| it.is_file())) {
+        check_checkout(&root, tools, places)?;
     }
     let mut rules_of = Vec::new();
     // Those that a label names whole, such as `//compiler/backend/bodies:mir_library`.
