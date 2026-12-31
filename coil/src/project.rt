@@ -6,7 +6,7 @@
 use crate::crates::Known;
 use crate::win::Api;
 use crate::rules::{self, Rule};
-use plan::{Library, Tools};
+use plan::{Kind, Library, Tools};
 use std::fs;
 
 /// Where the standard library's folders are, and what the compiler and its logic are called.
@@ -23,6 +23,8 @@ pub struct Toolchain {
     pub linux_logic: Vec<String>,
     /// The names of those libraries of the logic that only a crate has whose rule names them.
     pub more: Vec<String>,
+    /// A word that this compiler wants of a library's theorem, whose statics only a later step types, or nothing.
+    pub typed_later: String,
 }
 
 /// Where the folders are read from: the project's libraries from the folder that holds them, and all else from the
@@ -78,7 +80,7 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{file} can't be read: {error}"))?;
     let mut found = Toolchain {
         library: String::new(), rattle: String::new(), hashes: String::new(), checked: String::new(),
-        linux_hashes: String::new(), linux_checked: String::new(), logic: Vec::new(), linux_logic: Vec::new(), more: Vec::new(),
+        linux_hashes: String::new(), linux_checked: String::new(), logic: Vec::new(), linux_logic: Vec::new(), more: Vec::new(), typed_later: String::new(),
     };
     for line in text.lines() {
         if line.is_empty() {
@@ -101,9 +103,13 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
                 found.logic.push(value);
             }
             "linux" => found.linux_logic.push(value),
+            "typed_later" => found.typed_later = value,
             _ => return Err(format!("{file}: unknown key `{key}`")),
         }
     }
+    // A verdict takes a theorem only if its own logic has each library of the theorem's, in the same order.
+    let more = found.logic.iter().filter(|one| found.more.iter().any(|name| one.split('=').next() == Some(name.as_str())));
+    found.linux_logic.extend(more.cloned());
     if found.library.is_empty() || found.rattle.is_empty() || found.logic.is_empty() {
         return Err(format!("{file}: it needs `library`, `rattle` and `logic` lines"));
     }
@@ -386,6 +392,21 @@ fn logic_files(roots: &[String], places: &Places) -> Result<Vec<String>, String>
         }
     }
     Ok(found)
+}
+
+/// Gives the word of `typed_later` to each theorem whose library the plan types in a step of its own. Without that step the
+/// compiler refuses the theorem, and it is right.
+pub fn promise_typing(planned: &mut plan::Plan, toolchain: &Toolchain) {
+    if toolchain.typed_later.is_empty() {
+        return;
+    }
+    let typed: Vec<Option<usize>> =
+        planned.steps.iter().filter(|step| matches!(step.kind, Kind::Typing)).map(|step| step.library).collect();
+    for step in &mut planned.steps {
+        if matches!(step.kind, Kind::Theorem | Kind::Tests) && typed.contains(&step.library) {
+            step.words.push(bytes(&toolchain.typed_later));
+        }
+    }
 }
 
 pub fn tools(toolchain: &Toolchain, prefix: &str, threads: &str, places: &Places) -> Result<Tools, String> {
