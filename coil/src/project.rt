@@ -174,9 +174,9 @@ fn unnamed(text: &str, comment: &str, more: &[String], named: &[String]) -> Opti
     None
 }
 
-/// Fails if the crate takes a library that its rule's `logic` doesn't name, which Bazel refuses, or if the toolchain
-/// lacks one that it names.
-fn check_logic(places: &Places, folder: &str, rule: &Rule, library: &Library, tools: &Toolchain) -> Result<(), String> {
+/// The libraries that the `logic` of the crate's rule names. It fails if the crate takes another one, which Bazel refuses,
+/// or if the toolchain lacks one.
+fn check_logic(places: &Places, folder: &str, rule: &Rule, library: &Library, tools: &Toolchain) -> Result<Vec<String>, String> {
     let real = places.real(folder);
     let real = real.as_str();
     let mut named = Vec::new();
@@ -193,7 +193,7 @@ fn check_logic(places: &Places, folder: &str, rule: &Rule, library: &Library, to
         }
     }
     if tools.more.is_empty() {
-        return Ok(());
+        return Ok(named);
     }
     for file in library.sources.iter().chain(&library.specs).chain(&library.proofs) {
         let file = String::from_utf8_lossy(file).into_owned();
@@ -204,7 +204,7 @@ fn check_logic(places: &Places, folder: &str, rule: &Rule, library: &Library, to
             return Err(format!("{real}/{file} takes the library {name}, which the `logic` of its rule doesn't name"));
         }
     }
-    Ok(())
+    Ok(named)
 }
 
 /// The folder of a dependency, as a rule names it: `//crates/NAME` or `@rattle//library/NAME`.
@@ -350,6 +350,7 @@ pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain,
         next += 1;
     }
     let mut libraries = Vec::new();
+    let mut named: Vec<Vec<String>> = Vec::new();
     for (folder, rule) in known.iter().zip(&rules_of) {
         let mut deps = Vec::new();
         for dependency in dependencies(rule, tools)? {
@@ -359,10 +360,16 @@ pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain,
             }
         }
         let library = read_library(folder, rule, deps, prefix, tools, places, every_test)?;
-        if !library.standard {
-            check_logic(places, folder, rule, &library, tools)?;
-        }
+        named.push(if library.standard { Vec::new() } else { check_logic(places, folder, rule, &library, tools)? });
         libraries.push(library);
+    }
+    // Bazel gives a crate the logic that its rule names, and the contracts below it need theirs.
+    for (number, library) in libraries.iter().enumerate() {
+        for &below in &library.deps {
+            if let Some(name) = named[below].iter().find(|name| !named[number].contains(name)) {
+                return Err(format!("{}: the `logic` of its rule lacks the library {name}, which {} below it has", places.real(&known[number]), last(&known[below])));
+            }
+        }
     }
     Ok(libraries)
 }
