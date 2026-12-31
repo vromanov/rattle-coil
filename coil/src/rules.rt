@@ -19,6 +19,10 @@ pub struct Rule {
     pub proved: bool,
     /// The `cc_library` rules of the same file whose C code a program's `extern` blocks call.
     pub foreign: Vec<String>,
+    /// The label of its `rattle_logic`, if its proofs take more libraries than each crate's do.
+    pub logic: String,
+    /// Whether a rule of the same file writes its sources, so that its folder has none.
+    pub is_generated: bool,
 }
 
 /// A value of an attribute.
@@ -27,6 +31,8 @@ pub enum Value {
     List(Vec<String>),
     Flag(bool),
     Number(u64),
+    /// A dictionary of texts.
+    Pairs(Vec<(String, String)>),
 }
 
 #[derive(Clone, PartialEq)]
@@ -108,6 +114,24 @@ fn value(tokens: &[Token], at: usize) -> Option<(Value, usize)> {
                 }
             }
         }
+        Token::Mark('{') => {
+            let mut pairs = Vec::new();
+            let mut i = at + 1;
+            loop {
+                match tokens.get(i)? {
+                    Token::Mark('}') => return Some((Value::Pairs(pairs), i + 1)),
+                    Token::Mark(',') => i += 1,
+                    Token::Text(key) => match (tokens.get(i + 1)?, tokens.get(i + 2)?) {
+                        (Token::Mark(':'), Token::Text(text)) => {
+                            pairs.push((key.clone(), text.clone()));
+                            i += 3;
+                        }
+                        _ => return None,
+                    },
+                    _ => return None,
+                }
+            }
+        }
         _ => None,
     }
 }
@@ -161,6 +185,48 @@ pub fn c_sources(build: &str, wanted: &[String]) -> Result<Vec<String>, String> 
     Ok(sources)
 }
 
+/// The names of the libraries that the `rattle_logic` of this label adds to each crate's logic, its `base`'s among them.
+/// `root` is the folder that labels begin from.
+pub fn logic_names(root: &str, label: &str) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    let mut seen = Vec::new();
+    let mut next = String::from(label);
+    loop {
+        let Some((folder, wanted)) = next.strip_prefix("//").and_then(|rest| rest.split_once(':')) else {
+            return Err(format!("the logic {next} isn't named as //FOLDER:NAME"));
+        };
+        if seen.contains(&next) {
+            return Err(format!("the logic {next} is its own base"));
+        }
+        let build = format!("{root}/{folder}/BUILD.bazel");
+        let text = fs::read_to_string(&build).map_err(|error| format!("{build} can't be read: {error}"))?;
+        let (tokens, lines) = tokens(&text);
+        let mut found = None;
+        for (at, token) in tokens.iter().enumerate() {
+            if matches!(token, Token::Name(name) if name == "rattle_logic") && tokens.get(at + 1) == Some(&Token::Mark('(')) {
+                let its = attributes(&tokens, &lines, at + 2).map_err(|problem| format!("{build}: {problem}"))?;
+                if matches!(its.get("name"), Some(Value::Text(name)) if name == wanted) {
+                    found = Some(its);
+                }
+            }
+        }
+        let Some(mut its) = found else {
+            return Err(format!("{build} has no rattle_logic named {wanted}"));
+        };
+        let Some(Value::Pairs(libraries)) = its.remove("libraries") else {
+            return Err(format!("{build}: the rattle_logic {wanted} has no `libraries`"));
+        };
+        names.extend(libraries.into_iter().map(|(_, name)| name));
+        let base = match its.remove("base") {
+            None => return Ok(names),
+            Some(Value::Text(base)) => if base.starts_with(':') { format!("//{folder}{base}") } else { base },
+            Some(_) => return Err(format!("{build}: the `base` of {wanted} is no label")),
+        };
+        seen.push(next);
+        next = base;
+    }
+}
+
 /// Each call of the file, such as `windows_dlls(names = [...])`, with its attributes, in the order of the file. A
 /// `load(...)`, which Bazel asks for, says nothing to `coil` and is passed over.
 pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, String> {
@@ -195,28 +261,46 @@ pub fn calls(file: &str) -> Result<Vec<(String, BTreeMap<String, Value>)>, Strin
     Ok(found)
 }
 
-/// The rule of the file: its first `rattle_library` or `rattle_binary`.
+/// The rule of the file: the `rattle_library` or `rattle_binary` that is named as its folder, or else the first.
 pub fn rule(build: &str) -> Result<Rule, String> {
+    let folder = build.rsplit_once('/').map_or("", |(folder, _)| folder);
+    rule_named(build, folder.rsplit_once('/').map_or(folder, |(_, name)| name))
+}
+
+/// The rule of this name, or the first one of the file if none has it.
+pub fn rule_named(build: &str, wanted: &str) -> Result<Rule, String> {
     let text = fs::read_to_string(build).map_err(|error| format!("{build} can't be read: {error}"))?;
     let (tokens, lines) = tokens(&text);
-    let start = tokens.iter().enumerate().find_map(|(i, token)| match token {
-        Token::Name(name) if (name == "rattle_library" || name == "rattle_binary") && tokens.get(i + 1) == Some(&Token::Mark('(')) => {
-            Some((i + 2, name == "rattle_binary"))
+    let mut start = None;
+    for (i, token) in tokens.iter().enumerate() {
+        let is_rule = matches!(token, Token::Name(name) if name == "rattle_library" || name == "rattle_binary" || name == "printed_crate");
+        if is_rule && tokens.get(i + 1) == Some(&Token::Mark('(')) {
+            let is_wanted = !wanted.is_empty()
+                && attributes(&tokens, &lines, i + 2)
+                    .is_ok_and(|its| matches!(its.get("name"), Some(Value::Text(name)) if name == wanted));
+            if is_wanted || start.is_none() {
+                let is = |name: &str| *token == Token::Name(String::from(name));
+                start = Some((i + 2, is("rattle_binary"), is("printed_crate")));
+            }
+            if is_wanted {
+                break;
+            }
         }
-        _ => None,
-    });
-    let Some((at, program)) = start else {
+    }
+    let Some((at, program, is_printed)) = start else {
         return Err(format!("{build} has no rattle_library or rattle_binary"));
     };
     let mut rule = Rule {
         program, name: String::new(), deps: Vec::new(), depth: String::new(), unproved: Vec::new(),
-        const_eval: false, sliced: false, uses_core: true, proved: true, foreign: Vec::new(),
+        const_eval: is_printed, sliced: false, uses_core: true, proved: true, foreign: Vec::new(),
+        logic: String::new(), is_generated: is_printed,
     };
     let found = attributes(&tokens, &lines, at).map_err(|problem| format!("{build}: {problem}"))?;
     // How to compile a program that isn't proved. A proved one gets its code from its verdict, which these would change.
     let is_unproved = program && matches!(found.get("proved"), Some(Value::Flag(false)));
     // A program with foreign code has no verdict here, so what its verdict may take as given isn't read.
     let is_foreign = program && found.contains_key("cc_deps");
+    let has_sources = found.contains_key("srcs");
     for (key, given) in found {
         match (key.as_str(), given) {
             ("name", Value::Text(name)) => rule.name = name,
@@ -227,7 +311,12 @@ pub fn rule(build: &str) -> Result<Rule, String> {
             ("sliced", Value::Flag(flag)) => rule.sliced = flag,
             ("uses_core", Value::Flag(flag)) => rule.uses_core = flag,
             // These change no step of a proof.
-            ("visibility" | "large", _) => {}
+            ("visibility" | "large" | "tags" | "threads" | "proves_on_build", _) => {}
+            ("logic", Value::Text(label)) => rule.logic = label,
+            // `printed_crate` of Rattle makes the crate from the text that a definition of its logic computes.
+            ("definition" | "header" | "library" | "module", Value::Text(_)) if is_printed => {}
+            ("root", Value::Text(_)) if !program => rule.is_generated = true,
+            ("srcs", Value::List(_)) if !program => {}
             ("proved", Value::Flag(flag)) if program => rule.proved = flag,
             ("o3" | "whole_program", Value::Flag(_)) if is_unproved => {}
             // The foreign libraries that a library's `extern` blocks name. No step of its proof takes them.
@@ -240,6 +329,9 @@ pub fn rule(build: &str) -> Result<Rule, String> {
     }
     if rule.name.is_empty() {
         return Err(format!("{build}: the rule has no name"));
+    }
+    if has_sources && !rule.is_generated {
+        return Err(format!("{build}: coil doesn't know `srcs` without a `root`"));
     }
     Ok(rule)
 }

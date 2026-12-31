@@ -321,7 +321,7 @@ impl Question {
             return hex_digest(api, all.as_bytes());
         }
         let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
-        let mut places = Places { project: self.project.clone(), toolchain: toolchain_folder.clone(), crates: Known::new() };
+        let mut places = Places { project: self.project.clone(), toolchain: toolchain_folder.clone(), crates: Known::new(), generated: Vec::new() };
         let roots = [format!("crates/{}", self.name)];
         let libraries = project::libraries(api, &roots, "", &toolchain, &mut places, self.is_build)?;
         let mut names = Vec::new();
@@ -332,7 +332,7 @@ impl Question {
             }
             names.push(format!("{folder}/BUILD.bazel"));
             for part in ["src", "specs", "lemmas", "proofs"] {
-                for file in crate::rules::files(&places.real(&folder), part, "")? {
+                for file in crate::rules::files(&places.part(&folder, part), part, "")? {
                     names.push(format!("{folder}/{file}"));
                 }
             }

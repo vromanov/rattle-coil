@@ -21,6 +21,8 @@ pub struct Toolchain {
     /// `name=folder` of each library of the logic, and of the logic of a verdict.
     pub logic: Vec<String>,
     pub linux_logic: Vec<String>,
+    /// The names of those libraries of the logic that only a crate has whose rule names them.
+    pub more: Vec<String>,
 }
 
 /// Where the folders are read from: the project's libraries from the folder that holds them, and all else from the
@@ -30,10 +32,31 @@ pub struct Places {
     pub toolchain: String,
     /// Where each crate of the project was found: beside another one, or in a folder of its `crates.paths`.
     pub crates: Known,
+    /// The crates whose sources a rule writes, and the folder that holds their `src`.
+    pub generated: Vec<(String, String)>,
 }
 
 impl Places {
+    /// Whether the toolchain has this library of the standard ones.
+    fn has_standard(&self, name: &str, tools: &Toolchain) -> bool {
+        fs::metadata(self.real(&format!("{}/{name}/BUILD.bazel", tools.library))).is_ok_and(|it| it.is_file())
+    }
+
+    /// Where the folder's part, such as `src`, is read from.
+    pub fn part(&self, folder: &str, part: &str) -> String {
+        let is_source = part == "src" || part.starts_with("src/");
+        match self.generated.iter().find(|(one, _)| is_source && one == folder) {
+            Some((_, holder)) => holder.clone(),
+            None => self.real(folder),
+        }
+    }
+
     pub fn real(&self, folder: &str) -> String {
+        for (one, holder) in &self.generated {
+            if let Some(rest) = folder.strip_prefix(one.as_str()).filter(|rest| rest.starts_with("/src/")) {
+                return format!("{holder}{rest}");
+            }
+        }
         if let Some(rest) = folder.strip_prefix("crates/") {
             let (name, below) = rest.split_once('/').map_or((rest, ""), |(name, below)| (name, below));
             if let Some(found) = self.crates.folder(name) {
@@ -55,7 +78,7 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{file} can't be read: {error}"))?;
     let mut found = Toolchain {
         library: String::new(), rattle: String::new(), hashes: String::new(), checked: String::new(),
-        linux_hashes: String::new(), linux_checked: String::new(), logic: Vec::new(), linux_logic: Vec::new(),
+        linux_hashes: String::new(), linux_checked: String::new(), logic: Vec::new(), linux_logic: Vec::new(), more: Vec::new(),
     };
     for line in text.lines() {
         if line.is_empty() {
@@ -73,6 +96,10 @@ pub fn toolchain(file: &str) -> Result<Toolchain, String> {
             "linux_hashes" => found.linux_hashes = value,
             "linux_checked" => found.linux_checked = value,
             "logic" => found.logic.push(value),
+            "more" => {
+                found.more.push(String::from(value.split('=').next().unwrap_or(&value)));
+                found.logic.push(value);
+            }
             "linux" => found.linux_logic.push(value),
             _ => return Err(format!("{file}: unknown key `{key}`")),
         }
@@ -106,6 +133,80 @@ fn all_bytes(texts: &[String]) -> Vec<Vec<u8>> {
     texts.iter().map(|text| bytes(text)).collect()
 }
 
+/// The folder that the labels of this one's rule begin from: the nearest one above it with a `MODULE.bazel`.
+fn root_of(folder: &str) -> Option<String> {
+    let mut here = folder;
+    while let Some((above, _)) = here.rsplit_once('/') {
+        if fs::metadata(format!("{above}/MODULE.bazel")).is_ok_and(|it| it.is_file()) {
+            return Some(String::from(above));
+        }
+        here = above;
+    }
+    None
+}
+
+/// The folder and the name of the crate that the label `//FOLDER:NAME` or `//FOLDER` stands for.
+fn target_of(label: &str) -> Option<(&str, &str)> {
+    let rest = label.strip_prefix("//")?;
+    Some(rest.split_once(':').unwrap_or((rest, last(rest))))
+}
+
+/// The first library of `more` that this text names as the place of something, as `from NAME.Module use ..` does, and
+/// that `named` lacks. A comment names none.
+fn unnamed(text: &str, comment: &str, more: &[String], named: &[String]) -> Option<String> {
+    for line in text.lines() {
+        let line = line.split(comment).next().unwrap_or("");
+        let mut before = "";
+        for word in line.split(|it: char| !(it.is_alphanumeric() || it == '_' || it == '-' || it == '.')) {
+            if word.is_empty() {
+                continue;
+            }
+            let (first, is_path) = word.split_once('.').map_or((word, false), |(first, _)| (first, true));
+            if (is_path || matches!(before, "from" | "use" | "open" | "import"))
+                && more.iter().any(|one| one == first)
+                && !named.iter().any(|one| one == first)
+            {
+                return Some(String::from(first));
+            }
+            before = word;
+        }
+    }
+    None
+}
+
+/// Fails if the crate takes a library that its rule's `logic` doesn't name, which Bazel refuses, or if the toolchain
+/// lacks one that it names.
+fn check_logic(places: &Places, folder: &str, rule: &Rule, library: &Library, tools: &Toolchain) -> Result<(), String> {
+    let real = places.real(folder);
+    let real = real.as_str();
+    let mut named = Vec::new();
+    if !rule.logic.is_empty() {
+        let Some(root) = root_of(real) else {
+            return Err(format!("{real}: no folder above it has the MODULE.bazel that its `logic` is named from"));
+        };
+        let label = if rule.logic.starts_with(':') { format!("//{}{}", &real[root.len() + 1..], rule.logic) } else { rule.logic.clone() };
+        named = rules::logic_names(&root, &label).map_err(|problem| format!("{real}: {problem}"))?;
+        for name in &named {
+            if !tools.logic.iter().any(|one| one.split('=').next() == Some(name.as_str())) {
+                return Err(format!("{real}: its logic {label} has the library {name}, and the toolchain doesn't: lay one with a line `more {name}=FOLDER`"));
+            }
+        }
+    }
+    if tools.more.is_empty() {
+        return Ok(());
+    }
+    for file in library.sources.iter().chain(&library.specs).chain(&library.proofs) {
+        let file = String::from_utf8_lossy(file).into_owned();
+        let comment = if file.ends_with(".antt") { "--" } else { "//" };
+        let path = format!("{}/{file}", places.part(folder, &file));
+        let text = fs::read_to_string(&path).map_err(|error| format!("{path} can't be read: {error}"))?;
+        if let Some(name) = unnamed(&text, comment, &tools.more, &named) {
+            return Err(format!("{real}/{file} takes the library {name}, which the `logic` of its rule doesn't name"));
+        }
+    }
+    Ok(())
+}
+
 /// The folder of a dependency, as a rule names it: `//crates/NAME` or `@rattle//library/NAME`.
 fn folder_of(label: &str, tools: &Toolchain) -> Result<String, String> {
     let label = label.split(':').next().unwrap_or(label);
@@ -133,7 +234,8 @@ fn dependencies(rule: &Rule, tools: &Toolchain) -> Result<Vec<String>, String> {
 fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools: &Toolchain, places: &Places, every_test: bool) -> Result<Library, String> {
     let standard = folder.starts_with(&format!("{}/", tools.library));
     let real = places.real(folder);
-    let sources = rules::files(&real, "src", "")?;
+    let own = places.part(folder, "src");
+    let sources = rules::files(&own, "src", "")?;
     let mut specs = rules::files(&real, "specs", ".antt")?;
     // Bazel sorts both folders as one list, and `lemmas` comes first.
     let mut lemmas = rules::files(&real, "lemmas", ".antt")?;
@@ -150,7 +252,7 @@ fn read_library(folder: &str, rule: &Rule, deps: Vec<usize>, prefix: &str, tools
     let mut tests = every_test;
     for file in &sources {
         if !tests {
-            let text = fs::read_to_string(format!("{real}/{file}")).unwrap_or_default();
+            let text = fs::read_to_string(format!("{own}/{file}")).unwrap_or_default();
             tests = text.contains("#[test]") || text.contains("cfg(test)") || text.contains("not(test)");
         }
     }
@@ -195,9 +297,38 @@ pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain,
         }
     }
     let mut rules_of = Vec::new();
+    // Those that a label names whole, such as `//compiler/backend/bodies:mir_library`.
+    let mut labelled = Vec::new();
     let mut next = 0;
     while next < known.len() {
-        let rule = rules::rule(&format!("{}/BUILD.bazel", places.real(&known[next])))?;
+        let build = format!("{}/BUILD.bazel", places.real(&known[next]));
+        let mut rule = rules::rule_named(&build, last(&known[next]))?;
+        if labelled.contains(&known[next]) && rule.name != last(&known[next]) {
+            return Err(format!("{build} has no rattle_library named {}", last(&known[next])));
+        }
+        if rule.is_generated {
+            let real = places.real(&known[next]);
+            let made = root_of(&real).map(|root| format!("{root}/build{}", &real[root.len()..]));
+            let Some(made) = made.filter(|made| fs::metadata(format!("{made}/src/lib.rt")).is_ok_and(|it| it.is_file())) else {
+                return Err(format!("{build}: a rule writes the sources of {}, and they aren't in `build`: run `generate_sources` of Rattle's bootstrap/steps.sh", rule.name));
+            };
+            places.generated.push((known[next].clone(), made));
+        }
+        // A label that begins from the folder with `MODULE.bazel` names a crate by its own name, wherever it lies.
+        for label in &mut rule.deps {
+            let is_other = label.starts_with("//") && !label.starts_with("//crates/");
+            let is_standard = label.strip_prefix("//library/").is_some_and(|name| places.has_standard(name, tools));
+            if is_other && !is_standard {
+                let asking = places.real(&known[next]);
+                let (Some(root), Some((folder, name))) = (root_of(&asking), target_of(label)) else {
+                    return Err(format!("{build}: {label} begins from a folder with a MODULE.bazel, and there is none above"));
+                };
+                places.crates.keep(api, name, &format!("{root}/{folder}"))?;
+                let own = format!("crates/{name}");
+                *label = format!("//{own}");
+                labelled.push(own);
+            }
+        }
         if !rule.proved {
             return Err(format!("{}: its rule says `proved = False`: there is nothing to prove", places.real(&known[next])));
         }
@@ -205,7 +336,7 @@ pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain,
             return Err(format!("{}: its program calls foreign code, and coil has no verdict for that yet", places.real(&known[next])));
         }
         for folder in dependencies(&rule, tools)? {
-            if let Some(other) = folder.strip_prefix("crates/") {
+            if let Some(other) = folder.strip_prefix("crates/").filter(|_| !labelled.contains(&folder)) {
                 // The crate that names it looks from the folder that holds it, wherever it was found.
                 let asking = places.real(&known[next]);
                 let holder = asking.rsplit_once('/').map_or(".", |(holder, _)| holder);
@@ -227,7 +358,11 @@ pub fn libraries(api: &Api, folders: &[String], prefix: &str, tools: &Toolchain,
                 deps.push(number);
             }
         }
-        libraries.push(read_library(folder, rule, deps, prefix, tools, places, every_test)?);
+        let library = read_library(folder, rule, deps, prefix, tools, places, every_test)?;
+        if !library.standard {
+            check_logic(places, folder, rule, &library, tools)?;
+        }
+        libraries.push(library);
     }
     Ok(libraries)
 }

@@ -813,12 +813,11 @@ fn mirror(store: &mut Store, places: &Places, libraries: &[plan::Library]) -> Re
         if !folder.starts_with("crates/") {
             continue;
         }
-        let real = places.real(&folder);
         let mut files = texts(&library.sources);
         files.extend(texts(&library.specs));
         files.extend(texts(&library.proofs));
         for file in &files {
-            store.write_if_new(&format!("{}/{folder}/{file}", store.store), &store::read(&format!("{real}/{file}"))?)?;
+            store.write_if_new(&format!("{}/{folder}/{file}", store.store), &store::read(&format!("{}/{file}", places.part(&folder, file)))?)?;
         }
         for part in ["src", "specs", "lemmas", "proofs"] {
             let here = format!("{}/{folder}", store.store);
@@ -1087,7 +1086,7 @@ pub fn planned(api: &Api, project_folder: &str, asked: &[String], is_build: bool
     let toolchain_folder = toolchain_folder();
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
     let compiler = format!("{toolchain_folder}/{}", toolchain.rattle);
-    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
+    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new(), generated: Vec::new() };
     // A build proves each library's tests, as Bazel does.
     let roots: Vec<String> = asked.iter().map(|name| format!("crates/{name}")).collect();
     let libraries = project::libraries(api, &roots, "", &toolchain, &mut places, is_build)?;
@@ -1164,7 +1163,7 @@ pub fn plan_of(api: &Api, tools: &Tools, project_folder: &str, name: &str, is_bu
     let toolchain_folder = toolchain_folder();
     let toolchain = project::toolchain(&format!("{toolchain_folder}/toolchain.txt"))?;
     let compiler = format!("{toolchain_folder}/{}", toolchain.rattle);
-    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new() };
+    let mut places = Places { project: String::from(project_folder), toolchain: toolchain_folder, crates: Known::new(), generated: Vec::new() };
     let roots = [format!("crates/{name}")];
     let libraries = project::libraries(api, &roots, "", &toolchain, &mut places, is_build)?;
     let names: Vec<String> = libraries.iter().map(|library| text(&library.name)).collect();

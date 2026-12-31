@@ -138,7 +138,7 @@ fn pack_shared(opened: &Opened, work: &str) -> Result<Option<Packed>, String> {
         return Ok(None);
     }
     let named = project::toolchain(&format!("{toolchain}/toolchain.txt"))?;
-    let mut places = Places { project: format!("{work}/crates"), toolchain, crates: Known::new() };
+    let mut places = Places { project: format!("{work}/crates"), toolchain, crates: Known::new(), generated: Vec::new() };
     let library = project::libraries(&opened.run.store.api, &[String::from("crates/packed")], "", &named, &mut places, false)?;
     let mut inputs = BTreeSet::new();
     for libraries in [&opened.libraries, &library] {

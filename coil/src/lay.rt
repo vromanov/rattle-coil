@@ -171,10 +171,12 @@ fn fill(api: &Api, lines: &str, port: &str, programs: &str, to: &str) -> Result<
             [kind, named] => {
                 // The logic's folders are those that the lines name, below `rattle` of the port.
                 if let Some(folder) = named.split_once("=external/rattle+/").map(|(_, folder)| folder) {
-                    if *kind == "logic" || *kind == "linux" {
+                    if matches!(*kind, "logic" | "linux" | "more") {
                         let target = format!("{rattle}/{folder}");
                         if !Path::new(&target).exists() {
-                            copy(api, &format!("{port}/rattle/{folder}"), &target, &[])?;
+                            // Bazel fetches the model of x86, which lies beside `rattle`.
+                            let from = if folder.starts_with("x86-model/") { format!("{port}/{folder}") } else { format!("{port}/rattle/{folder}") };
+                            copy(api, &from, &target, &[])?;
                         }
                     }
                 }
@@ -196,8 +198,11 @@ fn fill(api: &Api, lines: &str, port: &str, programs: &str, to: &str) -> Result<
         copy(api, &format!("{programs}/{program}"), &format!("{rattle}/{program}"), &[])?;
     }
     // The port's `windows` crate, for `coil exe`. It lies outside `external`, so it changes the key of no proof.
-    copy(api, &format!("{port}/rattle/library/windows/src"), &format!("{to}/kit/windows/src"), &[])?;
-    store::write(&format!("{to}/kit/windows/BUILD.bazel"), KIT_RULES.as_bytes())?;
+    // Without one the toolchain proves, and makes no program for Windows.
+    if Path::new(&format!("{port}/rattle/library/windows/src")).is_dir() {
+        copy(api, &format!("{port}/rattle/library/windows/src"), &format!("{to}/kit/windows/src"), &[])?;
+        store::write(&format!("{to}/kit/windows/BUILD.bazel"), KIT_RULES.as_bytes())?;
+    }
     pack_authors(port, &format!("{to}/authors.pack"))?;
     store::write(&format!("{to}/toolchain.txt"), written.as_bytes())
 }
